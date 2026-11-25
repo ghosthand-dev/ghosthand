@@ -7,3 +7,4 @@
 	path = cloud
 	url = https://github.com/remorses/vphone-cli-private.git
 	branch = ghosthand
+	update = merge

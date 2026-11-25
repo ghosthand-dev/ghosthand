@@ -3,3 +3,7 @@
 	url = https://github.com/ghosthand-dev/ghosthand-daemon.git
 	branch = main
 	update = merge
+[submodule "cloud"]
+	path = cloud
+	url = https://github.com/remorses/vphone-cli-private.git
+	branch = ghosthand

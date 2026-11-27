@@ -2,7 +2,7 @@
 
 Decisions: `plans/decisions/`. Search them before designing or refactoring.
 Cloud phone plans, decisions and host docs are private: `cloud/cloud/plans/` and `cloud/cloud/docs/`.
-Read `cloud/cloud/AGENTS.md` before starting work on cloud phones, their hosts, the app catalog or VPN exits.
+**Before any cloud work, read `cloud/cloud/AGENTS.md` first**: cloud phones, `website/src/cloud/`, the `cloud/` submodule, hosts, the app catalog or VPN exits.
 
 **`cloud/` submodule:** private, [remorses/vphone-cli-private](https://github.com/remorses/vphone-cli-private),
 branch `ghosthand`. `cloud/cloud/` is the pnpm workspace package `@ghosthand/cloud`, which `website/`

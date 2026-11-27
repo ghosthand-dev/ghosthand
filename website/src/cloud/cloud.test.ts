@@ -5,7 +5,7 @@
 // The task test calls the real model (Vercel AI Gateway): run with `sigillo run -- pnpm test`.
 import { readFileSync } from 'node:fs'
 import type http from 'node:http'
-import { TIKTOK_PUSH_CALL, catalogApp, fakeHost as scriptedHost, tapByTextLines } from '@ghosthand/cloud/testing'
+import { TIKTOK_INSTALL_CALLS, fakeHost as scriptedHost, tapByTextLines } from '@ghosthand/cloud/testing'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { mcpAccessToken, startTestRuntime } from '../test-runtime.ts'
 import mcpManual from '../../mcp-tools.json'
@@ -293,7 +293,7 @@ test('a phone task drives a cloud iPhone through the hub', async () => {
   expect(result.text).toContain('Morse iPhone')
 }, 90_000)
 
-test('a phone stays on its host: an idle phone there stops for it, an offline host or a lost VM is an error, catalog apps come from the bucket', async () => {
+test('a phone stays on its host: an idle phone there stops for it, an offline host or a lost VM is an error, the host keeps catalog apps it downloaded', async () => {
   const phoneState = async (phoneId: string) => (await runtime.sql('SELECT state, host_slug, first_run_at IS NOT NULL AS ran FROM cloud_phone WHERE cloud_phone_id = $1', [phoneId]))[0]
   const age = async (phoneId: string) => {
     await runtime.sql(`UPDATE cloud_lease SET ended_at = now() - interval '11 minutes' WHERE cloud_phone_id = $1`, [phoneId])
@@ -374,13 +374,10 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
   await cron()
   expect(await phoneState(e.phoneId)).toEqual({ state: 'running', host_slug: 'mint', ran: true })
 
-  // A catalog app streams from the bucket to the host once; the next install reuses the host's copy.
+  // The host downloads a catalog app once; the next install uses the host's copy.
   const third = await e.acquire({ reason: 'mint is back' })
   expect(third.status).toBe(201)
   const lease = third.body.id as string
-  const bytes = 'scripted app bytes, not an integrity test'
-  const entry = catalogApp('tiktok')!
-  await runtime.env.PHONES.put(entry.key, bytes)
   expect(await e.tool('app-install', { lease, app: 'tiktok' })).toMatchInlineSnapshot(`
     {
       "content": [
@@ -391,9 +388,8 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
     }
   `)
   expect(await e.tool('app-install', { lease, app: 'tiktok' })).toMatchObject({ isError: false })
-  // The real-host catalog trial checks the file's hash. This scripted host checks transport and caching.
-  expect(mint.puts).toEqual([{ sha256: entry.sha256, bytes: bytes.length }])
-  expect(mint.calls.filter((c) => c.startsWith('push'))).toEqual([TIKTOK_PUSH_CALL, TIKTOK_PUSH_CALL])
+  // The real-host catalog trial checks the download and the hash. This scripted host checks the calls.
+  expect(mint.calls.filter((c) => /^(blob|push) /.test(c))).toEqual([...TIKTOK_INSTALL_CALLS.first, ...TIKTOK_INSTALL_CALLS.again])
 
   // A host failure reaches the tenant without the host's address or the host's own words:
   // the scripted phone refuses a swipe, then its host answers nothing.

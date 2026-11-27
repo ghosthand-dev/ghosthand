@@ -58,7 +58,7 @@ export async function startTestRuntime() {
       ENVIRONMENT: 'test',
     },
     hyperdrive: [{ binding: 'HYPERDRIVE', id: 'local-test', localConnectionString: database.url }],
-    r2_buckets: [{ binding: 'UPLOADS', bucket_name: 'security-test' }, { binding: 'PHONES', bucket_name: 'phones-test' }],
+    r2_buckets: [{ binding: 'UPLOADS', bucket_name: 'security-test' }],
     // Cloud hosts: instead of the Workers VPC, a plain fetch to the scripted host's local address.
     services: [{ binding: 'HOSTS', service: 'ghosthand-security-test', entrypoint: 'TestHosts' }],
     // `?raw` markdown imports (task-agent.ts), which Vite handles in the real build.

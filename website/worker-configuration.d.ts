@@ -4,7 +4,6 @@
 interface __BaseEnv_Env {
 	UPLOADS: R2Bucket;
 	RELEASES: R2Bucket;
-	PHONES: R2Bucket;
 	HYPERDRIVE: Hyperdrive;
 	HOSTS: Fetcher;
 	ASSETS: Fetcher;
@@ -32,7 +31,6 @@ declare namespace Cloudflare {
 	interface PreviewEnv {
 		UPLOADS: R2Bucket;
 		RELEASES: R2Bucket;
-		PHONES: R2Bucket;
 		HYPERDRIVE: Hyperdrive;
 		HOSTS: Fetcher;
 		ASSETS: Fetcher;

@@ -176,13 +176,13 @@ tenant (MCP, REST, CLI) ──session / OAuth / API key──> ghosthand.dev Wor
    slug `cloud`, lease `cloud:<n>` (before getHub, the hub DO never wakes) ──> src/cloud/api.ts, mcp.ts
    fleet.ts: Postgres cloud_host, cloud_phone, cloud_lease; cron every minute
       │ hostAt(address): connectHost() of @ghosthand/cloud (private, cloud/cloud)
-      │    given env.HOSTS.fetch (Workers VPC, private IP per host, no auth) and env.PHONES (R2)
+      │    given env.HOSTS.fetch (Workers VPC, private IP per host, no auth; also in `pnpm dev`)
       v
 host Mac ──> the phone
 ```
 
 - **Public and private.** `website/src/cloud/` never builds a host request, names a host method
-  or reads an app file key. It calls neutral operations: `host.status/start/stop`,
+  or knows where an app file is. It calls neutral operations: `host.status/start/stop`,
   `host.phone(id).send({ input: { kind: 'tap', x, y }, settle })`, `ocr`, `apps`, `install`, and
   `publicCatalog()`. `@ghosthand/cloud` imports nothing from `website/` or `db/`. Move code there
   only when it shows the host implementation or how apps are transferred and installed; all
@@ -192,14 +192,14 @@ host Mac ──> the phone
   (`hostProblem` in `api.ts`), and add only `HostError.reason`: a known public reason, never
   text that came from a host. An error thrown in a streaming route is answered the same way.
 - **The Worker is the only tenant gate.** Every call checks the org owns the lease and the
-  phone's subscription allows it. Tenants never see hosts, R2 or any key.
+  phone's subscription allows it. Tenants never see hosts or any key.
 - **Phones never move.** `cloud_phone.host_slug` is set at the first start and never changed; a
   host with phones cannot be deleted. An offline host makes acquire fail at once ("its machine
   is offline"); a host that lost a phone that ran (`first_run_at` set) is a lost phone, never a
   fresh clone.
-- **Hosts hold no keys and never call out.** Reaching a host through its tunnel is the only
-  authority, and only the Worker's `HOSTS` binding can. Pipe bodies, never read them in JS (a
-  1 GiB body read in a Worker failed with error 1102).
+- **Hosts hold no keys.** Reaching a host through its tunnel is the only authority, and only the
+  Worker's `HOSTS` binding can. A host downloads catalog app files itself and keeps them, so no
+  large body goes through the Worker (`pnpm dev`'s remote binding refuses bodies over 100 MB).
 - **One store, Postgres, one fact per column.** Access is the linked subscription's status
   (pending = none yet), a host is online while `last_seen_at` is recent, a lease is live until
   `last_used_at + idle_timeout_s`, idle time comes from the last lease. Derive these in the query;

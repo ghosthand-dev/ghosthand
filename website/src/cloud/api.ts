@@ -14,7 +14,6 @@
 
 import { publicCatalog, type HostError, type Phone as PhoneDriver, type PhoneInput } from '@ghosthand/cloud'
 import { generateId, type UIMessage, type UIMessageChunk } from 'ai'
-import { env } from 'cloudflare:workers'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import { z } from 'zod'
@@ -384,14 +383,14 @@ export async function catalog(ctx: Ctx, { lease }: { lease: string }): Promise<S
   return { apps: publicCatalog().apps.map((app) => ({ ...app, installed: bundles.has(app.bundleId) })) }
 }
 
-/** A catalog app, by its id: the phone gets it from the PHONES bucket and installs it. */
+/** A catalog app, by its id: the phone's host downloads it (once) and installs it. */
 export async function installCatalogApp(ctx: Ctx, { lease, app }: { lease: string; app: string }): Promise<ActionResult | CloudProblem> {
   const apps = publicCatalog().apps
   const entry = apps.find((a) => a.id === app)
   if (!entry) return new CloudProblem('not-found', `no app "${app}" in the catalog. Apps: ${apps.map((a) => a.id).join(', ')}`)
   const phone = await openLease(ctx, { lease, command: 'app install' })
   if (phone instanceof Error) return phone
-  const installed = await phone.device.install({ app: entry.id, bucket: env.PHONES, signal: phone.signal })
+  const installed = await phone.device.install({ app: entry.id, signal: phone.signal })
   if (installed instanceof Error) return hostProblem({ phone, error: installed, detail: `the cloud iPhone could not get ${entry.name}` })
   return { message: `installed ${entry.name} (${entry.bundleId})`, logs: [`downloaded ${entry.name} to the cloud iPhone`] }
 }

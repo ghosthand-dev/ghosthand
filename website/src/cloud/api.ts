@@ -43,6 +43,8 @@ const MIN_SWIPE_MS = 16
 const MAX_GESTURE_MS = 10_000
 const KEEPALIVE_MS = 15_000
 const MAX_NAME_LENGTH = 100
+/** The phone takes points up to, not at, its far edges. */
+const EDGE_INSET = 0.5
 
 export type Ctx = { orgId: string; signal: AbortSignal }
 
@@ -260,6 +262,17 @@ async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: stri
   return result
 }
 
+/** The point as the phone takes it. Outside the screen it is refused before any input, with the
+ *  daemon's message. The far edges (x = width, y = height) are on the screen for the daemon but
+ *  not for the phone, so they move just inside. */
+function screenPoint(phone: Phone, point: Point): Point | CloudProblem {
+  const { width, height } = templateInfo(phone.template).screen
+  if (!(point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height)) {
+    return new CloudProblem('invalid-request', `point ${point.x},${point.y} is outside the ${width}x${height} screen`)
+  }
+  return { x: Math.min(point.x, width - EDGE_INSET), y: Math.min(point.y, height - EDGE_INSET) }
+}
+
 export type TapInput = ({ x: number; y: number } | { text: string; index?: number }) & { clicks?: 1 | 2 | 3; holdMs?: number }
 
 /** Points in messages, as the daemon prints them (`Int()`). */
@@ -283,7 +296,9 @@ export async function tap(ctx: Ctx, { lease, command, request, after }: { lease:
         point = { x: line.x + line.width / 2, y: line.y + line.height / 2 }
         logs.push(`found "${line.text}" at ${pointLabel(point)}`)
       }
-      const { x, y } = point!
+      const target = screenPoint(phone, point!)
+      if (target instanceof Error) return target
+      const { x, y } = target
       if (holdMs !== undefined) {
         return { input: { kind: 'hold', x, y, ms: holdMs }, message: `held ${pointLabel(point!)} for ${Math.trunc(holdMs)} ms`, logs }
       }
@@ -301,10 +316,14 @@ export async function swipe(ctx: Ctx, { lease, from, to, durationMs, holdMs, aft
   if (drag && !(holdMs >= MIN_HOLD_MS && holdMs <= MAX_GESTURE_MS)) return new CloudProblem('invalid-request', `holdMs must be between ${MIN_HOLD_MS} and ${MAX_GESTURE_MS}`)
   return input(ctx, {
     lease, command: drag ? 'hold-drag' : 'swipe', after,
-    prepare: async () => {
+    prepare: async (phone) => {
+      const start = screenPoint(phone, from)
+      if (start instanceof Error) return start
+      const end = screenPoint(phone, to)
+      if (end instanceof Error) return end
       const path = `${pointLabel(from)} -> ${pointLabel(to)}`
-      if (drag) return { input: { kind: 'drag', from, to, holdMs, ms }, message: `held ${Math.trunc(holdMs)} ms, then dragged ${path}` }
-      return { input: { kind: 'swipe', from, to, ms }, message: `swiped ${path} in ${Math.trunc(ms)} ms` }
+      if (drag) return { input: { kind: 'drag', from: start, to: end, holdMs, ms }, message: `held ${Math.trunc(holdMs)} ms, then dragged ${path}` }
+      return { input: { kind: 'swipe', from: start, to: end, ms }, message: `swiped ${path} in ${Math.trunc(ms)} ms` }
     },
   })
 }
@@ -315,7 +334,9 @@ export async function scroll(ctx: Ctx, { lease, direction, ticks, at: point, aft
     lease, command: 'scroll', after,
     prepare: async (phone) => {
       const screen = templateInfo(phone.template).screen
-      const swipes = scrollStrokes({ direction, ticks, center: point ?? { x: screen.width / 2, y: screen.height / 2 }, screen })
+      const center = screenPoint(phone, point ?? { x: screen.width / 2, y: screen.height / 2 })
+      if (center instanceof Error) return center
+      const swipes = scrollStrokes({ direction, ticks, center, screen })
         .map((s): PhoneInput => ({ kind: 'swipe', from: s.from, to: s.to, ms: s.durationMs }))
       for (const input of swipes.slice(0, -1)) {
         const done = await ask({ phone, op: 'send', run: () => phone.device.send({ input, settle: false, signal: phone.signal }) })
@@ -333,6 +354,7 @@ export function key(ctx: Ctx, { lease, key, after }: { lease: string; key: strin
       const name = key.toLowerCase()
       if (name === 'mute') return new CloudProblem('invalid-request', 'the Mute key is a toggle: use mute or unmute')
       if (name === 'playpause') return new CloudProblem('unsupported-in-mode', 'cloud iPhones have no media keys')
+      if (name.split('+').includes('fn')) return new CloudProblem('unsupported-in-mode', 'cloud iPhones have no fn (Globe) key: press home for the Home Screen')
       return { input: { kind: 'key', key: name }, message: `pressed ${name}` }
     },
   })
@@ -357,8 +379,17 @@ export function wake(ctx: Ctx, { lease, after }: { lease: string; after: After }
   return input(ctx, { lease, command: 'wake', after, prepare: async () => ({ input: { kind: 'wake' }, message: 'woke the screen' }) })
 }
 
-export function lock(ctx: Ctx, { lease }: { lease: string }) {
-  return input(ctx, { lease, command: 'lock', after: {}, prepare: async () => ({ input: { kind: 'lock' }, message: 'locked' }) })
+/** The lock button toggles the screen, and on an off screen it lights it: read the screen
+ *  first, press only when it is on. */
+export async function lock(ctx: Ctx, { lease }: { lease: string }): Promise<ActionResult | CloudProblem> {
+  const phone = await openLease(ctx, { lease, command: 'lock' })
+  if (phone instanceof Error) return phone
+  const screen = await ask({ phone, op: 'screenshot', run: () => phone.device.screenshot({ settle: false, signal: phone.signal }), describe: screenAttributes })
+  if (screen instanceof Error) return screen
+  if (screen.screenOff) return { message: 'already locked', logs: [] }
+  const pressed = await ask({ phone, op: 'send', run: () => phone.device.send({ input: { kind: 'lock' }, settle: false, signal: phone.signal }) })
+  if (pressed instanceof Error) return pressed
+  return { message: 'locked', logs: [] }
 }
 
 export function unlock(ctx: Ctx, { lease, passcode, after }: { lease: string; passcode: string; after: After }) {

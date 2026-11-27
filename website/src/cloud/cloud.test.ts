@@ -240,6 +240,8 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   expect(await (await a.api(`/leases/${lease}/lock`, { method: 'POST' })).json()).toEqual({ message: 'locked', logs: [] })
   const dark = await a.api(`/leases/${lease}/screenshot`)
   expect([dark.status, ((await dark.json()) as { code: string }).code]).toEqual([409, 'device-locked'])
+  // The lock button toggles: a second lock must not light the screen again.
+  expect(await (await a.api(`/leases/${lease}/lock`, { method: 'POST' })).json()).toEqual({ message: 'already locked', logs: [] })
   expect(await a.tool('screentext', { lease })).toMatchInlineSnapshot(`
     {
       "content": [

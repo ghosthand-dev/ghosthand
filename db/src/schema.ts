@@ -397,7 +397,7 @@ export const cloudPhone = p.pgTable('cloud_phone', {
   name: p.text('name').notNull(),
   /** The subscription paying for it now, set by the webhook. Null: not paid yet. */
   subscriptionId: p.text('subscription_id').unique().references(() => subscription.subscriptionId, { onDelete: 'set null' }),
-  /** Template key the phone was cloned from. */
+  /** Key of the template the phone was cloned from (website/src/cloud/core.ts TEMPLATES). */
   template: p.text('template').notNull(),
   state: p.text('state', { enum: ['stopped', 'starting', 'running', 'stopping'] }).notNull().default('stopped'),
   /** The host whose disk holds its VM. Null until its first placement, then never changed:

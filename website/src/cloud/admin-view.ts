@@ -5,8 +5,8 @@
 //   loadFleetView() in admin.ts ──> readFleet() + GET /v1/status of each host
 //        ──> buildFleetView() ──> fleetProblems() ──> /admin/fleet page, GET /api/cloud-admin/view
 
+import type { HostStatus } from '@ghosthand/cloud'
 import { isCloudPhoneAllowed } from '../lib/billing.ts'
-import type { HostStatus } from './host.ts'
 import { GRACE_MS, HOST_ONLINE_MS, type HostPhone, type PhoneState } from './scheduler.ts'
 
 const SECOND_MS = 1_000
@@ -17,7 +17,7 @@ const HOURS_BEFORE_DAYS = 48
 const GIB = 1024 ** 3
 const GB = 1e9
 const TB = 1e12
-/** Slot size and macOS reserve of hosts that do not report them (plans/decisions/cloud-vm-memory.md). */
+/** Slot size and macOS reserve of hosts that do not report them. */
 export const DEFAULT_VM_MEMORY_BYTES = 2 * GIB
 export const DEFAULT_RESERVE_BYTES = 4 * GIB
 const SWAP_WARNING_BYTES = 1 * GIB
@@ -274,7 +274,7 @@ export function fleetProblems(view: FleetView, now: number): FleetProblem[] {
     if (machine && (machine.pressure !== 'normal' || swap > SWAP_WARNING_BYTES)) {
       problems.push({
         severity: machine.pressure === 'critical' ? 'critical' : 'warning', code: 'host-memory-pressure', host: host.slug,
-        detail: `${host.slug} is at memory pressure ${machine.pressure} with ${formatGiB(swap)} swap. Add the per-VM overhead constant (plans/decisions/cloud-vm-memory.md).`,
+        detail: `${host.slug} is at memory pressure ${machine.pressure} with ${formatGiB(swap)} swap. Add the per-VM overhead constant (decision cloud-vm-memory).`,
       })
     }
     if (report.freeDiskBytes < LOW_DISK_BYTES) {
@@ -293,7 +293,7 @@ export function fleetProblems(view: FleetView, now: number): FleetProblem[] {
 
   const versions = view.hosts.flatMap((h) => (h.report ? [`${h.slug} ${h.report.bundleVersion}`] : []))
   if (new Set(view.hosts.flatMap((h) => (h.report ? [h.report.bundleVersion] : []))).size > 1) {
-    problems.push({ severity: 'warning', code: 'bundle-versions-differ', detail: `Hosts run different host bundles: ${versions.join(', ')}.` })
+    problems.push({ severity: 'warning', code: 'bundle-versions-differ', detail: `Hosts run different bundle versions: ${versions.join(', ')}.` })
   }
 
   for (const phone of view.contention.transitions) {

@@ -75,7 +75,7 @@ test('a host report moves a phone through start, stop and crash, and a lost VM i
     show('starting, new phone, host never saw it', at('starting', false), undefined),
     show('starting, host has it stopped', at('starting'), report('stopped')),
     show('starting, host busy', at('starting'), report('starting')),
-    show('starting, last start failed', at('starting'), report('stopped', 'the phone agent did not answer')),
+    show('starting, last start failed', at('starting'), report('stopped', 'the phone did not answer')),
     show('starting, first boot up', at('starting', false), report('running')),
     show('starting, VM up', at('starting'), report('running')),
     show('starting, host lost a VM that ran', at('starting'), undefined),

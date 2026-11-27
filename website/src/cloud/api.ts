@@ -1,17 +1,20 @@
-// The ghosthand daemon API for cloud iPhones, translated to phone socket lines and phone agent RPC.
+// The ghosthand daemon API for cloud iPhones, answered with the phone operations of @ghosthand/cloud.
 // A cloud iPhone is one more Mac, slug `cloud`, so every client that speaks the daemon API
 // (the CLI through lease forwarding, scripts, phone tasks) works unchanged:
 //
 //   /macs/cloud/v1/... (tunnel.ts, in the Worker) ──> cloudApi() ──> ops below ──> fleet.ts (lease check)
 //   MCP tools for cloud:<n> (mcp.ts) ─────────────────────┘   │
-//   task tools (task.ts, slug `cloud`) ───────────────────────┘   └──> host.ts sock ──> the phone socket
+//   task tools (task.ts, slug `cloud`) ───────────────────────┘   └──> fleet.ts hostAt().phone() ──> the phone
 //
-// Coordinates are screen points on both sides (the phone agent gestures and the daemon's default
-// scale). The website is the only tenant gate: only the routes below exist, never a raw RPC.
+// Coordinates are screen points on both sides (the phone's inputs and the daemon's default
+// scale). The website is the only tenant gate: only the routes below exist, never a raw host call.
 // Types come from the daemon's OpenAPI (src/generated/daemon-api.ts): ROUTES must name every
 // daemon route, as a handler or an unsupported reason. Pure logic shared with the daemon is in core.ts.
+// A host failure never reaches a tenant as it is (hostProblem): its detail goes to Strada.
 
+import { publicCatalog, type HostError, type Phone as PhoneDriver, type PhoneInput } from '@ghosthand/cloud'
 import { generateId, type UIMessage, type UIMessageChunk } from 'ai'
+import { env } from 'cloudflare:workers'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import { z } from 'zod'
@@ -19,12 +22,10 @@ import { getDb } from '../db.ts'
 import type { components, paths } from '../generated/daemon-api.ts'
 import { getTask } from '../task.ts'
 import type { TaskPhone } from '../task-agent.ts'
-import { catalogApp, publicCatalog } from './apps.ts'
-import { acquire as acquireLease, listPhones, release as releaseLease, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
-import { hostClient, type Json, type SockLine, type SockReply } from './host.ts'
+import { captureException } from '../telemetry.ts'
+import { acquire as acquireLease, hostAt, listPhones, release as releaseLease, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
-import { sendBlob, templateInfo } from './storage.ts'
-import { CloudProblem, checkWaitText, hasText, ocrScreen, pickText, scrollStrokes, type Direction, type Point, type WaitText } from './core.ts'
+import { CloudProblem, checkWaitText, hasText, ocrScreen, pickText, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
 
 type Schemas = components['schemas']
 export type Device = Schemas['Device']
@@ -41,11 +42,8 @@ const MAX_SCROLL_TICKS = 1_000
 const MIN_HOLD_MS = 100
 const MIN_SWIPE_MS = 16
 const MAX_GESTURE_MS = 10_000
-const TAP_GAP_MS = 120
-const TAP_PRESS_MS = 80
 const KEEPALIVE_MS = 15_000
 const MAX_NAME_LENGTH = 100
-const MS_PER_S = 1_000
 
 export type Ctx = { orgId: string; signal: AbortSignal }
 
@@ -55,9 +53,10 @@ export type CloudDevice = FleetPhone & { model: string; modelName: string; iosVe
 /** Input options every input route takes after the input (daemon `AfterInput`). */
 export type After = { waitText?: string; timeoutMs?: number; screenshot?: 'png' | 'jpeg'; screentext?: boolean; language?: string }
 
-type Phone = LeaseTarget & { n: number; sock(line: SockLine): Promise<SockReply | CloudProblem> }
-/** The last phone socket line of an input, sent with the screen request; what ran before it is done. */
-type FinalInput = { line: SockLine; message: string; logs?: string[] }
+/** The phone of a live lease: its operations, and the command they run for. */
+type Phone = LeaseTarget & { n: number; command: string; device: PhoneDriver; signal: AbortSignal }
+/** The last input of a command, sent with the screen request; what ran before it is done. */
+type FinalInput = { input: PhoneInput; message: string; logs?: string[] }
 
 // ── devices and leases ──
 
@@ -121,26 +120,22 @@ async function openLease(ctx: Ctx, { lease, command }: { lease: string; command:
   if (n instanceof Error) return n
   const target = await useLease({ orgId: ctx.orgId, n, command })
   if (!target) return new CloudProblem('lease-invalid', `lease ${leaseId(n)} is unknown, expired or released. Acquire the cloud iPhone again.`)
-  const client = hostClient(target.address)
-  return {
-    ...target,
-    n,
-    async sock(line) {
-      const reply = await client.sock({ phoneId: target.phoneId, line, signal: ctx.signal })
-      if (reply instanceof Error) return new CloudProblem('internal-error', `the cloud iPhone did not answer: ${reply.message}`)
-      if (!reply.ok) return new CloudProblem('internal-error', `the cloud iPhone refused ${String(line.method ?? line.t)}: ${reply.error ?? 'no reason given'}`)
-      return reply
-    },
-  }
+  return { ...target, n, command, device: hostAt(target.address).phone(target.phoneId), signal: ctx.signal }
 }
 
-async function rpc(phone: Phone, method: string, params: { [key: string]: Json } = {}): Promise<Record<string, unknown> | CloudProblem> {
-  const reply = await phone.sock({ t: 'rpc', method, params, screen: false })
-  if (reply instanceof Error) return reply
-  return reply.result ?? {}
+/** A host failure as the tenant reads it. The error names hosts, paths and host methods, so it
+ *  goes to Strada only; `reason` is set when the phone refused, and is safe to show. */
+function hostProblem({ phone, error, detail = 'the cloud iPhone did not answer' }: { phone: Phone; error: HostError; detail?: string }): CloudProblem {
+  // A client that went away aborts the host call: not a host failure.
+  if (!phone.signal.aborted) captureException(error, { tags: { handler: 'cloud.phone', command: phone.command } })
+  return new CloudProblem('internal-error', error.reason ? `the cloud iPhone refused ${phone.command}: ${error.reason}` : detail)
 }
 
-const rpcLine = (method: string, params: { [key: string]: Json }): SockLine => ({ t: 'rpc', method, params })
+/** The answer of one phone operation, with a host failure as a problem. */
+async function ask<T>(phone: Phone, pending: Promise<T | HostError>): Promise<T | CloudProblem> {
+  const answer = await pending
+  return answer instanceof Error ? hostProblem({ phone, error: answer }) : answer
+}
 
 // ── screen ──
 
@@ -173,24 +168,23 @@ export async function screenText(ctx: Ctx, { lease, settle, language, waitText, 
 }
 
 async function captureScreen(phone: Phone, { settle }: { settle: boolean }): Promise<Screenshot | CloudProblem> {
-  const reply = await phone.sock({ t: 'screenshot', settle })
+  const reply = await ask(phone, phone.device.screenshot({ settle, signal: phone.signal }))
   if (reply instanceof Error) return reply
   return imageOf(reply) ?? new CloudProblem('internal-error', 'the cloud iPhone sent no screen image')
 }
 
-function imageOf(reply: SockReply): Screenshot | null {
-  if (!reply.image) return null
-  const size = jpegSize(base64Bytes(reply.image))
-  return size && { data: reply.image, ...size }
+function imageOf({ image }: { image?: string }): Screenshot | null {
+  if (!image) return null
+  const size = jpegSize(base64Bytes(image))
+  return size && { data: image, ...size }
 }
 
 async function readScreen(phone: Phone, { language }: { language?: string }): Promise<ScreenText | CloudProblem> {
-  const result = await rpc(phone, 'ui.ocr', { languages: ['en-US', ...(language && language !== 'en-US' ? [language] : [])] })
-  if (result instanceof Error) return result
-  return ocrScreen({ result, screen: templateInfo(phone.template).screen })
+  const languages = ['en-US', ...(language && language !== 'en-US' ? [language] : [])]
+  const blocks = await ask(phone, phone.device.ocr({ languages, signal: phone.signal }))
+  if (blocks instanceof Error) return blocks
+  return ocrScreen({ blocks, screen: templateInfo(phone.template).screen })
 }
-
-const appRows = z.array(z.object({ bundle_id: z.string(), name: z.string().optional(), version: z.string().optional(), type: z.string().optional() }).loose())
 
 async function waitForText(ctx: Ctx, phone: Phone, { wait, language }: { wait: WaitText; language?: string }): Promise<ScreenText | CloudProblem> {
   const deadline = Date.now() + wait.timeoutMs
@@ -218,9 +212,9 @@ async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: stri
   if (phone instanceof Error) return phone
   const final = await prepare(phone)
   if (final instanceof Error) return final
-  // The host settles best on the input line itself: it saw the screen before the input.
+  // The host settles best on the input itself: it saw the screen before the input.
   const settleOnInput = !!after.screenshot && !wait
-  const reply = await phone.sock({ ...final.line, ...(settleOnInput ? { screen: true, settle: true } : { screen: false }) })
+  const reply = await ask(phone, phone.device.send({ input: final.input, settle: settleOnInput, signal: phone.signal }))
   if (reply instanceof Error) return reply
   const result: ActionResult = { message: final.message, logs: final.logs ?? [] }
   const sent = (problem: CloudProblem) => new CloudProblem(problem.code, `${final.message}, then: ${problem.message}`)
@@ -267,17 +261,11 @@ export async function tap(ctx: Ctx, { lease, command, request, after }: { lease:
       }
       const { x, y } = point!
       if (holdMs !== undefined) {
-        return { line: rpcLine('input.long_press', { x, y, seconds: holdMs / MS_PER_S }), message: `held ${pointLabel(point!)} for ${Math.trunc(holdMs)} ms`, logs }
+        return { input: { kind: 'hold', x, y, ms: holdMs }, message: `held ${pointLabel(point!)} for ${Math.trunc(holdMs)} ms`, logs }
       }
-      if (command === 'double-tap') return { line: rpcLine('input.double_tap', { x, y }), message: `double-tapped ${pointLabel(point!)}`, logs }
-      if (command === 'triple-tap') {
-        const events = [0, 1, 2].flatMap((i) => [
-          { phase: 'down', x, y, delay_ms: i === 0 ? 0 : TAP_GAP_MS },
-          { phase: 'up', x, y, delay_ms: TAP_PRESS_MS },
-        ])
-        return { line: rpcLine('input.touch_sequence', { events, normalized: false }), message: `triple-tapped ${pointLabel(point!)}`, logs }
-      }
-      return { line: rpcLine('input.tap', { x, y }), message: `tapped ${pointLabel(point!)}`, logs }
+      if (command === 'double-tap') return { input: { kind: 'tap', x, y, clicks: 2 }, message: `double-tapped ${pointLabel(point!)}`, logs }
+      if (command === 'triple-tap') return { input: { kind: 'tap', x, y, clicks: 3 }, message: `triple-tapped ${pointLabel(point!)}`, logs }
+      return { input: { kind: 'tap', x, y }, message: `tapped ${pointLabel(point!)}`, logs }
     },
   })
 }
@@ -291,10 +279,8 @@ export async function swipe(ctx: Ctx, { lease, from, to, durationMs, holdMs, aft
     lease, command: drag ? 'hold-drag' : 'swipe', after,
     prepare: async () => {
       const path = `${pointLabel(from)} -> ${pointLabel(to)}`
-      if (drag) {
-        return { line: rpcLine('input.drag', { points: [[from.x, from.y], [to.x, to.y]], hold: holdMs / MS_PER_S, seconds: ms / MS_PER_S }), message: `held ${Math.trunc(holdMs)} ms, then dragged ${path}` }
-      }
-      return { line: rpcLine('input.swipe', { from: [from.x, from.y], to: [to.x, to.y], seconds: ms / MS_PER_S }), message: `swiped ${path} in ${Math.trunc(ms)} ms` }
+      if (drag) return { input: { kind: 'drag', from, to, holdMs, ms }, message: `held ${Math.trunc(holdMs)} ms, then dragged ${path}` }
+      return { input: { kind: 'swipe', from, to, ms }, message: `swiped ${path} in ${Math.trunc(ms)} ms` }
     },
   })
 }
@@ -305,19 +291,16 @@ export async function scroll(ctx: Ctx, { lease, direction, ticks, at: point, aft
     lease, command: 'scroll', after,
     prepare: async (phone) => {
       const screen = templateInfo(phone.template).screen
-      const lines = scrollStrokes({ direction, ticks, center: point ?? { x: screen.width / 2, y: screen.height / 2 }, screen })
-        .map((s) => rpcLine('input.swipe', { from: [s.from.x, s.from.y], to: [s.to.x, s.to.y], seconds: s.durationMs / MS_PER_S }))
-      for (const line of lines.slice(0, -1)) {
-        const done = await phone.sock({ ...line, screen: false })
+      const swipes = scrollStrokes({ direction, ticks, center: point ?? { x: screen.width / 2, y: screen.height / 2 }, screen })
+        .map((s): PhoneInput => ({ kind: 'swipe', from: s.from, to: s.to, ms: s.durationMs }))
+      for (const input of swipes.slice(0, -1)) {
+        const done = await ask(phone, phone.device.send({ input, settle: false, signal: phone.signal }))
         if (done instanceof Error) return done
       }
-      return { line: lines.at(-1)!, message: `scrolled ${direction} ${ticks} ticks` }
+      return { input: swipes.at(-1)!, message: `scrolled ${direction} ${ticks} ticks` }
     },
   })
 }
-
-const BUTTON_KEYS: Record<string, string> = { home: 'home', volumeup: 'volume-up', volumedown: 'volume-down' }
-const KEY_NAMES: Record<string, string> = { enter: 'return', esc: 'escape' }
 
 export function key(ctx: Ctx, { lease, key, after }: { lease: string; key: string; after: After }) {
   return input(ctx, {
@@ -326,10 +309,7 @@ export function key(ctx: Ctx, { lease, key, after }: { lease: string; key: strin
       const name = key.toLowerCase()
       if (name === 'mute') return new CloudProblem('invalid-request', 'the Mute key is a toggle: use mute or unmute')
       if (name === 'playpause') return new CloudProblem('unsupported-in-mode', 'cloud iPhones have no media keys')
-      const button = BUTTON_KEYS[name]
-      if (button) return { line: rpcLine('input.button', { name: button }), message: `pressed ${name}` }
-      const keyName = name.split('+').map((part) => KEY_NAMES[part] ?? part).join('+')
-      return { line: rpcLine('input.key', { name: keyName }), message: `pressed ${name}` }
+      return { input: { kind: 'key', key: name }, message: `pressed ${name}` }
     },
   })
 }
@@ -339,40 +319,39 @@ export function type(ctx: Ctx, { lease, text, enter, after }: { lease: string; t
     lease, command: 'type', after,
     prepare: async (phone) => {
       const message = `typed ${text.length} characters${enter ? ' and Enter' : ''}`
-      if (!enter) return { line: rpcLine('input.type', { text }), message }
+      if (!enter) return { input: { kind: 'type', text }, message }
       if (text) {
-        const typed = await rpc(phone, 'input.type', { text })
+        const typed = await ask(phone, phone.device.send({ input: { kind: 'type', text }, settle: false, signal: phone.signal }))
         if (typed instanceof Error) return typed
       }
-      return { line: rpcLine('input.key', { name: 'return' }), message }
+      return { input: { kind: 'key', key: 'enter' }, message }
     },
   })
 }
 
 export function wake(ctx: Ctx, { lease, after }: { lease: string; after: After }) {
-  return input(ctx, { lease, command: 'wake', after, prepare: async () => ({ line: rpcLine('input.button', { name: 'wake' }), message: 'woke the screen' }) })
+  return input(ctx, { lease, command: 'wake', after, prepare: async () => ({ input: { kind: 'wake' }, message: 'woke the screen' }) })
 }
 
 export function lock(ctx: Ctx, { lease }: { lease: string }) {
-  return input(ctx, { lease, command: 'lock', after: {}, prepare: async () => ({ line: rpcLine('input.button', { name: 'power' }), message: 'locked' }) })
+  return input(ctx, { lease, command: 'lock', after: {}, prepare: async () => ({ input: { kind: 'lock' }, message: 'locked' }) })
 }
 
 export function unlock(ctx: Ctx, { lease, passcode, after }: { lease: string; passcode: string; after: After }) {
-  return input(ctx, { lease, command: 'unlock', after, prepare: async () => ({ line: rpcLine('screen.unlock', { passcode }), message: 'unlocked' }) })
+  return input(ctx, { lease, command: 'unlock', after, prepare: async () => ({ input: { kind: 'unlock', passcode }, message: 'unlocked' }) })
 }
 
 /** The Mute button toggles: read the state first, press only to change it. */
-export function mute(ctx: Ctx, { lease, muted }: { lease: string; muted: boolean }) {
-  return input(ctx, {
-    lease, command: muted ? 'mute' : 'unmute', after: {},
-    prepare: async (phone) => {
-      const audio = await rpc(phone, 'audio.state')
-      if (audio instanceof Error) return audio
-      const message = muted ? 'muted' : 'unmuted'
-      if (audio.active_muted === muted) return { line: rpcLine('audio.state', {}), message: `already ${message}` }
-      return { line: rpcLine('input.button', { name: 'mute' }), message }
-    },
-  })
+export async function mute(ctx: Ctx, { lease, muted }: { lease: string; muted: boolean }): Promise<ActionResult | CloudProblem> {
+  const phone = await openLease(ctx, { lease, command: muted ? 'mute' : 'unmute' })
+  if (phone instanceof Error) return phone
+  const current = await ask(phone, phone.device.muted({ signal: phone.signal }))
+  if (current instanceof Error) return current
+  const message = muted ? 'muted' : 'unmuted'
+  if (current === muted) return { message: `already ${message}`, logs: [] }
+  const pressed = await ask(phone, phone.device.send({ input: { kind: 'mute' }, settle: false, signal: phone.signal }))
+  if (pressed instanceof Error) return pressed
+  return { message, logs: [] }
 }
 
 // ── apps, info, name ──
@@ -380,13 +359,11 @@ export function mute(ctx: Ctx, { lease, muted }: { lease: string; muted: boolean
 export async function listApps(ctx: Ctx, { lease, system }: { lease: string; system?: boolean }): Promise<Schemas['AppList'] | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'app list' })
   if (phone instanceof Error) return phone
-  const result = await rpc(phone, 'apps.list', { filter: system ? 'all' : 'user' })
-  if (result instanceof Error) return result
-  const parsed = appRows.safeParse(result.apps)
-  if (!parsed.success) return new CloudProblem('internal-error', `the cloud iPhone sent an app list of an unknown shape: ${parsed.error.message}`)
+  const apps = await ask(phone, phone.device.apps({ system: system ?? false, signal: phone.signal }))
+  if (apps instanceof Error) return apps
   return {
-    apps: parsed.data
-      .map((app) => ({ bundleId: app.bundle_id, name: app.name || app.bundle_id, ...(app.version ? { version: app.version } : {}), ...(app.type === 'system' ? { system: true } : {}) }))
+    apps: apps
+      .map((app) => ({ bundleId: app.bundleId, name: app.name ?? app.bundleId, ...(app.version ? { version: app.version } : {}), ...(app.system ? { system: true } : {}) }))
       .sort((a, b) => Number(a.system ?? false) - Number(b.system ?? false) || a.name.localeCompare(b.name)),
   }
 }
@@ -394,8 +371,8 @@ export async function listApps(ctx: Ctx, { lease, system }: { lease: string; sys
 export async function uninstallApp(ctx: Ctx, { lease, bundleId }: { lease: string; bundleId: string }): Promise<string | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'app uninstall' })
   if (phone instanceof Error) return phone
-  const result = await rpc(phone, 'apps.uninstall', { bundle_id: bundleId, force: true })
-  if (result instanceof Error) return result
+  const done = await ask(phone, phone.device.uninstall({ bundleId, signal: phone.signal }))
+  if (done instanceof Error) return done
   return `uninstalled ${bundleId}`
 }
 
@@ -407,39 +384,31 @@ export async function catalog(ctx: Ctx, { lease }: { lease: string }): Promise<S
   return { apps: publicCatalog().apps.map((app) => ({ ...app, installed: bundles.has(app.bundleId) })) }
 }
 
-/** A catalog app: the Worker streams the app file from R2 into the host's blob store (unless
- *  it has it), the host pushes it into the guest, then the phone agent installs it. */
+/** A catalog app, by its id: the phone gets it from the PHONES bucket and installs it. */
 export async function installCatalogApp(ctx: Ctx, { lease, app }: { lease: string; app: string }): Promise<ActionResult | CloudProblem> {
-  const entry = catalogApp(app)
-  if (!entry) return new CloudProblem('not-found', `no app "${app}" in the catalog. Apps: ${publicCatalog().apps.map((a) => a.id).join(', ')}`)
+  const apps = publicCatalog().apps
+  const entry = apps.find((a) => a.id === app)
+  if (!entry) return new CloudProblem('not-found', `no app "${app}" in the catalog. Apps: ${apps.map((a) => a.id).join(', ')}`)
   const phone = await openLease(ctx, { lease, command: 'app install' })
   if (phone instanceof Error) return phone
-  const path = `/var/mobile/Media/Downloads/${entry.id}.ipa`
-  const host = hostClient(phone.address)
-  const sent = await sendBlob({ host, key: entry.key, sha256: entry.sha256, signal: ctx.signal })
-  if (sent instanceof Error) return new CloudProblem('internal-error', `the cloud iPhone could not get ${entry.name}: ${sent.message}`)
-  const pushed = await host.push({ phoneId: phone.phoneId, sha256: entry.sha256, path, signal: ctx.signal })
-  if (pushed instanceof Error) return new CloudProblem('internal-error', `the cloud iPhone could not get ${entry.name}: ${pushed.message}`)
-  if (!pushed.ok) return new CloudProblem('internal-error', `the cloud iPhone could not get ${entry.name}: ${pushed.error ?? 'no reason given'}`)
-  const installed = await rpc(phone, 'apps.install', { path })
-  if (installed instanceof Error) return installed
+  const installed = await phone.device.install({ app: entry.id, bucket: env.PHONES, signal: phone.signal })
+  if (installed instanceof Error) return hostProblem({ phone, error: installed, detail: `the cloud iPhone could not get ${entry.name}` })
   return { message: `installed ${entry.name} (${entry.bundleId})`, logs: [`downloaded ${entry.name} to the cloud iPhone`] }
 }
 
 export async function deviceInfo(ctx: Ctx, { lease }: { lease: string }): Promise<Schemas['DeviceInfo'] | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'info' })
   if (phone instanceof Error) return phone
-  const [result, name] = await Promise.all([rpc(phone, 'device.info'), phoneName(ctx, phone.phoneId)])
-  if (result instanceof Error) return result
+  const [info, name] = await Promise.all([ask(phone, phone.device.info({ signal: phone.signal })), phoneName(ctx, phone.phoneId)])
+  if (info instanceof Error) return info
   const template = templateInfo(phone.template)
-  const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
   return {
     udid: phone.phoneId,
     name,
-    model: text(result.model) ?? template.model,
+    model: info.model ?? template.model,
     modelName: template.modelName,
-    iosVersion: text(result.ios_version) ?? template.iosVersion,
-    ...(text(result.ios_build) ? { build: text(result.ios_build) } : {}),
+    iosVersion: info.iosVersion ?? template.iosVersion,
+    ...(info.build ? { build: info.build } : {}),
   }
 }
 
@@ -654,7 +623,7 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
   'GET /v1/leases/{lease}/photos': { unsupported: NO_PHOTOS },
   'POST /v1/leases/{lease}/photos/delete': { unsupported: NO_PHOTOS },
   'GET /v1/leases/{lease}/logs': { unsupported: 'the system log is not available on cloud iPhones' },
-  'POST /v1/leases/{lease}/power': { unsupported: 'cloud iPhones restart and stop by themselves; release the lease instead' },
+  'POST /v1/leases/{lease}/power': { unsupported: 'restarting or shutting down cloud iPhones is not supported; release the lease when finished, which does not stop the phone' },
   'POST /v1/leases/{lease}/random': { unsupported: 'random values are saved on a Mac; cloud iPhones have none' },
   'GET /v1/random': { unsupported: 'random values are saved on a Mac; cloud iPhones have none' },
   'POST /v1/uploads': { unsupported: 'upload runs on a Mac; cloud iPhones have none' },
@@ -773,7 +742,11 @@ function eventStream(run: Promise<object | CloudProblem>): Response {
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       const ping = setInterval(() => controller.enqueue(encoder.encode(': ping\n\n')), KEEPALIVE_MS)
-      const result = await run.catch((cause) => new CloudProblem('internal-error', cause instanceof Error ? cause.message : String(cause)))
+      // Problems are returned, never thrown: a throw is unexpected, and its message is not for a tenant.
+      const result = await run.catch((cause) => {
+        captureException(cause, { tags: { handler: 'cloud.stream' } })
+        return new CloudProblem('internal-error', 'the cloud iPhone request failed unexpectedly')
+      })
       clearInterval(ping)
       const [event, data] = result instanceof CloudProblem ? ['error', result.body] : ['result', result]
       controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))

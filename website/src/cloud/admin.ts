@@ -13,8 +13,7 @@ import { Spiceflow, json } from 'spiceflow'
 import { z } from 'zod'
 import { getCallerUserId } from '../db.ts'
 import { buildFleetView, fleetProblems, type FleetProblem, type FleetView, type HostProbe } from './admin-view.ts'
-import { listFleetPhones, listHosts, readFleet, removeHost, setHost } from './fleet.ts'
-import { hostClient } from './host.ts'
+import { hostAt, listFleetPhones, listHosts, readFleet, removeHost, setHost } from './fleet.ts'
 
 const HOST_SLUG = /^[a-z0-9-]{1,40}$/
 /** Shorter than the cron's poll timeout: an offline host must not hold the page. */
@@ -30,7 +29,7 @@ export async function loadFleetView({ signal }: { signal: AbortSignal }): Promis
   const rows = await readFleet()
   const probes = await Promise.all(rows.hosts.map(async (host): Promise<HostProbe> => {
     const started = Date.now()
-    const status = await hostClient(host.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) })
+    const status = await hostAt(host.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) })
     const ms = Date.now() - started
     return status instanceof Error ? { slug: host.slug, ms, status: null, error: status.message } : { slug: host.slug, ms, status, error: null }
   }))

@@ -25,13 +25,13 @@
   "r2_buckets": [
     { "binding": "UPLOADS", "bucket_name": "ghosthand-uploads" },
     { "binding": "RELEASES", "bucket_name": "ghosthand-releases" },
-    // Cloud iPhone storage and catalog IPAs (src/cloud/storage.ts). Only this binding reads or writes it.
+    // App files of the catalog, for cloud iPhones (src/cloud/api.ts installCatalogApp). Only this binding reads it.
     { "binding": "PHONES", "bucket_name": "ghosthand-phones" }
   ],
-  // The Macs that run cloud iPhones (src/cloud/host.ts): each one's private IP is routed by its
+  // The Macs that run cloud iPhones (src/cloud/fleet.ts hostAt): each one's private IP is routed by its
   // Cloudflare Tunnel. Remote only: local dev has no hosts. Preview and production share the
   // database; each runs only the hosts of its ENVIRONMENT, which only its own vnet reaches.
-  // Virtual network ghosthand-hosts: reaches only the hosts' /32 routes (docs/cloud-hosts.md).
+  // Virtual network ghosthand-hosts: reaches only the hosts' /32 routes.
   "vpc_networks": [{ "binding": "HOSTS", "network_id": "cf1:vnet:15b24b76-7c4e-4e31-aa7b-8a8a5698439d" }],
   "durable_objects": {
     "bindings": [

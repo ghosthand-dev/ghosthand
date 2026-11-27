@@ -14,7 +14,7 @@ import {
   CLOUD_PHONE_ALLOWED_STATUSES, CLOUD_PHONE_PRICE_LOOKUP_KEY, EXISTING_STATUSES, isCloudPhoneAllowed, isExistingStatus, linksCloudPhone,
   MAX_PAID_MACS, PRO_PRICE_LOOKUP_KEY, STRIPE_PRODUCT_APP, subscriptionKind, type SubscriptionKind,
 } from './billing.ts'
-import { DEFAULT_TEMPLATE } from '../cloud/storage.ts'
+import { DEFAULT_TEMPLATE } from '../cloud/core.ts'
 import { captureException } from '../telemetry.ts'
 
 /** Secret key per Stripe account id. */

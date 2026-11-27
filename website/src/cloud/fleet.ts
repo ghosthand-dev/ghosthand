@@ -12,14 +12,17 @@
 // disk. advance() is level-triggered: it compares a phone's row with its host's report
 // (reconcile) and writes the change with compare-and-set before any host call, so the cron and
 // an acquire can both run it for one phone. The host refuses a second start while one runs.
+//
+// How a host is spoken to is not here: hostAt() gives the operations of @ghosthand/cloud.
+// This file never builds a host request itself.
 
+import { HostError, connectHost, type HostStatus } from '@ghosthand/cloud'
 import { env, waitUntil } from 'cloudflare:workers'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import { getDb } from '../db.ts'
 import { CLOUD_PHONE_ALLOWED_STATUSES, isCloudPhoneAllowed } from '../lib/billing.ts'
 import { captureException, trackEvent } from '../telemetry.ts'
-import { HostError, hostClient, type HostStatus } from './host.ts'
 import type { FleetLeaseRow, FleetRows } from './admin-view.ts'
 import { DEFAULT_START_WAIT_S, HOST_ONLINE_MS, place, reconcile, type HostPhone, type PhoneState, type Placement } from './scheduler.ts'
 
@@ -60,6 +63,12 @@ type Db = ReturnType<typeof getDb>
 /** preview and production share the database; each Worker runs only the hosts its HOSTS binding reaches. */
 function environment(): string {
   return env.ENVIRONMENT
+}
+
+/** The host at `address` (`10.77.0.1:7400`), reached through the HOSTS Workers VPC binding: a
+ *  private IP per host, no auth (nothing else can reach it). Tests bind HOSTS to a scripted host. */
+export function hostAt(address: string) {
+  return connectHost({ address, fetch: (request) => env.HOSTS.fetch(request) })
 }
 
 const lease = schema.cloudLease
@@ -130,18 +139,20 @@ export async function acquire(input: AcquireInput & { signal: AbortSignal }): Pr
       for (const phoneId of decision.advance) waitUntil(advance(phoneId))
     }
     if (input.signal.aborted) return { ok: false, code: 'cancelled', detail: 'the client went away' }
-    if (Date.now() + ACQUIRE_POLL_MS > deadline) return timedOut({ decision, hostError, waitedS: Math.round((Date.now() - started) / SECOND_MS) })
+    if (Date.now() + ACQUIRE_POLL_MS > deadline) return timedOut({ decision, phoneId: input.phoneId, hostError, waitedS: Math.round((Date.now() - started) / SECOND_MS) })
     await sleep({ ms: ACQUIRE_POLL_MS, signal: input.signal })
   }
 }
 
-function timedOut({ decision, hostError, waitedS }: { decision: Decision; hostError?: string; waitedS: number }): AcquireResult {
+function timedOut({ decision, phoneId, hostError, waitedS }: { decision: Decision; phoneId: string; hostError?: string; waitedS: number }): AcquireResult {
   const waited = `waited ${waitedS}s`
   if (decision.kind === 'leased') return { ok: false, code: 'device-leased', detail: `${waited}; the cloud iPhone is still used by ${describeHolder(decision.holder)}. Give up or tell the user it is busy.` }
   const reason = decision.kind === 'wait' ? decision.reason : 'full'
   if (reason === 'host-quiet') return { ok: false, code: 'tunnel-offline', detail: `${waited}; ${HOST_OFFLINE_DETAIL}` }
   if (reason === 'starting') {
-    return { ok: false, code: 'no-device', detail: `${waited}; the cloud iPhone is still starting${hostError ? ` (last server error: ${hostError})` : ''}. Acquire again to keep waiting.` }
+    // The host's own words name machines and internals: Strada gets them, the tenant does not.
+    if (hostError) captureException(new Error(`cloud phone ${phoneId} is still starting after ${waitedS}s; last host error: ${hostError}`), { tags: { handler: 'cloud.acquire' } })
+    return { ok: false, code: 'no-device', detail: `${waited}; the cloud iPhone is still starting. Acquire again to keep waiting.` }
   }
   return { ok: false, code: 'no-device', detail: `${waited}; no cloud machine has a free slot for this iPhone right now (other cloud iPhones are in use). Acquire again later.` }
 }
@@ -292,7 +303,7 @@ function advance(phoneId: string): Promise<Progress> {
 /** Status of a host; an answer refreshes its last_seen_at and its slots (the host derives them
  *  from its RAM, so it is their only source). */
 async function pollHost({ db, row, signal }: { db: Db; row: HostRow; signal: AbortSignal }): Promise<HostStatus | HostError> {
-  const status = await hostClient(row.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_MS)]) })
+  const status = await hostAt(row.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_MS)]) })
   if (status instanceof Error) return status
   await db.update(host).set({ lastSeenAt: orm.sql`now()`, slots: status.slots }).where(orm.eq(host.slug, row.slug))
   return status
@@ -326,7 +337,7 @@ async function step({ db, row, hostRow, report, signal }: {
   if (next.lost) captureException(new Error(`host ${hostRow.slug} lost cloud phone ${row.cloudPhoneId}`), { tags: { handler: 'cloud.lost' } })
   if (!next.call) return { error: report?.error, ...lost }
 
-  const client = hostClient(hostRow.address)
+  const client = hostAt(hostRow.address)
   const phoneId = row.cloudPhoneId
   const result = next.call === 'start'
     ? await client.start({ phoneId, template: row.template, create: row.firstRunAt === null, signal })

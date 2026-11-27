@@ -1,5 +1,6 @@
 packages:
   - ./*
+  - ./cloud/cloud
 
 onlyBuiltDependencies:
   - esbuild

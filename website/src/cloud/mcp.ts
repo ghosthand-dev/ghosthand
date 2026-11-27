@@ -65,8 +65,8 @@ export const UNSUPPORTED_TOOLS = {
   'photo-delete': 'photos are not available on cloud iPhones yet',
   upload: 'upload runs on a Mac; cloud iPhones have none',
   logs: 'the system log is not available on cloud iPhones',
-  restart: 'cloud iPhones restart by themselves when they move; release the lease instead',
-  shutdown: 'cloud iPhones stop by themselves when idle; release the lease instead',
+  restart: 'restarting cloud iPhones is not supported; release the lease when finished, which does not stop the phone',
+  shutdown: 'shutting down cloud iPhones is not supported; release the lease when finished, which does not stop the phone',
   setup: 'cloud iPhones need no setup: call list, then acquire one',
   account: 'the account runs on a Mac; see https://ghosthand.dev/dashboard for cloud iPhones',
 } satisfies Partial<Record<McpToolName, string>>

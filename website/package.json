@@ -24,6 +24,7 @@
     "@better-auth/core": "1.7.14",
     "@better-auth/mcp": "1.7.14",
     "@better-auth/oauth-provider": "1.7.14",
+    "@ghosthand/cloud": "workspace:^",
     "@holocron.so/vite": "^0.39.2",
     "@strada.sh/sdk": "^0.11.0",
     "ai": "^7.0.152",

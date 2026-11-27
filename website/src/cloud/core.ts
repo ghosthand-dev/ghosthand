@@ -1,9 +1,10 @@
-// The pure core of the cloud daemon API (api.ts, mcp.ts): problems, and the daemon's Controller
-// logic that cloud iPhones redo without a daemon: tap-by-text matching, waitText, scroll strokes
-// and OCR shaping. src/fixtures/daemon-parity.json (copied from the daemon by pnpm generate-docs)
-// holds cases both must answer the same: parity.test.ts here, parity-tests.swift in the daemon.
+// The pure core of the cloud daemon API (api.ts, mcp.ts): problems, phone templates, and the
+// daemon's Controller logic that cloud iPhones redo without a daemon: tap-by-text matching,
+// waitText, scroll strokes and OCR shaping. src/fixtures/daemon-parity.json (copied from the
+// daemon by pnpm generate-docs) holds cases both must answer the same: parity.test.ts here,
+// parity-tests.swift in the daemon.
 
-import { z } from 'zod'
+import type { TextBlock } from '@ghosthand/cloud'
 import type { components } from '../generated/daemon-api.ts'
 
 type Schemas = components['schemas']
@@ -60,14 +61,32 @@ export class CloudProblem extends Error {
   }
 }
 
-const ocrBlocks = z.array(z.object({ text: z.string(), confidence: z.number(), x: z.number(), y: z.number(), width: z.number(), height: z.number() }).loose())
+export type Template = {
+  model: string
+  modelName: string
+  iosVersion: string
+  /** Screen size in points: the coordinates of input, OCR and screenshots. */
+  screen: { width: number; height: number }
+}
 
-/** Phone agent OCR blocks (box centers in points) as daemon lines (top-left corners, rounded), top to
- *  bottom, then left to right. Daemon: `OCR.textLines`; daemon-parity.json checks both. */
-export function ocrScreen({ result, screen }: { result: Record<string, unknown>; screen: { width: number; height: number } }): ScreenText | CloudProblem {
-  const parsed = ocrBlocks.safeParse(result.blocks)
-  if (!parsed.success) return new CloudProblem('internal-error', `the cloud iPhone sent OCR blocks of an unknown shape: ${parsed.error.message}`)
-  const lines = parsed.data.map((b) => ({
+/** What a phone is, by the template it was made from (cloud_phone.template). */
+export const TEMPLATES: Record<string, Template> = {
+  '13e3716a2e12': { model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', screen: { width: 393, height: 852 } },
+}
+
+/** The template of new phones. */
+export const DEFAULT_TEMPLATE = '13e3716a2e12'
+
+export function templateInfo(key: string): Template {
+  const template = TEMPLATES[key]
+  if (!template) throw new Error(`unknown cloud iPhone template ${key}: add it to TEMPLATES in src/cloud/core.ts`)
+  return template
+}
+
+/** A phone's text blocks (box centers in points) as daemon lines (top-left corners, rounded), top
+ *  to bottom, then left to right. Daemon: `OCR.textLines`; daemon-parity.json checks both. */
+export function ocrScreen({ blocks, screen }: { blocks: TextBlock[]; screen: { width: number; height: number } }): ScreenText {
+  const lines = blocks.map((b) => ({
     text: b.text, x: Math.round(b.x - b.width / 2), y: Math.round(b.y - b.height / 2),
     width: Math.round(b.width), height: Math.round(b.height), confidence: b.confidence,
   })).sort((a, b) => a.y - b.y || a.x - b.x)
@@ -116,7 +135,7 @@ export function pickText({ lines, text, index }: { lines: ScreenText['lines']; t
 /** Wheel ticks as slow drags of 100 points per tick, at most 70% of the screen each, kept between
  *  15% and 85% of it: `down` shows content further down, so the finger moves up. The daemon's XCTest
  *  mode does the same (`XCTestDriver.scrollStrokes`, plus an 80 ms pause before lifting the finger
- *  that input.swipe cannot do); daemon-parity.json checks both. Points in, points out. */
+ *  that a cloud swipe cannot do); daemon-parity.json checks both. Points in, points out. */
 export function scrollStrokes({ direction, ticks, center, screen }: { direction: Direction; ticks: number; center: Point; screen: { width: number; height: number } }): { from: Point; to: Point; durationMs: number }[] {
   const vertical = direction === 'up' || direction === 'down'
   const side = vertical ? screen.height : screen.width

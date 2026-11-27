@@ -11,7 +11,7 @@ import { signOutMac } from './actions.tsx'
 import { cloudAdminApp } from './cloud/admin.ts'
 import { runFleetCron } from './cloud/fleet.ts'
 
-/** HOSTS in tests: host.ts calls http://127.0.0.1:<port>/v1/..., a scripted host in the test. */
+/** HOSTS in tests: fleet.ts hostAt() reaches http://127.0.0.1:<port>, a scripted host in the test. */
 export class TestHosts extends WorkerEntrypoint {
   override fetch(request: Request): Promise<Response> {
     return fetch(request)

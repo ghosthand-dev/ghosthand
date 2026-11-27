@@ -1,6 +1,6 @@
 // /admin/fleet: every host of this environment with its slots as a memory map, the problems,
 // contention, recent leases and customers. Server-rendered from loadFleetView() (cloud/admin.ts),
-// the same value GET /api/cloud-admin/view returns. Design: docs/cloud-fleet-admin-mockup.html.
+// the same value GET /api/cloud-admin/view returns.
 
 import type { CSSProperties, ReactNode } from 'react'
 import { Head, Link } from 'spiceflow/react'

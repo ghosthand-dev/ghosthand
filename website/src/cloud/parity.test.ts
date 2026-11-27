@@ -38,14 +38,14 @@ test('scrollStrokes answers like the daemon in XCTest mode', () => {
   }
 })
 
-test('ocrScreen shapes phone agent OCR like the daemon shapes Vision boxes', () => {
+test('ocrScreen shapes a cloud phone\'s text blocks like the daemon shapes Vision boxes', () => {
   for (const c of parity.ocrScreen) {
-    // the phone agent's blocks (icli recognizeScreen): box centers and sizes in screen points.
+    // A cloud phone's blocks: box centers and sizes in screen points.
     const blocks = c.observations.map(({ text, confidence, box }) => ({
       text, confidence,
       x: (box.x + box.width / 2) * c.screen.width, y: (1 - (box.y + box.height / 2)) * c.screen.height,
       width: box.width * c.screen.width, height: box.height * c.screen.height,
     }))
-    expect(ocrScreen({ result: { blocks }, screen: c.screen }), c.name).toEqual(c.expect)
+    expect(ocrScreen({ blocks, screen: c.screen }), c.name).toEqual(c.expect)
   }
 })

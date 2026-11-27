@@ -1,16 +1,15 @@
 // Cloud iPhones end to end: the real Worker, hub Durable Object, Postgres fleet and MCP OAuth.
-// Only the host Mac is scripted: an HTTP server speaking the fleet API
-// (the host service, docs/cloud-phones.md) with a small Settings app on the phone socket.
+// Only the host Mac is scripted: the scripted host of @ghosthand/cloud/testing, an HTTP server
+// with a small Settings app on every phone. It also holds the host-side values these tests
+// expect, so nothing here spells how a host is spoken to.
 // The task test calls the real model (Vercel AI Gateway): run with `sigillo run -- pnpm test`.
 import { readFileSync } from 'node:fs'
-import http from 'node:http'
-import type { AddressInfo } from 'node:net'
+import type http from 'node:http'
+import { TIKTOK_PUSH_CALL, catalogApp, fakeHost as scriptedHost, tapByTextLines } from '@ghosthand/cloud/testing'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { mcpAccessToken, startTestRuntime } from '../test-runtime.ts'
 import mcpManual from '../../mcp-tools.json'
-
-/** DEFAULT_TEMPLATE of storage.ts, which imports cloudflare:workers. */
-const DEFAULT_TEMPLATE = '13e3716a2e12'
+import { DEFAULT_TEMPLATE } from './core.ts'
 
 let runtime: Awaited<ReturnType<typeof startTestRuntime>>
 let host: Awaited<ReturnType<typeof fakeHost>>
@@ -54,103 +53,14 @@ const setHost = async (fake: { name: string; address: string }, status: 'active'
   expect(response.status).toBe(200)
 }
 
-const SCREENS: Record<string, string[]> = {
-  home: ['Settings', 'Photos', 'TikTok'],
-  settings: ['Settings', 'General', 'Accessibility'],
-  general: ['General', 'About', 'Software Update'],
-  about: ['About', 'Name', 'Morse iPhone'],
-}
-const TAPS: Record<string, Record<string, string>> = { home: { Settings: 'settings' }, settings: { General: 'general' }, general: { About: 'about' } }
-const ROW_HEIGHT = 44
-
-/** One host Mac speaking the fleet API, a Settings app on every phone. `slots` is what its
- *  status reports and `down` makes it answer nothing (a test may change both). Starts and
- *  stops finish at once; deleting from `phones` is a host that lost a VM. `lines` records each
- *  the phone socket line, `calls` the start, stop and push calls, `puts` each blob the Worker sent. */
+/** One scripted host Mac, a Settings app on every phone. `slots` is what its status reports and
+ *  `down` makes it answer nothing (a test may change both). Starts and stops finish at once;
+ *  deleting from `phones` is a host that lost a VM. `lines` records what each phone was sent,
+ *  `calls` the start, stop and push calls, `puts` each app file the Worker sent. */
 async function fakeHost(name: string, { slots }: { slots: number }) {
-  type FakePhone = { state: 'running' | 'stopped'; template: string; screen: string }
-  const phones = new Map<string, FakePhone>()
-  const blobs = new Set<string>()
-  const lines: Record<string, unknown>[] = []
-  const calls: string[] = []
-  const puts: { sha256: string; bytes: number }[] = []
-  // A block per row, centers in points: src/fixtures/task-<screen>.jpg draws them there.
-  const blocks = (screen: string) => SCREENS[screen]!.map((text, i) => ({ text, confidence: 0.99, x: 80, y: 110 + i * ROW_HEIGHT, width: 120, height: 20 }))
+  // src/fixtures/task-<screen>.jpg draws each screen of the scripted Settings app.
   const image = (screen: string) => readFileSync(new URL(`../fixtures/task-${screen}.jpg`, import.meta.url)).toString('base64')
-
-  const sock = (id: string, line: Record<string, unknown>) => {
-    lines.push(line)
-    const phone = phones.get(id)!
-    const params = (line.params ?? {}) as Record<string, any>
-    const reply = (result: Record<string, unknown> = {}) => ({ ok: true, result, ...(line.screen === true || line.t === 'screenshot' ? { image: image(phone.screen) } : {}) })
-    if (line.t === 'screenshot') return reply()
-    switch (line.method) {
-      case 'ui.ocr': return reply({ blocks: blocks(phone.screen), count: SCREENS[phone.screen]!.length, engine: 'vision' })
-      case 'input.tap': {
-        const row = blocks(phone.screen).find((b) => Math.abs(b.y - params.y) <= ROW_HEIGHT / 2)
-        if (row) phone.screen = TAPS[phone.screen]?.[row.text] ?? phone.screen
-        return reply({ x: params.x, y: params.y })
-      }
-      case 'input.button': if (params.name === 'home') phone.screen = 'home'
-        return reply({ button: params.name })
-      case 'input.type': return reply({ sent: String(params.text).length })
-      case 'input.key': return reply({ dispatched: true, key: params.name })
-      case 'apps.list': return reply({ apps: [{ bundle_id: 'com.zhiliaoapp.musically', name: 'TikTok', version: '33.8.0', type: 'user' }] })
-      case 'device.info': return reply({ model: 'iPhone17,3', ios_version: '27.0.1', ios_build: '24A446' })
-      case 'apps.install': return reply({ bundle_id: 'com.reddit.Reddit', msg: `installed ${params.path}` })
-      default: return { ok: false, error: `unknown method ${String(line.method)}` }
-    }
-  }
-
-  const server = http.createServer(async (request, response) => {
-    const chunks: Buffer[] = []
-    for await (const chunk of request) chunks.push(chunk as Buffer)
-    const raw = Buffer.concat(chunks)
-    const body = request.headers['content-type'] === 'application/json' && raw.length ? JSON.parse(raw.toString()) : {}
-    const send = (status: number, value?: object) => {
-      response.writeHead(status, { 'content-type': 'application/json' })
-      response.end(value ? JSON.stringify(value) : '')
-    }
-    if (fake.down) return send(503, { error: 'down' })
-    const url = request.url!
-    if (url === '/v1/status') {
-      return send(200, {
-        host: name, slots: fake.slots, freeDiskBytes: 100e9, bundleVersion: 'test', templates: [DEFAULT_TEMPLATE],
-        phones: [...phones].map(([id, p]) => ({ id, state: p.state, template: p.template })),
-      })
-    }
-    if (url === '/v1/blobs/missing') return send(200, { missing: (body.hashes as string[]).filter((h) => !blobs.has(h)) })
-    const blob = url.match(/^\/v1\/blobs\/([0-9a-f]{64})$/)
-    if (blob && request.method === 'PUT') {
-      // The real host refuses bytes that do not match the hash; this one records them.
-      puts.push({ sha256: blob[1]!, bytes: raw.length })
-      blobs.add(blob[1]!)
-      return send(204)
-    }
-    const [, id, op] = url.match(/^\/v1\/phones\/([^/]+)\/([a-z-]+)$/) ?? []
-    const phone = phones.get(id!)
-    if (op === 'start') {
-      calls.push(`start ${id}${body.create ? ' create' : ''}`)
-      // Like fleet serve: create clones only a phone that is not here; without it the phone must exist.
-      if (!phone && !body.create) return send(409, { error: `${id} is not on this host` })
-      phones.set(id!, { state: 'running', template: body.template, screen: phone?.screen ?? 'home' })
-      return send(202)
-    }
-    if (op === 'stop' && phone) {
-      calls.push(`stop ${id}`)
-      phone.state = 'stopped'
-      return send(202)
-    }
-    if (op === 'push') {
-      if (!blobs.has(body.sha256)) return send(404, { error: 'no such blob' })
-      calls.push(`push ${body.sha256.slice(0, 8)} ${body.path}`)
-      return send(200, { ok: true, result: { path: body.path } })
-    }
-    if (op === 'sock') return send(200, sock(id!, body))
-    send(404, { error: 'not found' })
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const fake = { name, slots, down: false, server, address: `127.0.0.1:${(server.address() as AddressInfo).port}`, phones, lines, calls, puts }
+  const fake = await scriptedHost({ name, slots, templates: [DEFAULT_TEMPLATE], image })
   hosts.push(fake)
   return fake
 }
@@ -228,31 +138,8 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
       },
     }
   `)
-  // OCR first, then the tap with the screen settled on the host in the same line.
-  expect(host.lines).toMatchInlineSnapshot(`
-    [
-      {
-        "method": "ui.ocr",
-        "params": {
-          "languages": [
-            "en-US",
-          ],
-        },
-        "screen": false,
-        "t": "rpc",
-      },
-      {
-        "method": "input.tap",
-        "params": {
-          "x": 80,
-          "y": 110,
-        },
-        "screen": true,
-        "settle": true,
-        "t": "rpc",
-      },
-    ]
-  `)
+  // The screen is read first, then the tap is sent with the screen settled on the host in the same call.
+  expect(host.lines).toEqual(tapByTextLines({ x: 80, y: 110 }))
   expect(await (await a.api(`/leases/${lease}/text`)).json()).toMatchInlineSnapshot(`
     {
       "height": 852,
@@ -320,7 +207,10 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     {
       "content": [
         "tiktok  TikTok  com.zhiliaoapp.musically  [installed]
-    reddit  Reddit  com.reddit.Reddit",
+    ish  iSH Shell  app.ish.iSH
+    reddit  Reddit  com.reddit.Reddit
+    youtube  YouTube  com.google.ios.youtube
+    facebook  Facebook  com.facebook.Facebook",
       ],
       "isError": false,
     }
@@ -403,7 +293,7 @@ test('a phone task drives a cloud iPhone through the hub', async () => {
   expect(result.text).toContain('Morse iPhone')
 }, 90_000)
 
-test('a phone stays on its host: an idle phone there stops for it, an offline host or a lost VM is an error, IPAs come from R2', async () => {
+test('a phone stays on its host: an idle phone there stops for it, an offline host or a lost VM is an error, catalog apps come from the bucket', async () => {
   const phoneState = async (phoneId: string) => (await runtime.sql('SELECT state, host_slug, first_run_at IS NOT NULL AS ran FROM cloud_phone WHERE cloud_phone_id = $1', [phoneId]))[0]
   const age = async (phoneId: string) => {
     await runtime.sql(`UPDATE cloud_lease SET ended_at = now() - interval '11 minutes' WHERE cloud_phone_id = $1`, [phoneId])
@@ -481,25 +371,56 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
   await cron()
   expect(await phoneState(e.phoneId)).toEqual({ state: 'running', host_slug: 'mint', ran: true })
 
-  // A catalog IPA streams from R2 to the host once; the next install reuses the host's copy.
+  // A catalog app streams from the bucket to the host once; the next install reuses the host's copy.
   const third = await e.acquire({ reason: 'mint is back' })
   expect(third.status).toBe(201)
   const lease = third.body.id as string
-  const ipa = 'reddit ipa bytes'
-  await runtime.env.PHONES.put('apps/reddit/placeholder.ipa', ipa)
-  expect(await e.tool('app-install', { lease, app: 'reddit' })).toMatchInlineSnapshot(`
+  const bytes = 'scripted app bytes, not an integrity test'
+  const entry = catalogApp('tiktok')!
+  await runtime.env.PHONES.put(entry.key, bytes)
+  expect(await e.tool('app-install', { lease, app: 'tiktok' })).toMatchInlineSnapshot(`
     {
       "content": [
-        "downloaded Reddit to the cloud iPhone",
-        "installed Reddit (com.reddit.Reddit)",
+        "downloaded TikTok to the cloud iPhone",
+        "installed TikTok (com.zhiliaoapp.musically)",
       ],
       "isError": false,
     }
   `)
-  expect(await e.tool('app-install', { lease, app: 'reddit' })).toMatchObject({ isError: false })
-  // The catalog's sha256 is a placeholder until Task 4 uploads the real IPAs: only the bytes are checked here.
-  expect(mint.puts).toEqual([{ sha256: '0'.repeat(64), bytes: ipa.length }])
-  expect(mint.calls.filter((c) => c.startsWith('push'))).toEqual(['push 00000000 /var/mobile/Media/Downloads/reddit.ipa', 'push 00000000 /var/mobile/Media/Downloads/reddit.ipa'])
+  expect(await e.tool('app-install', { lease, app: 'tiktok' })).toMatchObject({ isError: false })
+  // The real-host catalog trial checks the file's hash. This scripted host checks transport and caching.
+  expect(mint.puts).toEqual([{ sha256: entry.sha256, bytes: bytes.length }])
+  expect(mint.calls.filter((c) => c.startsWith('push'))).toEqual([TIKTOK_PUSH_CALL, TIKTOK_PUSH_CALL])
+
+  // A host failure reaches the tenant without the host's address or the host's own words:
+  // the scripted phone refuses a swipe, then its host answers nothing.
+  const failure = async () => {
+    const response = await e.api(`/leases/${lease}/swipe`, { method: 'POST', body: JSON.stringify({ from: { x: 10, y: 10 }, to: { x: 10, y: 200 } }) })
+    const body = await response.json() as { detail: string }
+    return `${response.status} ${body.detail}`
+  }
+  const refused = await failure()
+  mint.down = true
+  const unanswered = await failure()
+  mint.down = false
+  expect([refused, unanswered]).toMatchInlineSnapshot(`
+    [
+      "500 the cloud iPhone refused swipe: no further detail",
+      "500 the cloud iPhone did not answer",
+    ]
+  `)
+
+  // An error thrown in the Worker (here: a template it does not know) reaches a streaming client
+  // as a neutral problem, never with its own message.
+  await runtime.sql(`UPDATE cloud_phone SET template = 'unknown' WHERE cloud_phone_id = $1`, [e.phoneId])
+  const thrown = await e.api(`/leases/${lease}/scroll`, { method: 'POST', headers: { accept: 'text/event-stream' }, body: JSON.stringify({ direction: 'down', ticks: 1 }) })
+  expect(await thrown.text()).toMatchInlineSnapshot(`
+    "event: error
+    data: {"code":"internal-error","title":"Internal error","status":500,"detail":"the cloud iPhone request failed unexpectedly"}
+
+    "
+  `)
+  await runtime.sql('UPDATE cloud_phone SET template = $2 WHERE cloud_phone_id = $1', [e.phoneId, DEFAULT_TEMPLATE])
 }, 120_000)
 
 test('a host runs as many phones as the slots it reports, and the admin view shows it full', async () => {

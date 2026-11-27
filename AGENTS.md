@@ -191,6 +191,12 @@ host Mac ──> the phone
   internals: send it to Strada (`captureException`), answer with a neutral sentence
   (`hostProblem` in `api.ts`), and add only `HostError.reason`: a known public reason, never
   text that came from a host. An error thrown in a streaming route is answered the same way.
+- **Inputs wait for the screen like USB iPhones.** With `screenshot` the host answers once the
+  screen reacted and stands still (`settledFrame`); without it the input answers at once and the
+  host makes the next input or screen read wait for that screen first (`settleBeforeInput`).
+  An input sent during an animation is dropped by iOS. An off screen gives `device-locked`,
+  never its stale last frame. Each phone operation is a `cloud.<op>` span in Strada with the
+  host's error and its settle timings.
 - **The Worker is the only tenant gate.** Every call checks the org owns the lease and the
   phone's subscription allows it. Tenants never see hosts or any key.
 - **Phones never move.** `cloud_phone.host_slug` is set at the first start and never changed; a

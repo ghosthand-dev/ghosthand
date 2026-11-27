@@ -235,6 +235,22 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     }
   `)
 
+  // An off screen still shows its last frame on the host, so it gives no screenshot or text
+  // until a wake, like a locked USB iPhone.
+  expect(await (await a.api(`/leases/${lease}/lock`, { method: 'POST' })).json()).toEqual({ message: 'locked', logs: [] })
+  const dark = await a.api(`/leases/${lease}/screenshot`)
+  expect([dark.status, ((await dark.json()) as { code: string }).code]).toEqual([409, 'device-locked'])
+  expect(await a.tool('screentext', { lease })).toMatchInlineSnapshot(`
+    {
+      "content": [
+        "error device-locked: the cloud iPhone's screen is off, so it has no screen to show. Wake it first (wake), then read the screen.",
+      ],
+      "isError": true,
+    }
+  `)
+  expect((await a.api(`/leases/${lease}/wake?screenshot=jpeg`, { method: 'POST' })).status).toBe(200)
+  expect((await a.api(`/leases/${lease}/screenshot`)).status).toBe(200)
+
   // Org B has its own cloud iPhone, so its calls reach the cloud module: A's lease is unknown there.
   const b = await renter('Cloud iPhone B')
   const leaseRow = () => runtime.sql('SELECT last_used_at, last_command FROM cloud_lease WHERE cloud_lease_id = 1')

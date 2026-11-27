@@ -88,7 +88,7 @@ const SCALE = 'callCloudTool refuses it: cloud iPhones use screen points only'
 /** The arguments of every input tool (the daemon's AfterInput). */
 const AFTER = {
   waitText: true, timeoutMs: true, screenshot: true, screentext: true, language: true, scale: SCALE, mac: MAC,
-  fast: 'the host settles the screen itself, late dialogs included',
+  fast: true,
 } as const
 const TAP_ARGS = { lease: true, x: true, y: true, text: true, index: true, ...AFTER } as const
 
@@ -307,8 +307,8 @@ function actionContent(result: ActionResult | CloudProblem): McpContent[] | Clou
 }
 
 /** MCP screenshots are JPEG, like the daemon's. */
-function after(args: { waitText?: string; timeoutMs?: number; screenshot?: boolean; screentext?: boolean; language?: string }): After {
-  return { waitText: args.waitText, timeoutMs: args.timeoutMs, screenshot: args.screenshot ? 'jpeg' : undefined, screentext: args.screentext, language: args.language }
+function after(args: { waitText?: string; timeoutMs?: number; screenshot?: boolean; screentext?: boolean; language?: string; fast?: boolean }): After {
+  return { waitText: args.waitText, timeoutMs: args.timeoutMs, screenshot: args.screenshot ? 'jpeg' : undefined, screentext: args.screentext, language: args.language, fast: args.fast }
 }
 
 function line(args: { x1: number; y1: number; x2: number; y2: number }) {

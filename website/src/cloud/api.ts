@@ -12,7 +12,7 @@
 // daemon route, as a handler or an unsupported reason. Pure logic shared with the daemon is in core.ts.
 // A host failure never reaches a tenant as it is (hostProblem): its detail goes to Strada.
 
-import { publicCatalog, type HostError, type Phone as PhoneDriver, type PhoneInput } from '@ghosthand/cloud'
+import { publicCatalog, type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
 import { generateId, type UIMessage, type UIMessageChunk } from 'ai'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
@@ -21,7 +21,7 @@ import { getDb } from '../db.ts'
 import type { components, paths } from '../generated/daemon-api.ts'
 import { getTask } from '../task.ts'
 import type { TaskPhone } from '../task-agent.ts'
-import { captureException } from '../telemetry.ts'
+import { captureException, startSpan } from '../telemetry.ts'
 import { acquire as acquireLease, hostAt, listPhones, release as releaseLease, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
 import { CloudProblem, checkWaitText, hasText, ocrScreen, pickText, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
@@ -50,7 +50,7 @@ export type Ctx = { orgId: string; signal: AbortSignal }
 export type CloudDevice = FleetPhone & { model: string; modelName: string; iosVersion: string }
 
 /** Input options every input route takes after the input (daemon `AfterInput`). */
-export type After = { waitText?: string; timeoutMs?: number; screenshot?: 'png' | 'jpeg'; screentext?: boolean; language?: string }
+export type After = { waitText?: string; timeoutMs?: number; screenshot?: 'png' | 'jpeg'; screentext?: boolean; language?: string; fast?: boolean }
 
 /** The phone of a live lease: its operations, and the command they run for. */
 type Phone = LeaseTarget & { n: number; command: string; device: PhoneDriver; signal: AbortSignal }
@@ -130,15 +130,36 @@ function hostProblem({ phone, error, detail = 'the cloud iPhone did not answer' 
   return new CloudProblem('internal-error', error.reason ? `the cloud iPhone refused ${phone.command}: ${error.reason}` : detail)
 }
 
-/** The answer of one phone operation, with a host failure as a problem. */
-async function ask<T>(phone: Phone, pending: Promise<T | HostError>): Promise<T | CloudProblem> {
-  const answer = await pending
-  return answer instanceof Error ? hostProblem({ phone, error: answer }) : answer
+/** One phone operation in its own span (`cloud.<op>`), so a slow or failed action can be
+ *  explained from Strada: the host's error, and for screens how long the host waited. */
+async function ask<T>({ phone, op, run, describe }: { phone: Phone; op: string; run: () => Promise<T | HostError>; describe?: (answer: T) => Attributes }): Promise<T | CloudProblem> {
+  return startSpan({ name: `cloud.${op}`, attributes: { 'cloud.command': phone.command, 'cloud.phone_id': phone.phoneId } }, async (span) => {
+    const answer = await run()
+    if (answer instanceof Error) {
+      span.setAttribute('cloud.error', answer.message)
+      return hostProblem({ phone, error: answer })
+    }
+    for (const [key, value] of Object.entries(describe?.(answer) ?? {})) if (value !== undefined) span.setAttribute(key, value)
+    return answer
+  })
+}
+
+type Attributes = Record<string, string | number | boolean | undefined>
+
+function screenAttributes(screen: Screen): Attributes {
+  return {
+    'cloud.screen_off': screen.screenOff, 'cloud.screen_error': screen.screenError,
+    'settle.ms': screen.settle?.ms, 'settle.frames': screen.settle?.frames, 'settle.changed': screen.settle?.changed, 'settle.reaction_ms': screen.settle?.reactionMs,
+  }
 }
 
 // ── screen ──
 
 export type Screenshot = { data: string; width: number; height: number; screen?: ScreenText }
+
+/** An off screen keeps its last lit frame in the host's capture: an image or its text would
+ *  show a screen that is not there. Like a locked USB iPhone, it gives none. */
+const SCREEN_OFF = 'the cloud iPhone\'s screen is off, so it has no screen to show. Wake it first (wake), then read the screen.'
 
 export async function screenshot(ctx: Ctx, { lease, settle, screentext, language }: { lease: string; settle?: boolean; screentext?: boolean; language?: string }): Promise<Screenshot | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'screenshot' })
@@ -167,22 +188,23 @@ export async function screenText(ctx: Ctx, { lease, settle, language, waitText, 
 }
 
 async function captureScreen(phone: Phone, { settle }: { settle: boolean }): Promise<Screenshot | CloudProblem> {
-  const reply = await ask(phone, phone.device.screenshot({ settle, signal: phone.signal }))
+  const reply = await ask({ phone, op: 'screenshot', run: () => phone.device.screenshot({ settle, signal: phone.signal }), describe: screenAttributes })
   if (reply instanceof Error) return reply
-  return imageOf(reply) ?? new CloudProblem('internal-error', 'the cloud iPhone sent no screen image')
+  return screenshotOf(reply)
 }
 
-function imageOf({ image }: { image?: string }): Screenshot | null {
-  if (!image) return null
-  const size = jpegSize(base64Bytes(image))
-  return size && { data: image, ...size }
+function screenshotOf(screen: Screen): Screenshot | CloudProblem {
+  if (screen.screenOff) return new CloudProblem('device-locked', SCREEN_OFF)
+  const size = screen.image ? jpegSize(base64Bytes(screen.image)) : null
+  return size ? { data: screen.image!, ...size } : new CloudProblem('internal-error', 'the cloud iPhone sent no screen image')
 }
 
 async function readScreen(phone: Phone, { language }: { language?: string }): Promise<ScreenText | CloudProblem> {
   const languages = ['en-US', ...(language && language !== 'en-US' ? [language] : [])]
-  const blocks = await ask(phone, phone.device.ocr({ languages, signal: phone.signal }))
-  if (blocks instanceof Error) return blocks
-  return ocrScreen({ blocks, screen: templateInfo(phone.template).screen })
+  const read = await ask({ phone, op: 'ocr', run: () => phone.device.ocr({ languages, signal: phone.signal }), describe: (r) => ({ 'cloud.screen_off': r.screenOff, 'ocr.blocks': r.blocks.length }) })
+  if (read instanceof Error) return read
+  if (read.screenOff) return new CloudProblem('device-locked', SCREEN_OFF)
+  return ocrScreen({ blocks: read.blocks, screen: templateInfo(phone.template).screen })
 }
 
 async function waitForText(ctx: Ctx, phone: Phone, { wait, language }: { wait: WaitText; language?: string }): Promise<ScreenText | CloudProblem> {
@@ -203,7 +225,9 @@ async function waitForText(ctx: Ctx, phone: Phone, { wait, language }: { wait: W
 
 // ── input ──
 
-/** Runs an input, then the steps after it (waitText, then the settled screen and its text). */
+/** Runs an input, then the steps after it (waitText, then the settled screen and its text).
+ *  Without a screenshot the input answers at once; the host makes the next input or screen
+ *  read wait for its screen to settle, as the daemon does for USB iPhones. */
 async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: string; command: string; after: After; prepare: (phone: Phone) => Promise<FinalInput | CloudProblem> }): Promise<ActionResult | CloudProblem> {
   const wait = checkWaitText(after)
   if (wait instanceof Error) return wait
@@ -212,9 +236,11 @@ async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: stri
   const final = await prepare(phone)
   if (final instanceof Error) return final
   // The host settles best on the input itself: it saw the screen before the input.
-  const settleOnInput = !!after.screenshot && !wait
-  const reply = await ask(phone, phone.device.send({ input: final.input, settle: settleOnInput, signal: phone.signal }))
+  const settle = !!after.screenshot && !wait
+  const reply = await ask({ phone, op: 'send', run: () => phone.device.send({ input: final.input, settle, fast: after.fast ?? false, signal: phone.signal }), describe: screenAttributes })
   if (reply instanceof Error) return reply
+  // The input happened; only its screen is missing. Not the tenant's to read, but Strada's.
+  if (reply.screenError) captureException(new Error(`no settled screen after ${command}: ${reply.screenError}`), { tags: { handler: 'cloud.phone', command } })
   const result: ActionResult = { message: final.message, logs: final.logs ?? [] }
   const sent = (problem: CloudProblem) => new CloudProblem(problem.code, `${final.message}, then: ${problem.message}`)
   if (wait) {
@@ -222,9 +248,8 @@ async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: stri
     if (found instanceof Error) return sent(found)
   }
   if (after.screenshot) {
-    const shot = settleOnInput ? imageOf(reply) : await captureScreen(phone, { settle: true })
+    const shot = wait ? await captureScreen(phone, { settle: true }) : screenshotOf(reply)
     if (shot instanceof Error) return sent(shot)
-    if (!shot) return sent(new CloudProblem('internal-error', 'the cloud iPhone sent no screen image'))
     result.screenshot = { format: 'jpeg', width: shot.width, height: shot.height, data: shot.data }
   }
   if (after.screentext) {
@@ -293,7 +318,7 @@ export async function scroll(ctx: Ctx, { lease, direction, ticks, at: point, aft
       const swipes = scrollStrokes({ direction, ticks, center: point ?? { x: screen.width / 2, y: screen.height / 2 }, screen })
         .map((s): PhoneInput => ({ kind: 'swipe', from: s.from, to: s.to, ms: s.durationMs }))
       for (const input of swipes.slice(0, -1)) {
-        const done = await ask(phone, phone.device.send({ input, settle: false, signal: phone.signal }))
+        const done = await ask({ phone, op: 'send', run: () => phone.device.send({ input, settle: false, signal: phone.signal }) })
         if (done instanceof Error) return done
       }
       return { input: swipes.at(-1)!, message: `scrolled ${direction} ${ticks} ticks` }
@@ -320,7 +345,7 @@ export function type(ctx: Ctx, { lease, text, enter, after }: { lease: string; t
       const message = `typed ${text.length} characters${enter ? ' and Enter' : ''}`
       if (!enter) return { input: { kind: 'type', text }, message }
       if (text) {
-        const typed = await ask(phone, phone.device.send({ input: { kind: 'type', text }, settle: false, signal: phone.signal }))
+        const typed = await ask({ phone, op: 'send', run: () => phone.device.send({ input: { kind: 'type', text }, settle: false, signal: phone.signal }) })
         if (typed instanceof Error) return typed
       }
       return { input: { kind: 'key', key: 'enter' }, message }
@@ -344,11 +369,11 @@ export function unlock(ctx: Ctx, { lease, passcode, after }: { lease: string; pa
 export async function mute(ctx: Ctx, { lease, muted }: { lease: string; muted: boolean }): Promise<ActionResult | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: muted ? 'mute' : 'unmute' })
   if (phone instanceof Error) return phone
-  const current = await ask(phone, phone.device.muted({ signal: phone.signal }))
+  const current = await ask({ phone, op: 'muted', run: () => phone.device.muted({ signal: phone.signal }) })
   if (current instanceof Error) return current
   const message = muted ? 'muted' : 'unmuted'
   if (current === muted) return { message: `already ${message}`, logs: [] }
-  const pressed = await ask(phone, phone.device.send({ input: { kind: 'mute' }, settle: false, signal: phone.signal }))
+  const pressed = await ask({ phone, op: 'send', run: () => phone.device.send({ input: { kind: 'mute' }, settle: false, signal: phone.signal }) })
   if (pressed instanceof Error) return pressed
   return { message, logs: [] }
 }
@@ -358,7 +383,7 @@ export async function mute(ctx: Ctx, { lease, muted }: { lease: string; muted: b
 export async function listApps(ctx: Ctx, { lease, system }: { lease: string; system?: boolean }): Promise<Schemas['AppList'] | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'app list' })
   if (phone instanceof Error) return phone
-  const apps = await ask(phone, phone.device.apps({ system: system ?? false, signal: phone.signal }))
+  const apps = await ask({ phone, op: 'apps', run: () => phone.device.apps({ system: system ?? false, signal: phone.signal }) })
   if (apps instanceof Error) return apps
   return {
     apps: apps
@@ -370,7 +395,7 @@ export async function listApps(ctx: Ctx, { lease, system }: { lease: string; sys
 export async function uninstallApp(ctx: Ctx, { lease, bundleId }: { lease: string; bundleId: string }): Promise<string | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'app uninstall' })
   if (phone instanceof Error) return phone
-  const done = await ask(phone, phone.device.uninstall({ bundleId, signal: phone.signal }))
+  const done = await ask({ phone, op: 'uninstall', run: () => phone.device.uninstall({ bundleId, signal: phone.signal }) })
   if (done instanceof Error) return done
   return `uninstalled ${bundleId}`
 }
@@ -398,7 +423,7 @@ export async function installCatalogApp(ctx: Ctx, { lease, app }: { lease: strin
 export async function deviceInfo(ctx: Ctx, { lease }: { lease: string }): Promise<Schemas['DeviceInfo'] | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'info' })
   if (phone instanceof Error) return phone
-  const [info, name] = await Promise.all([ask(phone, phone.device.info({ signal: phone.signal })), phoneName(ctx, phone.phoneId)])
+  const [info, name] = await Promise.all([ask({ phone, op: 'info', run: () => phone.device.info({ signal: phone.signal }) }), phoneName(ctx, phone.phoneId)])
   if (info instanceof Error) return info
   const template = templateInfo(phone.template)
   return {
@@ -683,6 +708,7 @@ async function route({ ctx, request, url }: { ctx: Ctx; request: Request; url: U
     timeoutMs: numberParam(query.get('timeoutMs')),
     screenshot: query.get('screenshot') === 'png' || query.get('screenshot') === 'jpeg' ? query.get('screenshot') as 'png' | 'jpeg' : undefined,
     screentext: boolParam(query.get('screentext')),
+    fast: boolParam(query.get('fast')),
     language: query.get('language') || undefined,
   }
   return runRoute(found.key, { ctx, request, query, params: found.params, after })

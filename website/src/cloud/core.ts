@@ -30,6 +30,7 @@ const PROBLEMS: Partial<Record<ProblemCode, [status: number, title: string]>> = 
   'device-not-found': [404, 'Device not found'],
   'no-device': [404, 'No iPhone connected'],
   'multiple-devices': [409, 'Several iPhones connected'],
+  'device-locked': [409, 'iPhone locked'],
   'text-not-found': [404, 'Text not on screen'],
   'wait-text-timeout': [504, 'Expected text did not appear'],
   'lease-invalid': [403, 'Lease not valid'],

@@ -50,8 +50,9 @@ export type RejectCode = 'device-not-found' | 'device-leased' | 'subscription-re
 
 export type AcquireResult = { ok: true; lease: LeaseView } | { ok: false; code: RejectCode; detail: string }
 
-/** One of the org's paid cloud iPhones. */
-export type FleetPhone = { phoneId: string; name: string; template: string; allowed: boolean; state: PhoneState; lease?: LeaseInfo }
+/** One of the org's paid cloud iPhones. `online`: a machine that may run it answers now: its own
+ *  host, or for a phone never placed, any active host of this environment. */
+export type FleetPhone = { phoneId: string; name: string; template: string; allowed: boolean; online: boolean; state: PhoneState; lease?: LeaseInfo }
 
 /** What an input route needs for a live lease: the phone and where to reach it. */
 export type LeaseTarget = { phoneId: string; template: string; address: string }
@@ -95,13 +96,17 @@ export async function listPhones({ orgId }: { orgId: string }): Promise<FleetPho
   const rows = await getDb().query.cloudPhone.findMany({
     where: { orgId, subscriptionId: { isNotNull: true } },
     orderBy: { createdAt: 'asc' },
-    with: { subscription: true, leases: { where: { endedAt: { isNull: true } }, orderBy: { cloudLeaseId: 'desc' }, limit: 1 } },
+    with: { subscription: true, host: true, leases: { where: { endedAt: { isNull: true } }, orderBy: { cloudLeaseId: 'desc' }, limit: 1 } },
   })
   const now = Date.now()
+  const unplaced = rows.some((row) => !row.host)
+  const anyHost = unplaced && (await getDb().query.cloudHost.findMany({ where: { environment: environment(), status: 'active' } }))
+    .some((h) => isOnline(h, now))
   return rows.map((row) => {
     const live = row.leases[0] && leaseInfo(row.leases[0])
     return {
-      phoneId: row.cloudPhoneId, name: row.name, template: row.template, allowed: isCloudPhoneAllowed(row.subscription?.status), state: row.state,
+      phoneId: row.cloudPhoneId, name: row.name, template: row.template, allowed: isCloudPhoneAllowed(row.subscription?.status),
+      online: row.host ? row.host.environment === environment() && isOnline(row.host, now) : anyHost, state: row.state,
       ...(live && live.expiresAt > now ? { lease: live } : {}),
     }
   })

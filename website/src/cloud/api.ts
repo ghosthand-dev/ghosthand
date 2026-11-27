@@ -481,17 +481,17 @@ function parseUiStream(body: string): UIMessageChunk[] {
 const pointSchema = z.object({ x: z.number().min(0), y: z.number().min(0) })
 const tapSchema = z.union([pointSchema.strict(), z.object({ text: z.string().min(1), index: z.number().int().min(1).optional() }).strict()])
 const holdSchema = z.union([
-  pointSchema.extend({ durationMs: z.number().min(100).max(10_000).optional() }).strict(),
-  z.object({ text: z.string().min(1), index: z.number().int().min(1).optional(), durationMs: z.number().min(100).max(10_000).optional() }).strict(),
+  pointSchema.extend({ durationMs: z.number().min(MIN_HOLD_MS).max(MAX_GESTURE_MS).optional() }).strict(),
+  z.object({ text: z.string().min(1), index: z.number().int().min(1).optional(), durationMs: z.number().min(MIN_HOLD_MS).max(MAX_GESTURE_MS).optional() }).strict(),
 ])
 const BODIES = {
   acquire: z.object({
     reason: z.string().min(1), device: z.string().min(1).optional(), mac: z.string().optional(), label: z.string().optional(),
     idleTimeoutSeconds: z.number().min(1).max(86_400).optional(), force: z.boolean().optional(), waitSeconds: z.number().min(1).max(3600).optional(),
   }).strict(),
-  swipe: z.object({ from: pointSchema, to: pointSchema, durationMs: z.number().min(16).max(10_000).optional() }).strict(),
-  holdDrag: z.object({ from: pointSchema, to: pointSchema, holdMs: z.number().min(100).max(10_000).optional(), durationMs: z.number().min(16).max(10_000).optional() }).strict(),
-  scroll: z.object({ direction: z.enum(['up', 'down', 'left', 'right']), ticks: z.number().int().min(1).max(1000), at: pointSchema.optional() }).strict(),
+  swipe: z.object({ from: pointSchema, to: pointSchema, durationMs: z.number().min(MIN_SWIPE_MS).max(MAX_GESTURE_MS).optional() }).strict(),
+  holdDrag: z.object({ from: pointSchema, to: pointSchema, holdMs: z.number().min(MIN_HOLD_MS).max(MAX_GESTURE_MS).optional(), durationMs: z.number().min(MIN_SWIPE_MS).max(MAX_GESTURE_MS).optional() }).strict(),
+  scroll: z.object({ direction: z.enum(['up', 'down', 'left', 'right']), ticks: z.number().int().min(1).max(MAX_SCROLL_TICKS), at: pointSchema.optional() }).strict(),
   key: z.object({ key: z.string().min(1) }).strict(),
   type: z.object({ text: z.string(), enter: z.boolean().optional() }).strict(),
   unlock: z.object({ passcode: z.string().min(1) }).strict(),

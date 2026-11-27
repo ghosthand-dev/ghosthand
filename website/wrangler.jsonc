@@ -58,8 +58,8 @@
     // Telemetry environment, and which cloud hosts this Worker runs (cloud_host.environment).
     "ENVIRONMENT": "production",
     // User ids (comma-separated) whose API keys may call /api/cloud-admin (src/cloud/admin.ts).
-    // TODO: the operator's user id; empty lets nobody in.
-    "CLOUD_ADMINS": ""
+    // Tommy's user id. Empty lets nobody in.
+    "CLOUD_ADMINS": "py07gxavCgDY2ca2BkdS5JgCZkgNr0T1"
   },
   "secrets": {
     "required": [
@@ -109,7 +109,7 @@
       "vars": {
         "STRADA_PROJECT_ID": "01M5N4Q0XZ7DS0WXCFEMHHY1PJ",
         "ENVIRONMENT": "preview",
-        "CLOUD_ADMINS": ""
+        "CLOUD_ADMINS": "py07gxavCgDY2ca2BkdS5JgCZkgNr0T1"
       },
       "secrets": {
         "required": [

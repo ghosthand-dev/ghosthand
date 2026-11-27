@@ -206,10 +206,13 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
     run: async (ctx) => {
       const devices = await listDevices(ctx)
       const ready = devices.some((d) => d.allowed)
-      const next = ready
-        ? `The cloud iPhone is ready: call list, then acquire it with mac "${CLOUD_SLUG}".`
-        : 'The subscription of every cloud iPhone ended. Renew one on https://ghosthand.dev/dashboard: its data is kept.'
-      return [text(JSON.stringify({ ready, next, macs: [{ slug: CLOUD_SLUG, name: CLOUD_NAME, online: true }] }))]
+      const online = devices.some((d) => d.allowed && d.online)
+      const next = !ready
+        ? 'The subscription of every cloud iPhone ended. Renew one on https://ghosthand.dev/dashboard: its data is kept.'
+        : online
+          ? `The cloud iPhone is ready: call list, then acquire it with mac "${CLOUD_SLUG}".`
+          : 'The machine that holds the cloud iPhone is offline right now. A cloud iPhone never moves to another machine: tell the user to try again later.'
+      return [text(JSON.stringify({ ready, next, macs: [{ slug: CLOUD_SLUG, name: CLOUD_NAME, online }] }))]
     },
   },
 }

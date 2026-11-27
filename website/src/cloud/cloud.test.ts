@@ -362,6 +362,9 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
       "isError": true,
     }
   `)
+  // setup-status says so before the agent acquires.
+  const setup = JSON.parse((await e.tool('setup-status', {})).content[0]!) as { macs: { slug: string; name: string; online: boolean }[] }
+  expect(setup.macs).toEqual([{ slug: 'cloud', name: 'Cloud', online: false }])
   // The same while a start was in flight when mint went down.
   await runtime.sql(`UPDATE cloud_phone SET state = 'starting' WHERE cloud_phone_id = $1`, [e.phoneId])
   const starting = await e.acquire({ reason: 'mint is still down' })

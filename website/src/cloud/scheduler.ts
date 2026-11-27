@@ -21,6 +21,7 @@
 //      not report a phone that already ran has lost it: an error, never a fresh clone.
 //   6. Only a host report moves a phone out of a transition. A failed or timed-out call proves
 //      nothing (the host may have done it): the next reconcile sends it again.
+//   7. The row is the wanted state: a stopped phone whose VM still runs is stopped.
 
 import type { HostPhone } from '@ghosthand/cloud'
 
@@ -139,6 +140,8 @@ export function reconcile({ phone, report }: {
       if (busy) return {}
       return { call: 'stop' }
     case 'stopped':
+      // The row is the wanted state: a VM still up holds a slot place() does not count.
+      if (report.state === 'running') return { state: 'stopping', call: 'stop', ...ran }
       return ran
   }
 }

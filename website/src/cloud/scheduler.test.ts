@@ -88,6 +88,7 @@ test('a host report moves a phone through start, stop and crash, and a lost VM i
     show('stopped, on its host', at('stopped'), report('stopped')),
     show('stopped, never ran, host never saw it', at('stopped', false), undefined),
     show('stopped, host lost it', at('stopped'), undefined),
+    show('stopped, VM still up', at('stopped'), report('running')),
   ].join('\n')).toMatchInlineSnapshot(`
     "
     starting, new phone, host never saw it: call start
@@ -105,6 +106,7 @@ test('a host report moves a phone through start, stop and crash, and a lost VM i
     stopping, done: -> stopped
     stopped, on its host: nothing
     stopped, never ran, host never saw it: nothing
-    stopped, host lost it: LOST"
+    stopped, host lost it: LOST
+    stopped, VM still up: -> stopping, call stop"
   `)
 })

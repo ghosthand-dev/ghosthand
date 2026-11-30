@@ -73,11 +73,11 @@ export type Template = {
 /** What a phone is, by the template it was made from (cloud_phone.template). */
 export const TEMPLATES: Record<string, Template> = {
   '13e3716a2e12': { model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', screen: { width: 393, height: 852 } },
-  '92bcad65cf79': { model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', screen: { width: 393, height: 852 } },
+  '52d235ef9ab5': { model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', screen: { width: 393, height: 852 } },
 }
 
 /** The template of new phones. Every host must hold it before a deploy selects it. */
-export const DEFAULT_TEMPLATE = '92bcad65cf79'
+export const DEFAULT_TEMPLATE = '52d235ef9ab5'
 
 export function templateInfo(key: string): Template {
   const template = TEMPLATES[key]

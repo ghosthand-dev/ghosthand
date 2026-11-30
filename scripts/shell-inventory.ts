@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 const root = path.resolve(import.meta.dir, '..')
-const repositories = ['.', 'daemon', 'cloud', 'global-egress']
+const repositories = ['.', 'daemon', 'cloud']
 const rows: { repository: string; file: string; lines: number; boundary: string }[] = []
 
 for (const repository of repositories) {
@@ -23,13 +23,11 @@ for (const repository of repositories) {
     if (!extension && !shebang) continue
     const boundary = file.startsWith('Research/Guest/Evidence/')
       ? 'Archived experiment evidence. Preserve original reproduction inputs.'
-      : repository === 'global-egress'
-        ? 'Maintained collector service. Build its runtime as a standalone executable.'
-        : file.includes('/Build/')
-          ? 'Build tool. Check Xcode callers and signing constraints.'
-          : file.includes('/fixtures/')
-            ? 'Executable test fixture. Convert its callers and test contract together.'
-            : 'Maintained tool or test runner.'
+      : file.includes('/Build/')
+        ? 'Build tool. Check Xcode callers and signing constraints.'
+        : file.includes('/fixtures/')
+          ? 'Executable test fixture. Convert its callers and test contract together.'
+          : 'Maintained tool or test runner.'
     rows.push({ repository, file, lines: contents.split('\n').length - 1, boundary })
   }
 }

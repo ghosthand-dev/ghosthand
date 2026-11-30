@@ -199,6 +199,9 @@ host Mac ──> the phone
   host's error and its settle timings.
 - **The Worker is the only tenant gate.** Every call checks the org owns the lease and the
   phone's subscription allows it. Tenants never see hosts or any key.
+- **Host Macs are set up and updated in one idempotent step:** `bun cloud/scripts/setup-fleet-hosts.ts`
+  (private). It also puts the current phone template on every host. Never set up a host by hand;
+  read `cloud/cloud/AGENTS.md` first.
 - **Phones never move.** `cloud_phone.host_slug` is set at the first start and never changed; a
   host with phones cannot be deleted. An offline host makes acquire fail at once ("its machine
   is offline"); a host that lost a phone that ran (`first_run_at` set) is a lost phone, never a

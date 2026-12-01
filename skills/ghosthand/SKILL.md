@@ -27,6 +27,7 @@ Pro subscribers also get the task skills `ghosthand-accounts` (Google, Apple, Ap
 
 ## Phone tips
 
+- Install apps through the phone UI. Open Apple's App Store on a USB iPhone or Ghosthand's store, named App Store, on a cloud iPhone. Search for the app, open its page, tap **Get**, and check the installed app. If the cloud phone's App Store is missing, report that cloud setup is incomplete. Do not use a direct install API.
 - **Prefer full app access.** When the app being used requests permission, grant the broadest available access unless the user explicitly restricts it: camera, microphone, Full Photos Access (not limited selection), contacts, notifications, location, and tracking. Complete related in-app access prompts too, so controls work immediately and repeated dialogs are reduced. Do not ask again for routine permission choices.
 - Permission approval does not authorize purchases, unrelated account linking, publishing, follows, messages, or disabling security.
 - Open apps with `key` cmd+space, `key` cmd+a (Spotlight can keep the last query), `type` the app name, `key` enter (works from any app). Faster than swiping Home Screen pages. If the app did not open, tap its icon in the results. cmd+space also closes Spotlight when it is already open, so check the screen before you press it again.
@@ -46,6 +47,7 @@ Pro subscribers also get the task skills `ghosthand-accounts` (Google, Apple, Ap
 - Long press (context menus): `hold x y`. Move an item after a long press: `hold-drag` (read its `--help`).
 - `type` types accents (è, ñ, ü) and symbols like € but no emoji. For long text with emoji, write it to a .txt file, `upload` it, open the link in Safari, tap Copy, then tap the field and `key cmd+v`.
 - Photos, files and apps go over USB without the screen: `photo pull`, `file pull`, `file push`, `app list`, `info`, `logs`. Read each `--help` first.
+- `app list` and `app uninstall` remain available. There is no `app install` or `app catalog` command, matching MCP tool, or lease-based REST route. Phone Store endpoints remain for its UI, not direct agent use.
 - The Mac cannot read the iPhone clipboard. To read a copied link, tap the Safari address bar, `key cmd+v`, and read it with `--screentext`. A new TikTok post cannot be copied while it is under review, so read the newest video ids and captions from the public creator embed page; the URL is `https://www.tiktok.com/@<user>/video/<id>`. TikTok oEmbed answers 200 even for ids that do not exist, so it cannot confirm one.
 
   ```bash

@@ -184,7 +184,7 @@ host Mac ──> the phone
 - **Public and private.** `website/src/cloud/` never builds a host request, names a host method
   or knows where an app file is. It calls neutral operations: `host.status/start/stop`,
   `host.phone(id).send({ input: { kind: 'tap', x, y }, settle })`, `ocr`, `apps`, `install`, and
-  `publicCatalog()`. `@ghosthand/cloud` imports nothing from `website/` or `db/`. Move code there
+  Store operations. `@ghosthand/cloud` imports nothing from `website/` or `db/`. Move code there
   only when it shows the host implementation or how apps are transferred and installed; all
   `cloud_*` tables, migrations, scheduling, leases, billing and UI stay here.
 - **Host errors never reach a tenant as they are.** A `HostError` message names machines and
@@ -250,27 +250,27 @@ Scripts (in `website/scripts/`):
 - `stripe-cloud-phone.ts`: creates the cloud phone product and price by lookup key; test mode
   unless `--live`.
 
-## App catalog
+## App installation
 
-One list of apps `ghosthand app install --app <id>` can install, for cloud and USB iPhones. It
-lives in the private package; this repo reads `publicCatalog()` (id, name, bundle id, App Store
-id) for `GET /api/cli/apps/catalog` and the catalog routes. Adding or updating an app is a private
-change, a `cloud` pointer bump here, then a website deploy: `cloud/cloud/AGENTS.md`.
+Install through the phone UI. Use Apple's App Store on USB iPhones and Ghosthand's store, named App Store, on
+cloud iPhones. Search for the app, open its page, tap **Get**, and check the installed app.
+Use the normal screenshot, tap, and type tools. `app list` and `app uninstall` stay available.
 
 ```bash
-ghosthand app catalog -l cloud:<lease-number>
-ghosthand app install --app tiktok -l cloud:<lease-number>
 ghosthand app list -l cloud:<lease-number>
 ```
 
-MCP uses `app-catalog` and `app-install`, with `lease` and `app: "tiktok"`. REST uses
-`GET /macs/cloud/v1/leases/<lease>/apps/catalog` and `POST .../apps/catalog/tiktok`. The catalog
-shows each app's installed status. The Worker checks the org's lease and entitlement; clients
-never receive storage keys or host access. USB leases install the same id from the App Store.
+- There are no CLI or MCP catalog or install commands, or lease-based REST routes for them.
+  Phone Store endpoints and the download path remain. Browsing is public. Installation uses
+  phone-scoped authentication. Details stay in `cloud/cloud/AGENTS.md`, "Cloud app catalog".
+- **Release gate, 2026-12-01:** cloud phones were never released, so every phone comes from a
+  template that has the Store. Hosts have the Store template and the provisioning route. Before
+  releasing this removal, run the migrations, deploy the website, and verify the Store UI on a
+  new cloud phone. Do not claim readiness from a disposable-phone trial.
 
-Checks: `cd website && sigillo run -c dev -- npx vitest --run src/cloud/ src/lib/` (the scripted
-host of `@ghosthand/cloud/testing` stands in for a host Mac; `/__test/cloud-cron` runs the cron
-now). It checks the website's side only; real hosts are checked with the private tools.
+Checks: `cd website && sigillo run -c dev -- pnpm exec vitest --run src/cloud/ src/lib/` covers
+authentication and scheduling. Native Store installation needs a real disposable cloud phone.
+Its private trial procedure is in `cloud/cloud/AGENTS.md`.
 
 # Errors and product analytics (Strada)
 

@@ -318,9 +318,8 @@ Subject: Let an agent test your iOS app and record it
 
 Hey,
 
-if you build an iOS app, try this. Install your build with
-ghosthand app install MyApp.ipa (ad hoc or development signed), then ask your agent to go
-through signup like a new user would.
+if you build an iOS app, try this. Install your build with TestFlight on the iPhone connected
+to your Mac, then ask your agent to go through signup like a new user would.
 
 Run ghosthand record start run.mov first, and you get a video with sound of the whole run.
 Good for bug reports, App Store preview videos or a launch post.

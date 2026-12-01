@@ -16,7 +16,7 @@
 //   /tunnel/upstream   each signed-in daemon's WebSocket to its user's hub (tunnel.ts)
 //   everything else    holocron docs, plus /.well-known/agent-skills/* for `npx skills add`
 // First import: Strada is initialized before anything creates a span (telemetry.ts).
-import { spiceflowTracer, startSpan, trackEvent } from './telemetry.ts'
+import { captureException, spiceflowTracer, startSpan, trackEvent } from './telemetry.ts'
 import { Spiceflow, redirect } from 'spiceflow'
 import { env } from 'cloudflare:workers'
 import { router } from 'spiceflow/react'
@@ -29,6 +29,7 @@ import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
 import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
 import { runFleetCron } from './cloud/fleet.ts'
+import { syncCatalogList } from '@ghosthand/cloud'
 import { getAuth, getBaseUrl, getDb, getMcpResource, getPersonalOrg, getSession, listMacSessions } from './db.ts'
 import { cloudPhoneStatus, entitlementFor, isProStatus } from './lib/billing.ts'
 import { DAEMON_INVITATIONS_URL, DAEMON_REPO_URL, reconcileSourceAccess } from './lib/github.ts'
@@ -393,6 +394,8 @@ export { GhosthandTask } from './task.ts'
 
 /** wrangler.jsonc triggers: this one in every environment, the daily one in production only. */
 const FLEET_CRON = '* * * * *'
+/** Under the minute between two cron runs: a list sync is about 20 source pages. */
+const CATALOG_SYNC_TIMEOUT_MS = 50_000
 
 export default {
   fetch(request: Request): Promise<Response> {
@@ -402,7 +405,7 @@ export default {
     const route = pathname.startsWith('/macs/') ? '/macs/:mac/*' : pathname
     return startSpan({ name: `${request.method} ${route}` }, () => routeHubRequest(request))
   },
-  // Every minute: the cloud fleet (hosts, starts, stops, crashes) and unpaid phones.
+  // Every minute: the cloud fleet (hosts, starts, stops, crashes), unpaid phones and the app list.
   // Daily (production only): mirrors Stripe subscriptions again, then fixes drift between Pro
   // orgs and the daemon repo's read-only collaborators (which reads those subscriptions).
   async scheduled(controller) {
@@ -411,6 +414,12 @@ export default {
         const fleet = await runFleetCron()
         const deleted = await deleteAbandonedCloudPhones()
         if (fleet.hosts || deleted) console.log(`cloud fleet: ${fleet.online}/${fleet.hosts} hosts online, ${fleet.phones} phones pinned, ${deleted} unpaid phones deleted`)
+      })
+      // The app list behind the phone Store: a no-op until the stored one is a day old.
+      await startSpan({ name: 'cron catalog list' }, async () => {
+        const synced = await syncCatalogList({ store: env.CATALOG, signal: AbortSignal.timeout(CATALOG_SYNC_TIMEOUT_MS) })
+        if (synced instanceof Error) captureException(synced, { tags: { handler: 'cron.catalog' } })
+        else if (synced) console.log(`app catalog: ${synced.apps.length} apps`)
       })
       return
     }

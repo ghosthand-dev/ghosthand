@@ -1445,56 +1445,6 @@
       "name": "app-list"
     },
     {
-      "description": "List the apps `app install --app <id>` installs, and which the iPhone has\n\nEach line: <id>  <name>  <bundle id>  [installed] | [installing]\nThe list comes from ghosthand.dev, so it grows without a ghosthand update.\n\nExamples (arguments):\n  {\"lease\":\"studio:42\"}",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "lease": {
-            "description": "Lease id exactly as acquire printed it, e.g. \"studio:42\"",
-            "type": "string"
-          },
-          "mac": {
-            "description": "Mac slug from list, e.g. \"studio\". Needed when several Macs are online",
-            "type": "string"
-          }
-        },
-        "required": [
-          "lease"
-        ],
-        "type": "object"
-      },
-      "name": "app-catalog"
-    },
-    {
-      "description": "Install a catalog app (--app tiktok) from the App Store, or an .ipa signed for this iPhone over USB\n\n--app: the daemon opens the app's App Store page (Spotlight), taps Get or the download\nicon, and answers once `app list` shows it installed (minutes for big apps).\n- Needs an Apple Account signed in to the App Store on the iPhone. If none is, the\n  answer says so: ask the user to sign in, never use an account they did not give.\n- No download after the tap: a sheet USB capture hides (Install, password, cellular\n  data). Run `screenshot --native` to see it. The tap is never repeated.\n- A cloud iPhone (lease cloud:<n>) gets the app from ghosthand.dev instead.\n<file.ipa>: iOS checks the signature. App Store apps install only from the App Store\napp (use --app), and an IPA signed for other devices fails with an error from iOS.\nMCP: send the signed .ipa bytes as data (base64, up to about 3 MB), never source.\nUse the REST install endpoint for larger IPAs.\n\nCLI flags in this text are arguments: --app = app\n\nExamples (arguments):\n  {\"app\":\"tiktok\",\"lease\":\"studio:42\"}",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "app": {
-            "description": "Catalog app id from app-catalog, e.g. tiktok: installs it from the App Store",
-            "type": "string"
-          },
-          "data": {
-            "description": "Or: signed .ipa content as base64 (up to about 3 MB)",
-            "type": "string"
-          },
-          "lease": {
-            "description": "Lease id exactly as acquire printed it, e.g. \"studio:42\"",
-            "type": "string"
-          },
-          "mac": {
-            "description": "Mac slug from list, e.g. \"studio\". Needed when several Macs are online",
-            "type": "string"
-          }
-        },
-        "required": [
-          "lease"
-        ],
-        "type": "object"
-      },
-      "name": "app-install"
-    },
-    {
       "description": "Uninstall an app and its data over USB, like Remove App > Delete App\n\nIts data is deleted. Ask the user first unless the task says to remove it. Bundle ids come from app list.\n\nExamples (arguments):\n  {\"bundleId\":\"com.example.app\",\"lease\":\"studio:42\"}",
       "inputSchema": {
         "additionalProperties": false,

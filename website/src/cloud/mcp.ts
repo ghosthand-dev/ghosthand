@@ -12,10 +12,8 @@ import {
   CLOUD_SLUG,
   NO_NATIVE_SCREENSHOT,
   acquire,
-  catalog,
   deviceInfo,
   finishTask,
-  installCatalogApp,
   key,
   listApps,
   listDevices,
@@ -172,21 +170,6 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
       const list = await listApps(ctx, args)
       if (list instanceof Error) return list
       return [text(list.apps.length ? list.apps.map((a) => `${a.bundleId}  ${a.name}${a.version ? ` ${a.version}` : ''}${a.system ? '  [system]' : ''}`).join('\n') : 'no apps')]
-    },
-  },
-  'app-install': {
-    args: { lease: true, app: true, data: true, mac: MAC },
-    run: async (ctx, args) => {
-      if (args.data !== undefined || !args.app) return new CloudProblem('unsupported-in-mode', 'cloud iPhones install apps from the catalog only: call app-catalog, then app-install with app')
-      return actionContent(await installCatalogApp(ctx, { lease: args.lease, app: args.app }))
-    },
-  },
-  'app-catalog': {
-    args: { lease: true, mac: MAC },
-    run: async (ctx, args) => {
-      const list = await catalog(ctx, args)
-      if (list instanceof Error) return list
-      return [text(list.apps.length ? list.apps.map((a) => `${a.id}  ${a.name}  ${a.bundleId}${a.installed ? '  [installed]' : ''}`).join('\n') : 'the catalog is empty')]
     },
   },
   'app-uninstall': { args: { lease: true, bundleId: true, mac: MAC }, run: async (ctx, args) => message(await uninstallApp(ctx, args)) },

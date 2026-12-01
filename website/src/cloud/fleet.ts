@@ -340,6 +340,11 @@ async function step({ db, row, hostRow, report, signal }: {
   if (next.endLeases) await db.update(lease).set({ endedAt: orm.sql`now()` }).where(orm.and(orm.eq(lease.cloudPhoneId, row.cloudPhoneId), orm.isNull(lease.endedAt)))
   // Reported once, when the row leaves its old state; the admin page keeps showing it.
   if (next.lost) captureException(new Error(`host ${hostRow.slug} lost cloud phone ${row.cloudPhoneId}`), { tags: { handler: 'cloud.lost' } })
+  // On every boot, before the tenant's first command: Auto-Lock off, so the screen stays on.
+  if (next.state === 'running') {
+    const awake = await hostAt(hostRow.address).phone(row.cloudPhoneId).keepAwake({ signal })
+    if (awake instanceof Error) captureException(awake, { tags: { handler: 'cloud.keep_awake' } })
+  }
   if (!next.call) return { error: report?.error, ...lost }
 
   const client = hostAt(hostRow.address)

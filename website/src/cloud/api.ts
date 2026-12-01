@@ -12,7 +12,7 @@
 // daemon route, as a handler or an unsupported reason. Pure logic shared with the daemon is in core.ts.
 // A host failure never reaches a tenant as it is (hostProblem): its detail goes to Strada.
 
-import { publicCatalog, type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
+import { type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
 import { generateId, type UIMessage, type UIMessageChunk } from 'ai'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
@@ -161,6 +161,7 @@ export type Screenshot = { data: string; width: number; height: number; screen?:
 
 /** An off screen keeps its last lit frame in the host's capture: an image or its text would
  *  show a screen that is not there. Like a locked USB iPhone, it gives none. */
+const NO_SPEAKER = 'cloud iPhones have no speaker, so their sound cannot be turned on: it plays nowhere'
 const SCREEN_OFF = 'the cloud iPhone\'s screen is off, so it has no screen to show. Wake it first (wake), then read the screen.'
 
 export async function screenshot(ctx: Ctx, { lease, settle, screentext, language }: { lease: string; settle?: boolean; screentext?: boolean; language?: string }): Promise<Screenshot | CloudProblem> {
@@ -354,7 +355,6 @@ export function key(ctx: Ctx, { lease, key, after }: { lease: string; key: strin
       const name = key.toLowerCase()
       if (name === 'mute') return new CloudProblem('invalid-request', 'the Mute key is a toggle: use mute or unmute')
       if (name === 'playpause') return new CloudProblem('unsupported-in-mode', 'cloud iPhones have no media keys')
-      if (name.split('+').includes('fn')) return new CloudProblem('unsupported-in-mode', 'cloud iPhones have no fn (Globe) key: press home for the Home Screen')
       return { input: { kind: 'key', key: name }, message: `pressed ${name}` }
     },
   })
@@ -396,17 +396,12 @@ export function unlock(ctx: Ctx, { lease, passcode, after }: { lease: string; pa
   return input(ctx, { lease, command: 'unlock', after, prepare: async () => ({ input: { kind: 'unlock', passcode }, message: 'unlocked' }) })
 }
 
-/** The Mute button toggles: read the state first, press only to change it. */
+/** A cloud iPhone's sound never leaves its host (the VM has no speaker), so it is always muted. */
 export async function mute(ctx: Ctx, { lease, muted }: { lease: string; muted: boolean }): Promise<ActionResult | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: muted ? 'mute' : 'unmute' })
   if (phone instanceof Error) return phone
-  const current = await ask({ phone, op: 'muted', run: () => phone.device.muted({ signal: phone.signal }) })
-  if (current instanceof Error) return current
-  const message = muted ? 'muted' : 'unmuted'
-  if (current === muted) return { message: `already ${message}`, logs: [] }
-  const pressed = await ask({ phone, op: 'send', run: () => phone.device.send({ input: { kind: 'mute' }, settle: false, signal: phone.signal }) })
-  if (pressed instanceof Error) return pressed
-  return { message, logs: [] }
+  if (!muted) return new CloudProblem('unsupported-in-mode', NO_SPEAKER)
+  return { message: 'muted: cloud iPhones have no speaker, their sound plays nowhere', logs: [] }
 }
 
 // ── apps, info, name ──
@@ -429,26 +424,6 @@ export async function uninstallApp(ctx: Ctx, { lease, bundleId }: { lease: strin
   const done = await ask({ phone, op: 'uninstall', run: () => phone.device.uninstall({ bundleId, signal: phone.signal }) })
   if (done instanceof Error) return done
   return `uninstalled ${bundleId}`
-}
-
-/** The catalog, with what the phone has installed. */
-export async function catalog(ctx: Ctx, { lease }: { lease: string }): Promise<Schemas['CatalogAppList'] | CloudProblem> {
-  const installed = await listApps(ctx, { lease })
-  if (installed instanceof Error) return installed
-  const bundles = new Set(installed.apps.map((app) => app.bundleId))
-  return { apps: publicCatalog().apps.map((app) => ({ ...app, installed: bundles.has(app.bundleId) })) }
-}
-
-/** A catalog app, by its id: the phone's host downloads it (once) and installs it. */
-export async function installCatalogApp(ctx: Ctx, { lease, app }: { lease: string; app: string }): Promise<ActionResult | CloudProblem> {
-  const apps = publicCatalog().apps
-  const entry = apps.find((a) => a.id === app)
-  if (!entry) return new CloudProblem('not-found', `no app "${app}" in the catalog. Apps: ${apps.map((a) => a.id).join(', ')}`)
-  const phone = await openLease(ctx, { lease, command: 'app install' })
-  if (phone instanceof Error) return phone
-  const installed = await phone.device.install({ app: entry.id, signal: phone.signal })
-  if (installed instanceof Error) return hostProblem({ phone, error: installed, detail: `the cloud iPhone could not get ${entry.name}` })
-  return { message: `installed ${entry.name} (${entry.bundleId})`, logs: [`downloaded ${entry.name} to the cloud iPhone`] }
 }
 
 export async function deviceInfo(ctx: Ctx, { lease }: { lease: string }): Promise<Schemas['DeviceInfo'] | CloudProblem> {
@@ -627,12 +602,6 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
   'POST /v1/leases/{lease}/mute': ({ ctx, request, params }) =>
     inputRoute({ request, schema: BODIES.mute, run: (body) => mute(ctx, { lease: params.lease, muted: body.muted }) }),
   'GET /v1/leases/{lease}/apps': ({ ctx, query, params }) => listApps(ctx, { lease: params.lease, system: boolParam(query.get('system')) }),
-  'POST /v1/leases/{lease}/apps': { unsupported: 'cloud iPhones install apps from the catalog only: `ghosthand app catalog`, then `ghosthand app install --app <id>`' },
-  'GET /v1/leases/{lease}/apps/catalog': ({ ctx, params }) => catalog(ctx, { lease: params.lease }),
-  'POST /v1/leases/{lease}/apps/catalog/{app}': async ({ ctx, request, params }) => {
-    const install = installCatalogApp(ctx, { lease: params.lease, app: params.app })
-    return wantsStream(request) ? eventStream(install) : install
-  },
   'DELETE /v1/leases/{lease}/apps/{bundle}': async ({ ctx, params }) => messageBody(await uninstallApp(ctx, { lease: params.lease, bundleId: params.bundle })),
   'GET /v1/leases/{lease}/info': ({ ctx, params }) => deviceInfo(ctx, { lease: params.lease }),
   'PUT /v1/leases/{lease}/name': async ({ ctx, request, params }) => {
@@ -705,7 +674,7 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
   'GET /v1/openapi.yaml': { unsupported: NO_MAC },
 }
 
-/** The routes as matchers; paths with fewer parameters first, so `/apps/catalog` wins over `/apps/{bundle}`. */
+/** The routes as matchers, with fixed paths before parameterized paths. */
 const MATCHERS = (Object.keys(ROUTES) as DaemonRoute[]).map((key) => {
   const [method = '', template = ''] = key.split(' ')
   const names = [...template.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!)

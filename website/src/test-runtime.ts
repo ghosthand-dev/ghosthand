@@ -36,7 +36,9 @@ async function createTestDatabase(root: string) {
   }
 }
 
-export async function startTestRuntime() {
+/** `publicUrl`: the Worker's own URL for clients outside this Mac (a tunnel to `origin`), e.g.
+ *  a real cloud host that downloads catalog files from it. */
+export async function startTestRuntime({ publicUrl }: { publicUrl?: (origin: string) => Promise<string> } = {}) {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const database = await createTestDatabase(root)
   // Wrangler prefers this env var (set by `sigillo run -c dev`) over localConnectionString.
@@ -58,7 +60,10 @@ export async function startTestRuntime() {
       ENVIRONMENT: 'test',
     },
     hyperdrive: [{ binding: 'HYPERDRIVE', id: 'local-test', localConnectionString: database.url }],
-    r2_buckets: [{ binding: 'UPLOADS', bucket_name: 'security-test' }],
+    r2_buckets: [
+      { binding: 'UPLOADS', bucket_name: 'security-test' },
+      { binding: 'CATALOG', bucket_name: 'catalog-test' },
+    ],
     // Cloud hosts: instead of the Workers VPC, a plain fetch to the scripted host's local address.
     services: [{ binding: 'HOSTS', service: 'ghosthand-security-test', entrypoint: 'TestHosts' }],
     // `?raw` markdown imports (task-agent.ts), which Vite handles in the real build.
@@ -74,7 +79,7 @@ export async function startTestRuntime() {
   const server = createTestHarness({ root, workers: [{ config }] })
   try {
     const { url } = await server.listen()
-    config.vars.BETTER_AUTH_URL = url.origin
+    config.vars.BETTER_AUTH_URL = publicUrl ? await publicUrl(url.origin) : url.origin
     await server.update({ root, workers: [{ config }] })
     const worker = server.getWorker<Env>()
     return {

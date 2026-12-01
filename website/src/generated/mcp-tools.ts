@@ -307,16 +307,6 @@ export type McpToolArgs = {
     "mac"?: string
     "system"?: boolean
   }
-  "app-catalog": {
-    "lease": string
-    "mac"?: string
-  }
-  "app-install": {
-    "app"?: string
-    "data"?: string
-    "lease": string
-    "mac"?: string
-  }
   "app-uninstall": {
     "bundleId": string
     "lease": string

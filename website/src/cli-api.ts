@@ -15,7 +15,6 @@
 //          ── GET  /api/cli/tasks/:id/stream ▶ the running turn again, or 204
 //          ── GET  /api/cli/tasks/:id ───────▶ the task's messages
 //          ── POST /api/cli/tasks/:id/abort ─▶ stops the running turn
-//          ── GET  /api/cli/apps/catalog ────▶ apps `app install --app <id>` installs (public, @ghosthand/cloud)
 
 import { Spiceflow, json } from 'spiceflow'
 import { APIError } from 'better-auth/api'
@@ -29,8 +28,9 @@ import { entitlementFor, leaseDecision, taskDecision, taskMonthStart, type Devic
 import { abortMultipartUpload, completeMultipartUpload, createUpload, parseUploadId, startMultipartUpload, uploadPart } from './uploads.ts'
 import { getTask, TASK_LEASE_PATTERN } from './task.ts'
 import { TaskPhone } from './task-agent.ts'
-import { trackEvent } from './telemetry.ts'
-import { publicCatalog } from '@ghosthand/cloud'
+import { captureException, trackEvent } from './telemetry.ts'
+import { catalogFile } from '@ghosthand/cloud'
+import { env } from 'cloudflare:workers'
 
 const CLIENT_ID = 'ghosthand'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
@@ -358,13 +358,22 @@ export const cliApp = new Spiceflow({ basePath: '/api/cli' })
       return { aborted: await getTask({ orgId, taskId: parseTaskId(params.id) }).abort({ prompt: query.prompt }) }
     },
   })
-  // Public data: the daemon caches it for its run, so new apps need no daemon release.
+  // Catalog app files, for cloud hosts: no auth, the name is unguessable (one per app, set once).
+  // A host checks the bytes against the hash the install sent before it keeps them.
   .route({
     method: 'GET',
-    path: '/apps/catalog',
+    path: '/apps/files/:name',
     detail: { hide: true },
-    handler() {
-      return json(publicCatalog(), { headers: { 'cache-control': 'public, max-age=300' } })
+    async handler({ params }) {
+      const file = await catalogFile({ store: env.CATALOG, name: params.name })
+      if (!file) throw json({ message: 'Not found' }, { status: 404 })
+      // R2's stream has a known length, so the response carries Content-Length.
+      return new Response(file.body, {
+        headers: {
+          'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+          'content-disposition': `attachment; filename="${params.name}"`,
+        },
+      })
     },
   })
   .route({

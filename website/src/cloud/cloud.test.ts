@@ -5,7 +5,7 @@
 // The task test calls the real model (Vercel AI Gateway): run with `sigillo run -- pnpm test`.
 import { readFileSync } from 'node:fs'
 import type http from 'node:http'
-import { TIKTOK_INSTALL_CALLS, fakeHost as scriptedHost, tapByTextLines } from '@ghosthand/cloud/testing'
+import { ESCAPING_CATALOG_FILE, UNKNOWN_CATALOG_FILE, fakeHost as scriptedHost, tapByTextLines } from '@ghosthand/cloud/testing'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { mcpAccessToken, startTestRuntime } from '../test-runtime.ts'
 import mcpManual from '../../mcp-tools.json'
@@ -121,6 +121,25 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     id: 'cloud:1', device: a.phoneId, deviceName: 'Cloud iPhone 1', label: 'ses_a', reason: 'cloud test', idleTimeoutSeconds: 600, expiresAt: 'string',
   })
   const lease = acquired.body.id as string
+  // The boot turned Auto-Lock off, so the screen stays on between commands.
+  expect(host.autoLockSeconds).toEqual([0])
+  // Its sound plays nowhere: mute is true already, unmute cannot be.
+  expect(await a.tool('mute', { lease })).toMatchInlineSnapshot(`
+    {
+      "content": [
+        "muted: cloud iPhones have no speaker, their sound plays nowhere",
+      ],
+      "isError": false,
+    }
+  `)
+  expect(await a.tool('unmute', { lease })).toMatchInlineSnapshot(`
+    {
+      "content": [
+        "error unsupported-in-mode: cloud iPhones have no speaker, so their sound cannot be turned on: it plays nowhere",
+      ],
+      "isError": true,
+    }
+  `)
 
   host.lines.length = 0
   const tapped = await (await a.api(`/leases/${lease}/tap?screenshot=jpeg`, { method: 'POST', body: JSON.stringify({ text: 'Settings' }) })).json() as any
@@ -199,18 +218,6 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     {
       "content": [
         "com.zhiliaoapp.musically  TikTok 33.8.0",
-      ],
-      "isError": false,
-    }
-  `)
-  expect(await a.tool('app-catalog', { lease })).toMatchInlineSnapshot(`
-    {
-      "content": [
-        "tiktok  TikTok  com.zhiliaoapp.musically  [installed]
-    ish  iSH Shell  app.ish.iSH
-    reddit  Reddit  com.reddit.Reddit
-    youtube  YouTube  com.google.ios.youtube
-    facebook  Facebook  com.facebook.Facebook",
       ],
       "isError": false,
     }
@@ -311,7 +318,7 @@ test('a phone task drives a cloud iPhone through the hub', async () => {
   expect(result.text).toContain('Morse iPhone')
 }, 90_000)
 
-test('a phone stays on its host: an idle phone there stops for it, an offline host or a lost VM is an error, the host keeps catalog apps it downloaded', async () => {
+test('a phone stays on its host: an idle phone there stops for it, an offline host or a lost VM is an error', async () => {
   const phoneState = async (phoneId: string) => (await runtime.sql('SELECT state, host_slug, first_run_at IS NOT NULL AS ran FROM cloud_phone WHERE cloud_phone_id = $1', [phoneId]))[0]
   const age = async (phoneId: string) => {
     await runtime.sql(`UPDATE cloud_lease SET ended_at = now() - interval '11 minutes' WHERE cloud_phone_id = $1`, [phoneId])
@@ -392,22 +399,11 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
   await cron()
   expect(await phoneState(e.phoneId)).toEqual({ state: 'running', host_slug: 'mint', ran: true })
 
-  // The host downloads a catalog app once; the next install uses the host's copy.
   const third = await e.acquire({ reason: 'mint is back' })
   expect(third.status).toBe(201)
   const lease = third.body.id as string
-  expect(await e.tool('app-install', { lease, app: 'tiktok' })).toMatchInlineSnapshot(`
-    {
-      "content": [
-        "downloaded TikTok to the cloud iPhone",
-        "installed TikTok (com.zhiliaoapp.musically)",
-      ],
-      "isError": false,
-    }
-  `)
-  expect(await e.tool('app-install', { lease, app: 'tiktok' })).toMatchObject({ isError: false })
-  // The real-host catalog trial checks the download and the hash. This scripted host checks the calls.
-  expect(mint.calls.filter((c) => /^(blob|push) /.test(c))).toEqual([...TIKTOK_INSTALL_CALLS.first, ...TIKTOK_INSTALL_CALLS.again])
+  expect((await runtime.worker.fetch(`/api/cli/apps/files/${UNKNOWN_CATALOG_FILE}`)).status).toBe(404)
+  expect((await runtime.worker.fetch(`/api/cli/apps/files/${ESCAPING_CATALOG_FILE}`)).status).toBe(404)
 
   // A host failure reaches the tenant without the host's address or the host's own words:
   // the scripted phone refuses a swipe, then its host answers nothing.

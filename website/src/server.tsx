@@ -29,6 +29,7 @@ import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
 import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
 import { runFleetCron } from './cloud/fleet.ts'
+import { phoneStoreAppRoutes } from './cloud/phone-store.ts'
 import { syncCatalogList } from '@ghosthand/cloud'
 import { getAuth, getBaseUrl, getDb, getMcpResource, getPersonalOrg, getSession, listMacSessions } from './db.ts'
 import { cloudPhoneStatus, entitlementFor, isProStatus } from './lib/billing.ts'
@@ -127,6 +128,7 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
   .use(uploadsApp)
   .use(stripeWebhookApp)
   .use(cloudAdminApp)
+  .use(phoneStoreAppRoutes)
   .get('/download/ghosthand.pkg', async () => {
     const manifest = await env.RELEASES.get('latest.json')
     if (!manifest) return releaseNotFound()

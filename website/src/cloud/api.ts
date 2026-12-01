@@ -13,6 +13,7 @@
 // A host failure never reaches a tenant as it is (hostProblem): its detail goes to Strada.
 
 import { type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
+import { waitUntil } from 'cloudflare:workers'
 import { generateId, type UIMessage, type UIMessageChunk } from 'ai'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
@@ -24,6 +25,7 @@ import type { TaskPhone } from '../task-agent.ts'
 import { captureException, startSpan } from '../telemetry.ts'
 import { acquire as acquireLease, hostAt, listPhones, release as releaseLease, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
+import { ensurePhoneStore } from './phone-store.ts'
 import { CloudProblem, checkWaitText, hasText, ocrScreen, pickText, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
 
 type Schemas = components['schemas']
@@ -93,6 +95,8 @@ export async function acquire(ctx: Ctx, input: AcquireInput): Promise<CloudLease
     idleTimeoutS: input.idleTimeoutSeconds ?? DEFAULT_IDLE_TIMEOUT_S, waitS: input.waitSeconds, force: input.force, signal: ctx.signal,
   })
   if (!result.ok) return new CloudProblem(result.code, result.detail)
+  waitUntil(ensurePhoneStore({ phoneId: device.phoneId, orgId: ctx.orgId, signal: AbortSignal.timeout(120_000) })
+    .catch((cause) => captureException(cause, { tags: { handler: 'cloud.store.bootstrap' } })))
   const { n, ...lease } = result.lease
   return { ...lease, id: leaseId(n), deviceName: device.name }
 }

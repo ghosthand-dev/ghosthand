@@ -10,6 +10,7 @@ import { signOutMac } from './actions.tsx'
 
 import { cloudAdminApp } from './cloud/admin.ts'
 import { runFleetCron } from './cloud/fleet.ts'
+import { authorizePhone, ensurePhoneStore, phoneStoreAppRoutes } from './cloud/phone-store.ts'
 
 /** HOSTS in tests: fleet.ts hostAt() reaches http://127.0.0.1:<port>, a scripted host in the test. */
 export class TestHosts extends WorkerEntrypoint {
@@ -61,6 +62,14 @@ export class TestTask extends GhosthandTask {
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
+    if (url.pathname === '/__test/store-authorize') {
+      const target = await authorizePhone(request)
+      return target instanceof Response ? target : Response.json({ phoneId: target.phoneId })
+    }
+    if (url.pathname === '/__test/store-bootstrap') {
+      await ensurePhoneStore({ phoneId: url.searchParams.get('phone')!, orgId: url.searchParams.get('org')!, signal: request.signal })
+      return Response.json({})
+    }
     if (url.pathname === '/__test/session') {
       const auth = getAuth()
       const context = await auth.$context
@@ -94,6 +103,7 @@ export default {
     if (isHubPath(url.pathname)) return routeHubRequest(request)
     if (url.pathname.startsWith('/api/cli/')) return cliApp.handle(request)
     if (url.pathname.startsWith('/api/cloud-admin/')) return cloudAdminApp.handle(request)
+    if (url.pathname.startsWith('/api/phone-store/')) return phoneStoreAppRoutes.handle(request)
     return uploadsApp.handle(request)
   },
 } satisfies ExportedHandler<typeof env>

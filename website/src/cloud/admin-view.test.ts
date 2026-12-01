@@ -10,7 +10,7 @@ const GIB = 1024 ** 3
 
 const phone = (id: string, fields: Partial<FleetPhoneRow>): FleetPhoneRow => ({
   phoneId: id, name: `Phone ${id}`, orgId: `org_${id}`, state: 'stopped', hostSlug: null, ran: true,
-  stateChangedAt: NOW - 60 * MIN, subscriptionStatus: 'active', idleSince: null, ...fields,
+  stateChangedAt: NOW - 60 * MIN, createdAt: NOW - 600 * MIN, subscriptionId: `sub_${id}`, subscriptionStatus: 'active', idleSince: null, ...fields,
 })
 
 const lease = (n: number, phoneId: string, fields: Partial<FleetLeaseRow>): FleetLeaseRow => ({
@@ -42,6 +42,8 @@ const rows: FleetRows = {
     phone('F', { subscriptionStatus: 'canceled', ran: false }),
     // Ran on studio, which no longer reports it: its disk was lost.
     phone('G', { hostSlug: 'studio' }),
+    // Checkout opened, not paid (or its webhook did not arrive): listed, never on a host.
+    phone('P', { orgId: 'org_A', ran: false, createdAt: NOW - 7 * MIN, subscriptionId: null, subscriptionStatus: null }),
   ],
   liveLeases: [lease(7, 'A', {})],
   recentLeases: [
@@ -85,6 +87,14 @@ test('a healthy fleet has no problems; one with no usable host has one', () => {
   const healthy: FleetRows = { ...rows, hosts: [{ slug: 'mint', address: '10.77.0.1:7400', slots: 2, status: 'active', lastSeenAt: NOW - MIN }], phones: [phone('A', { state: 'running', hostSlug: 'mint' })] }
   const answered = [answer('mint', {}, [{ id: 'A', state: 'running' }])]
   expect(fleetProblems(buildFleetView({ rows: healthy, probes: answered, now: NOW }), NOW)).toEqual([])
+  // It answers now, but the cron has not polled it: the cron is not running.
+  const unpolled: FleetRows = { ...healthy, hosts: [{ ...healthy.hosts[0]!, lastSeenAt: NOW - 120 * MIN }] }
+  expect(fleetProblems(buildFleetView({ rows: unpolled, probes: answered, now: NOW }), NOW).map((p) => p.detail)).toMatchInlineSnapshot(`
+    [
+      "mint answered now but was last seen by the cron 2h ago. Its disk holds the only copy of 1 phone: they cannot start until it is back. Is the cron running? Locally: curl "localhost:8047/cdn-cgi/handler/scheduled?cron=*+*+*+*+*".",
+      "No host can start a phone in production: every host is offline or draining.",
+    ]
+  `)
   const drained: FleetRows = { ...healthy, hosts: [{ ...healthy.hosts[0]!, status: 'draining' }] }
   expect(fleetProblems(buildFleetView({ rows: drained, probes: answered, now: NOW }), NOW)).toMatchInlineSnapshot(`
     [
@@ -97,7 +107,7 @@ test('a healthy fleet has no problems; one with no usable host has one', () => {
   `)
 })
 
-test('slot cells, contention, lease events and customers', () => {
+test('slot cells, contention, lease events, customers and the phones table', () => {
   const view = buildFleetView({ rows, probes, now: NOW })
   const ids = (phones: { phoneId: string }[]) => phones.map((p) => p.phoneId).join(' ')
   expect({
@@ -106,6 +116,8 @@ test('slot cells, contention, lease events and customers', () => {
     contention: { full: view.contention.full, transitions: ids(view.contention.transitions), idle: view.contention.idle.map((p) => `${p.phoneId} stoppable at -${(NOW - p.evictableAt!) / MIN}m`) },
     leases: view.leases.map((e) => `-${(NOW - e.at) / MIN}m ${e.kind} cloud:${e.n}${e.heldMs === null ? '' : ` after ${e.heldMs / MIN}m`}`),
     customers: view.customers.map((c) => `${c.emails[0]} ${c.phones}/${c.running}/${c.leased} color ${c.color}`),
+    phones: view.phones.map((p) => `${p.phoneId} ${p.state} ${p.host ?? '-'} ${p.subscriptionStatus ?? 'unpaid'}${p.lease ? ` cloud:${p.lease.n}` : ''}`),
+    cron: `-${(NOW - view.cron.lastPollAt!) / MIN}m`,
   }).toMatchInlineSnapshot(`
     {
       "contention": {
@@ -118,6 +130,7 @@ test('slot cells, contention, lease events and customers', () => {
         ],
         "transitions": "B",
       },
+      "cron": "-1m",
       "customers": [
         "a@example.com 1/1/1 color 1",
         "b@example.com 1/0/0 color 0",
@@ -141,10 +154,21 @@ test('slot cells, contention, lease events and customers', () => {
         "-90m expired cloud:4 after 30m",
         "-120m acquired cloud:4",
       ],
+      "phones": [
+        "A running mint active cloud:7",
+        "C running studio active",
+        "B starting mint active",
+        "F stopped - canceled",
+        "D stopped mini-3 active",
+        "E stopped mint active",
+        "G stopped studio active",
+        "P stopped - unpaid",
+      ],
       "totals": {
         "hosts": 3,
         "leased": 1,
         "online": 2,
+        "pending": 1,
         "slots": 9,
         "sold": 6,
         "transitions": 1,

@@ -42,6 +42,9 @@ export type FleetPhoneRow = {
   /** first_run_at is set: its VM must be on its host. */
   ran: boolean
   stateChangedAt: number
+  createdAt: number
+  /** Null while its checkout is not paid: the webhook links the subscription. */
+  subscriptionId: string | null
   subscriptionStatus: string | null
   /** Running without a live lease: since when (fleet.ts idleSince). */
   idleSince: number | null
@@ -62,7 +65,7 @@ export type FleetLeaseRow = {
 export type FleetRows = {
   environment: string
   hosts: FleetHostRow[]
-  /** Every paid phone, of every environment. */
+  /** Every phone of every environment, also the ones whose checkout is not paid yet. */
   phones: FleetPhoneRow[]
   liveLeases: FleetLeaseRow[]
   /** The latest lease activity, newest first. */
@@ -86,6 +89,10 @@ export type FleetPhone = {
   host: string | null
   ran: boolean
   stateChangedAt: number
+  createdAt: number
+  subscriptionId: string | null
+  /** Null: no subscription linked yet (checkout open, or its webhook did not arrive). */
+  subscriptionStatus: string | null
   lease: { n: number; label: string | null; reason: string; lastUsedAt: number; lastCommand: string | null; expiresAt: number } | null
   idleSince: number | null
   /** When the scheduler may stop it to free its slot: idle since + grace. */
@@ -128,6 +135,8 @@ export type LeaseEvent = {
   host: string | null
   label: string | null
   reason: string
+  /** The last command sent with it, e.g. `tap`. */
+  lastCommand: string | null
   /** ended and expired: how long the lease lasted. */
   heldMs: number | null
 }
@@ -137,8 +146,12 @@ export type FleetCustomer = { orgId: string; emails: string[]; color: number; ph
 export type FleetView = {
   environment: string
   at: number
-  totals: { slots: number; used: number; leased: number; transitions: number; hosts: number; online: number; sold: number }
+  totals: { slots: number; used: number; leased: number; transitions: number; hosts: number; online: number; sold: number; pending: number }
+  /** The newest host status the minute cron stored: when it last ran, as far as the rows tell. */
+  cron: { lastPollAt: number | null }
   hosts: FleetHost[]
+  /** Every phone: paid ones by host and state, then the ones waiting for their checkout. */
+  phones: FleetPhone[]
   contention: {
     /** Usable hosts with no free slot. */
     full: string[]
@@ -172,12 +185,13 @@ export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes:
   for (const row of rows.liveLeases) if ((live.get(row.phoneId)?.n ?? -1) < row.n) live.set(row.phoneId, row)
   const probeOf = new Map(probes.map((probe) => [probe.slug, probe]))
 
-  const phones = rows.phones.map((row): FleetPhone => {
+  const all = rows.phones.map((row): FleetPhone => {
     const lease = live.get(row.phoneId)
     const report = row.hostSlug ? probeOf.get(row.hostSlug)?.status?.phones.find((p) => p.id === row.phoneId) ?? null : null
     return {
       phoneId: row.phoneId, name: row.name, orgId: row.orgId, email: emails.get(row.orgId)?.[0] ?? null, color: orgColor(row.orgId),
-      state: row.state, host: row.hostSlug, ran: row.ran, stateChangedAt: row.stateChangedAt,
+      state: row.state, host: row.hostSlug, ran: row.ran, stateChangedAt: row.stateChangedAt, createdAt: row.createdAt,
+      subscriptionId: row.subscriptionId, subscriptionStatus: row.subscriptionStatus,
       lease: lease ? {
         n: lease.n, label: lease.label, reason: lease.reason, lastUsedAt: lease.lastUsedAt, lastCommand: lease.lastCommand,
         expiresAt: lease.lastUsedAt + lease.idleTimeoutS * SECOND_MS,
@@ -187,6 +201,8 @@ export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes:
       report,
     }
   })
+  // Only paid phones take part in hosts, leases and customers.
+  const phones = all.filter((p) => p.subscriptionId !== null)
 
   const hosts = rows.hosts.map((row): FleetHost => {
     const probe = probeOf.get(row.slug)
@@ -208,7 +224,7 @@ export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes:
   const byPhone = new Map(phones.map((p) => [p.phoneId, p]))
   const leases = rows.recentLeases.flatMap((row): LeaseEvent[] => {
     const phone = byPhone.get(row.phoneId)
-    const base = { n: row.n, phoneId: row.phoneId, color: phone?.color ?? null, host: phone?.host ?? null, label: row.label, reason: row.reason }
+    const base = { n: row.n, phoneId: row.phoneId, color: phone?.color ?? null, host: phone?.host ?? null, label: row.label, reason: row.reason, lastCommand: row.lastCommand }
     const events: LeaseEvent[] = [{ ...base, at: row.createdAt, kind: 'acquired', heldMs: null }]
     // A crashed VM ends leases that had already expired: the expiry came first.
     const expiry = row.lastUsedAt + row.idleTimeoutS * SECOND_MS
@@ -217,13 +233,14 @@ export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes:
     return events
   }).sort((a, b) => b.at - a.at || b.n - a.n).slice(0, RECENT_EVENTS)
 
+  const lastPolls = rows.hosts.flatMap((h) => (h.lastSeenAt === null ? [] : [h.lastSeenAt]))
   const customers = rows.orgs.map((org): FleetCustomer => {
     const owned = phones.filter((p) => p.orgId === org.orgId)
     return {
       orgId: org.orgId, emails: org.emails, color: orgColor(org.orgId), phones: owned.length,
       running: owned.filter((p) => p.state === 'running').length, leased: owned.filter((p) => p.lease).length,
     }
-  }).sort((a, b) => b.phones - a.phones || (a.emails[0] ?? a.orgId).localeCompare(b.emails[0] ?? b.orgId))
+  }).filter((c) => c.phones > 0).sort((a, b) => b.phones - a.phones || (a.emails[0] ?? a.orgId).localeCompare(b.emails[0] ?? b.orgId))
 
   return {
     environment: rows.environment,
@@ -233,8 +250,12 @@ export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes:
       transitions: onHosts.filter((p) => p.state === 'starting' || p.state === 'stopping').length,
       hosts: hosts.length, online: hosts.filter((h) => h.online && !h.error).length,
       sold: rows.phones.filter((p) => isCloudPhoneAllowed(p.subscriptionStatus)).length,
+      pending: all.length - phones.length,
     },
+    cron: { lastPollAt: lastPolls.length ? Math.max(...lastPolls) : null },
     hosts,
+    phones: [...[...phones].sort((a, b) => phoneOrder(a) - phoneOrder(b) || (a.host ?? '').localeCompare(b.host ?? '') || a.phoneId.localeCompare(b.phoneId)),
+      ...all.filter((p) => p.subscriptionId === null).sort((a, b) => b.createdAt - a.createdAt)],
     contention: {
       full: hosts.filter((h) => h.usable && h.free <= 0).map((h) => h.slug),
       transitions: onHosts.filter((p) => p.state === 'starting' || p.state === 'stopping').sort((a, b) => a.stateChangedAt - b.stateChangedAt),
@@ -250,6 +271,13 @@ function hostReport({ phones: _phones, ...host }: HostStatus): Omit<HostStatus, 
   return host
 }
 
+/** The phones table top to bottom: leased, running, moving, then stopped. */
+function phoneOrder(phone: FleetPhone): number {
+  if (phone.state === 'stopped') return 3
+  if (phone.state !== 'running') return 2
+  return phone.lease ? 0 : 1
+}
+
 /** Slot cells left to right: leased, unleased, then phones in a transition. */
 function cellOrder(phone: FleetPhone): number {
   if (phone.state !== 'running') return 2
@@ -263,9 +291,11 @@ export function fleetProblems(view: FleetView, now: number): FleetProblem[] {
     const holds = host.placed.length + host.stopped.length
     const seen = host.lastSeenAt === null ? 'has never answered the cron' : `was last seen by the cron ${formatDuration(now - host.lastSeenAt)} ago`
     if (!host.online || host.error) {
-      const why = host.error ? `did not answer now (${host.error})` : 'answered now'
+      // Answering now but not polled: the cron is not running (in `pnpm dev` it runs only on request).
+      const why = host.error ? `did not answer now (${host.error})` : 'answered now but'
       const phones = holds ? ` Its disk holds the only copy of ${holds} ${holds === 1 ? 'phone' : 'phones'}: they cannot start until it is back.` : ''
-      problems.push({ severity: !host.online && holds ? 'critical' : 'warning', code: 'host-offline', host: host.slug, detail: `${host.slug} ${why} and ${seen}.${phones}` })
+      const cron = host.error ? '' : ' Is the cron running? Locally: curl "localhost:8047/cdn-cgi/handler/scheduled?cron=*+*+*+*+*".'
+      problems.push({ severity: !host.online && holds ? 'critical' : 'warning', code: 'host-offline', host: host.slug, detail: `${host.slug} ${why} ${host.error ? 'and ' : ''}${seen}.${phones}${cron}` })
     }
     const report = host.report
     if (!report) continue

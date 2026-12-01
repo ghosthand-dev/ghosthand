@@ -410,7 +410,7 @@ export async function removeHost({ slug }: { slug: string }): Promise<{ ok: true
   return { ok: true }
 }
 
-/** Rows of the admin fleet page (admin-view.ts): this environment's hosts, every paid phone
+/** Rows of the admin fleet page (admin-view.ts): this environment's hosts, every phone (also unpaid)
  *  with its live lease and idle time, the latest lease activity, and each org's emails. */
 export async function readFleet(): Promise<FleetRows> {
   const db = getDb()
@@ -423,7 +423,6 @@ export async function readFleet(): Promise<FleetRows> {
     db.select({ phone, subscriptionStatus: schema.subscription.status, idleSince: idleSince() })
       .from(phone)
       .leftJoin(schema.subscription, orm.eq(schema.subscription.subscriptionId, phone.subscriptionId))
-      .where(orm.isNotNull(phone.subscriptionId))
       .orderBy(phone.cloudPhoneId),
     db.select().from(lease).where(liveLease),
     db.select().from(lease).orderBy(orm.desc(activity)).limit(RECENT_LEASES),
@@ -439,7 +438,7 @@ export async function readFleet(): Promise<FleetRows> {
     hosts: hosts.map((h) => ({ slug: h.slug, address: h.address, slots: h.slots, status: h.status, lastSeenAt: h.lastSeenAt?.getTime() ?? null })),
     phones: phones.map(({ phone: p, subscriptionStatus, idleSince }) => ({
       phoneId: p.cloudPhoneId, name: p.name, orgId: p.orgId, state: p.state, hostSlug: p.hostSlug, ran: p.firstRunAt !== null,
-      stateChangedAt: p.stateChangedAt.getTime(), subscriptionStatus, idleSince: idleSince ? new Date(idleSince).getTime() : null,
+      stateChangedAt: p.stateChangedAt.getTime(), createdAt: p.createdAt.getTime(), subscriptionId: p.subscriptionId, subscriptionStatus, idleSince: idleSince ? new Date(idleSince).getTime() : null,
     })),
     liveLeases: live.map(leaseRow),
     recentLeases: recent.map(leaseRow),

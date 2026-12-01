@@ -1,6 +1,6 @@
 // /admin/fleet: every host of this environment with its slots as a memory map, the problems,
-// contention, recent leases and customers. Server-rendered from loadFleetView() (cloud/admin.ts),
-// the same value GET /api/cloud-admin/view returns.
+// every phone, contention, recent leases and customers. Server-rendered from loadFleetView()
+// (cloud/admin.ts), the same value GET /api/cloud-admin/view returns as JSON for agents.
 
 import type { CSSProperties, ReactNode } from 'react'
 import { Head, Link } from 'spiceflow/react'
@@ -17,6 +17,8 @@ const CELL_PX = 14
 const CELL_GAP_PX = 3
 /** Memory bar turns amber above this share of RAM. */
 const MEMORY_WARN_SHARE = 0.9
+/** An unpaid phone older than this: its checkout was abandoned, or the Stripe webhook is missing. */
+const UNPAID_WARN_MS = 5 * 60_000
 const HOST_COLUMNS = 'grid-cols-[210px_1fr_112px_86px_64px_72px_84px_52px]'
 const LABEL = 'text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground'
 
@@ -41,10 +43,14 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
           <span className='font-medium'>Cloud fleet</span>
           <span className='rounded border border-border px-1.5 font-mono text-[10.5px] text-muted-foreground'>{fleet.environment}</span>
           <div className='ml-auto flex items-center gap-3 text-xs text-muted-foreground'>
+            <span className='font-mono text-[11px]'>
+              cron {fleet.cron.lastPollAt === null ? 'never polled' : `polled ${formatDuration(fleet.at - fleet.cron.lastPollAt)} ago`}
+            </span>
             <span className='flex items-center gap-1.5'>
               <span className={cn('size-1.5 rounded-full', fleet.ok ? 'bg-emerald-500' : 'bg-amber-500')} />
               Live status at {loadedAt} UTC
             </span>
+            <a href='/api/cloud-admin/view' className='font-mono text-[11px] underline-offset-2 hover:underline'>JSON</a>
             <RefreshButton />
           </div>
         </div>
@@ -54,6 +60,7 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
         <Totals fleet={fleet} />
         <Problems problems={fleet.problems} />
         <Hosts fleet={fleet} />
+        <Phones fleet={fleet} />
         <section className='grid grid-cols-3 gap-6'>
           <Panel title='Contention'><Contention fleet={fleet} /></Panel>
           <Panel title='Recent leases'><RecentLeases events={fleet.leases} at={fleet.at} /></Panel>
@@ -86,7 +93,7 @@ function Totals({ fleet }: { fleet: Fleet }) {
       {cell('Leased', totals.leased)}
       {cell('In transition', totals.transitions)}
       {cell('Hosts online', <>{totals.online}<span className='text-muted-foreground'> / {totals.hosts}</span></>)}
-      {cell('Phones sold', totals.sold)}
+      {cell('Phones sold', <>{totals.sold}{totals.pending ? <span className='text-muted-foreground'> + {totals.pending} unpaid</span> : null}</>)}
     </section>
   )
 }
@@ -168,6 +175,7 @@ function HostRow({ host, at, full }: { host: FleetHost; at: number; full: boolea
         <p className='font-mono text-[10.5px] text-muted-foreground/70'>
           {host.report ? host.report.bundleVersion : 'bundle ?'} · {machine?.uptimeS !== undefined ? `up ${formatDuration(machine.uptimeS * SECOND_MS)}` : seen}
         </p>
+        {host.report ? <p className='font-mono text-[10.5px] text-muted-foreground/70'>templates {host.report.templates.join(', ') || 'none'}</p> : null}
       </div>
       {down ? (
         <div className='text-[11.5px] text-muted-foreground'>
@@ -273,6 +281,83 @@ function PhoneCell({ phone, at }: { phone: FleetPhone; at: number }) {
   )
 }
 
+const SUBSCRIPTION_TONE: Record<string, 'bad' | 'warn' | undefined> = { canceled: 'bad', unpaid: 'bad', incomplete_expired: 'bad', past_due: 'warn', incomplete: 'warn' }
+
+/** Every phone in one table: what the database says, what its host reports, its lease. Phones
+ *  whose checkout is not paid come last: one older than a few minutes means the webhook is missing. */
+function Phones({ fleet }: { fleet: Fleet }) {
+  const at = fleet.at
+  const head = 'px-3 py-2 text-left font-medium'
+  return (
+    <section className='flex flex-col gap-2.5'>
+      <div className='flex items-baseline justify-between'>
+        <h2 className='text-[15px] font-semibold tracking-tight text-pretty'>Phones</h2>
+        <span className='font-mono text-[11px] text-muted-foreground'>GET /api/cloud-admin/view → phones[]</span>
+      </div>
+      <div className='overflow-x-auto rounded-lg border border-border'>
+        {fleet.phones.length ? (
+          <table className='w-full text-xs'>
+            <thead>
+              <tr className={cn('border-b border-border', LABEL)}>
+                <th className={cn(head, 'pl-4')}>Phone</th><th className={head}>Account</th><th className={head}>Subscription</th>
+                <th className={head}>State</th><th className={head}>Host</th><th className={head}>Host reports</th><th className={cn(head, 'pr-4')}>Lease</th>
+              </tr>
+            </thead>
+            <tbody className='divide-y divide-border'>
+              {fleet.phones.map((phone) => {
+                const unpaid = phone.subscriptionId === null
+                const report = phone.report
+                return (
+                  <tr key={phone.phoneId} className={cn(unpaid && 'text-muted-foreground')}>
+                    <td className='py-2 pr-3 pl-4'>
+                      <span className='block truncate'>{phone.name}</span>
+                      <span className='font-mono text-[10.5px] text-muted-foreground'>{phone.phoneId}</span>
+                    </td>
+                    <td className='px-3'>
+                      <span className='flex items-center gap-1.5'>
+                        <span className='size-2 shrink-0 rounded-full' style={orgStyle(phone.color)} />
+                        <span className='truncate'>{phone.email ?? phone.orgId}</span>
+                      </span>
+                    </td>
+                    <td className='px-3'>
+                      {unpaid
+                        ? <Tag tone={at - phone.createdAt > UNPAID_WARN_MS ? 'warn' : undefined}>unpaid {formatDuration(at - phone.createdAt)}</Tag>
+                        : <Tag tone={SUBSCRIPTION_TONE[phone.subscriptionStatus ?? '']}>{phone.subscriptionStatus ?? 'no row'}</Tag>}
+                      {phone.subscriptionId ? <span className='block font-mono text-[10.5px] text-muted-foreground'>{phone.subscriptionId}</span> : null}
+                    </td>
+                    <td className='px-3 font-mono text-[11px]'>
+                      {phone.state} <span className='text-muted-foreground'>{formatDuration(at - phone.stateChangedAt)}</span>
+                      <span className='block text-[10.5px] text-muted-foreground'>{phone.ran ? 'has run' : 'never ran'}</span>
+                    </td>
+                    <td className='px-3 font-mono text-[11px]'>{phone.host ?? '–'}</td>
+                    <td className='px-3 font-mono text-[11px]'>
+                      {report
+                        ? <>
+                            {report.state}{report.footprintBytes !== undefined && report.footprintBytes > 0 ? <span className='text-muted-foreground'> · {formatGiB(report.footprintBytes)}</span> : null}
+                            {report.error ? <span className='block text-red-600 dark:text-red-400'>{report.error}</span> : null}
+                          </>
+                        : phone.host ? <span className={cn(phone.ran && 'text-red-600 dark:text-red-400')}>{phone.ran ? 'not reported' : '–'}</span> : '–'}
+                    </td>
+                    <td className='py-2 pr-4 pl-3'>
+                      {phone.lease
+                        ? <>
+                            <span className='font-mono text-[11px]'>cloud:{phone.lease.n}</span>
+                            <span className='text-muted-foreground'> · {phone.lease.lastCommand ?? 'no command'} {formatDuration(at - phone.lease.lastUsedAt)} ago · ends in {formatDuration(phone.lease.expiresAt - at)}</span>
+                            <span className='block truncate text-[10.5px] text-muted-foreground'>{phone.lease.label ? `${phone.lease.label}: ` : ''}{phone.lease.reason}</span>
+                          </>
+                        : phone.idleSince !== null ? <span className='text-muted-foreground'>idle {formatDuration(at - phone.idleSince)}</span> : <span className='text-muted-foreground'>–</span>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        ) : <p className='px-4 py-3 text-muted-foreground'>No phones yet.</p>}
+      </div>
+    </section>
+  )
+}
+
 function Contention({ fleet }: { fleet: Fleet }) {
   const { full, transitions, idle } = fleet.contention
   const at = fleet.at
@@ -343,6 +428,7 @@ function RecentLeases({ events, at }: { events: LeaseEvent[]; at: number }) {
               cloud:{event.n}
               {event.kind === 'acquired' && event.host ? ` on ${event.host}` : ''}
               {event.heldMs !== null ? ` after ${formatDuration(event.heldMs)}` : ''}
+              {event.kind !== 'acquired' && event.lastCommand ? <> · last <span className='font-mono'>{event.lastCommand}</span></> : null}
               {' · '}&ldquo;{event.reason}&rdquo;
             </td>
           </tr>

@@ -395,6 +395,8 @@ export const cloudPhone = p.pgTable('cloud_phone', {
   cloudPhoneId: p.text('cloud_phone_id').primaryKey().$defaultFn(() => `cph_${ulid()}`),
   orgId: p.text('org_id').notNull().references(() => org.orgId, { onDelete: 'cascade' }),
   name: p.text('name').notNull(),
+  /** Phone-local identity, not an app identity. NULL revokes it; ownership changes clear it. */
+  phoneCredentialId: p.uuid('phone_credential_id').defaultRandom(),
   /** The subscription paying for it now, set by the webhook. Null: not paid yet. */
   subscriptionId: p.text('subscription_id').unique().references(() => subscription.subscriptionId, { onDelete: 'set null' }),
   /** Key of the template the phone was cloned from (website/src/cloud/core.ts TEMPLATES). */

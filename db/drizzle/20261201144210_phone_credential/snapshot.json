@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2984c5fc-6930-4076-9cc7-ad599c3acc3b",
+  "prevIds": [
+    "34bb5fc6-5c9a-44f2-b511-a05ef7442a41"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "phone_credential_id"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.phone_credential_id",
+        "n|col|public.cloud_phone.phone_credential_id",
+        "e|col|public.cloud_phone.phone_credential_id"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "phone_credential_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

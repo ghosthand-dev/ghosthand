@@ -19,7 +19,7 @@ ghosthand unlock --stdin
 | `--stdin` | Read the passcode without echo; strip one final LF or CRLF |
 | `--screenshot [path]` | Save a screenshot after the action once the screen stops changing (default: screenshot.png); not available while locked |
 | `--screentext` | Print the OCR text of the screen after the action (`x,y wxh text`, after --screenshot if both); uses --language |
-| `--language [tag]` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
+| `--language <tag>` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

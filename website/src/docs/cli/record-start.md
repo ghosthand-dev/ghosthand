@@ -15,8 +15,8 @@ ghosthand record start <path>
 
 | Option | Description |
 | --- | --- |
-| `--fps [n]` | Frame rate cap, 1 up to the iPhone's rate (usually 60). Default: every frame |
-| `--max-duration [s]` | Stop by itself after this many seconds, 1-3600 (default: 300) |
+| `--fps <n>` | Frame rate cap, 1 up to the iPhone's rate (usually 60). Default: every frame |
+| `--max-duration <s>` | Stop by itself after this many seconds, 1-3600 (default: 300) |
 | `--no-audio` | Record the screen only, no sound |
 
 Also takes the [global options](/docs/cli/overview#global-options).

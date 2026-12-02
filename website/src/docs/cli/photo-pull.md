@@ -15,8 +15,8 @@ ghosthand photo pull
 
 | Option | Description |
 | --- | --- |
-| `--last [n]` | How many of the newest files (default: 1) |
-| `-o, --out [folder]` | Folder to save them in (default: this folder) |
+| `--last <n>` | How many of the newest files (default: 1) |
+| `-o, --out <folder>` | Folder to save them in (default: this folder) |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

@@ -15,7 +15,7 @@ ghosthand file push <local file> <iphone path>
 
 | Option | Description |
 | --- | --- |
-| `--app [bundle id]` | Use the Documents folder of this app (only apps with file sharing, see app list) instead of the media folder |
+| `--app <bundle id>` | Use the Documents folder of this app (only apps with file sharing, see app list) instead of the media folder |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

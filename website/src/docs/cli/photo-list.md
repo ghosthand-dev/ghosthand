@@ -15,7 +15,7 @@ ghosthand photo list
 
 | Option | Description |
 | --- | --- |
-| `--limit [n]` | How many (default: 20) |
+| `--limit <n>` | How many (default: 20) |
 | `--json` | Print JSON |
 
 Also takes the [global options](/docs/cli/overview#global-options).

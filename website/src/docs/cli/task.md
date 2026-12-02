@@ -16,7 +16,7 @@ ghosthand task --resume <id> [<prompt>]
 
 | Option | Description |
 | --- | --- |
-| `--resume [id]` | Continue task &lt;id&gt; (printed by an earlier `task`) with its history. Without a prompt: follow its running turn |
+| `--resume <id>` | Continue task &lt;id&gt; (printed by an earlier `task`) with its history. Without a prompt: follow its running turn |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

@@ -20,7 +20,7 @@ Control real iPhones from a Mac. **Screenshots over USB, taps over Bluetooth.** 
 <video src='/assets/demo-tiktok-warmup.mp4' poster='/assets/demo-tiktok-warmup.jpg' preload='none' controls muted playsInline width='100%'></video>
 
 > [!IMPORTANT]
-> **Requires a Mac and a real iPhone.** The CLI runs only on macOS, and the iPhone must be connected over USB and paired over Bluetooth. Linux, Windows and the iOS Simulator are not supported.
+> **Requires a Mac and a real iPhone, or a cloud iPhone.** A USB iPhone must be connected to a Mac running Ghosthand and paired over Bluetooth. The CLI (`npx ghosthand`) also runs on Linux and Windows: after `ghosthand account login` it drives your cloud iPhones and the iPhones of your signed-in Macs. The iOS Simulator is not supported.
 
 ```bash
 npx ghosthand setup                           # first: sign in, connect and pair the iPhone

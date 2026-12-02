@@ -346,3 +346,6 @@ export type McpToolArgs = {
 }
 
 export type McpToolName = keyof McpToolArgs
+
+/** The MCP protocol versions the daemon serves (MCPServer), for the hub's answers while no Mac is online. */
+export const MCP_PROTOCOL_VERSIONS = {"legacy":["2025-11-25","2025-06-18","2025-03-26"],"modern":["2026-07-28"]}

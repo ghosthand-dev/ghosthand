@@ -147,7 +147,7 @@ async function handleApiRequest(request: Request): Promise<Response> {
       status: 401,
       code: 'unauthorized',
       title: 'Unauthorized',
-      detail: 'Send `Authorization: Bearer <token>`: an API token (create one on a Mac with `ghosthand tunnel url --new-token`), or the session of a signed-in Mac.',
+      detail: 'Send `Authorization: Bearer <token>`: the session of `ghosthand account login` (any computer) or of a signed-in Mac, or an API token (create one on a Mac with `ghosthand tunnel url --new-token`).',
       headers: { 'www-authenticate': 'Bearer' },
     })
   }

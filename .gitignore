@@ -5,4 +5,5 @@ node_modules/
 dist/
 .wrangler/
 release/
+npm/src/generated/
 /screenshot.png

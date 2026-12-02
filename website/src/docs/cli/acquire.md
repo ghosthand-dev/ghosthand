@@ -15,10 +15,10 @@ ghosthand acquire --reason <task>
 
 | Option | Description |
 | --- | --- |
-| `--reason [task]` | Required. The task you need the iPhone for, e.g. "reply to Anna in Messages". Others see it in `list` and busy errors |
-| `--label [text]` | Optional display text, e.g. your agent session id, so others can find who holds the iPhone. Shown in `list` and busy errors |
-| `--idle-timeout [s]` | End the lease this long after its last command (default: 600) |
-| `-d, --device [id]` | Device id or name from `ghosthand list` (default: the only one) |
+| `--reason <task>` | Required. The task you need the iPhone for, e.g. "reply to Anna in Messages". Others see it in `list` and busy errors |
+| `--label <text>` | Optional display text, e.g. your agent session id, so others can find who holds the iPhone. Shown in `list` and busy errors |
+| `--idle-timeout <s>` | End the lease this long after its last command (default: 600) |
+| `-d, --device <id>` | Device id or name from `ghosthand list` (default: the only one) |
 | `--force` | End another lease on the iPhone and take it |
 
 Also takes the [global options](/docs/cli/overview#global-options).

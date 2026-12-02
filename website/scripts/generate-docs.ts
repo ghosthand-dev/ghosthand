@@ -6,7 +6,8 @@
 //                                      ├─> mcp-tools.json           (MCP tab, read by holocron; the hub's
 //                                      │                             offline initialize and tools/list)
 //                                      └─> src/generated/mcp-tools.ts  (tool names and argument types
-//                                                                    for the cloud handlers, cloud/mcp.ts)
+//                                                                    for the cloud handlers, cloud/mcp.ts;
+//                                                                    MCP versions for lib/mcp-routing.ts)
 //   daemon/Tests/ghosthandTests/fixtures/parity.json ──> src/fixtures/daemon-parity.json (cloud/parity.test.ts)
 //   daemon/Sources/ghosthand/openapi.yaml ──> openapi.yaml            (API tab, read by holocron)
 //                                         └─> src/generated/daemon-api.ts  (types of the task tools
@@ -36,7 +37,7 @@ type Manual = {
   agentLoop: string
   globalOptions: Option[]
   commands: Command[]
-  mcp: { serverUrl: string; instructions: string; tools: McpTool[] }
+  mcp: { serverUrl: string; instructions: string; tools: McpTool[]; protocolVersions: { modern: string[]; legacy: string[] } }
 }
 type McpProperty = { type: string; enum?: string[]; items?: McpProperty }
 type McpTool = { name: string; inputSchema: { properties: Record<string, McpProperty>; required: string[] } }
@@ -67,11 +68,11 @@ const groups: { group: string; icon: string; commands: string[] }[] = [
   {
     group: 'Files, photos and apps',
     icon: 'lucide:folder-open',
-    commands: ['file list', 'file pull', 'file push', 'file remove', 'photo list', 'photo pull', 'photo delete', 'upload', 'app list', 'app catalog', 'app install', 'app uninstall'],
+    commands: ['file list', 'file pull', 'file push', 'file remove', 'photo list', 'photo pull', 'photo delete', 'upload', 'app list', 'app uninstall'],
   },
   { group: 'Setup and account', icon: 'lucide:user-round', commands: ['setup', 'setup status', 'account', 'account login', 'account logout', 'dashboard'] },
   { group: 'Tunnel and scripts', icon: 'lucide:cable', commands: ['tunnel url', 'tunnel revoke'] },
-  { group: 'Daemon', icon: 'lucide:server', commands: ['daemon start', 'daemon stop', 'daemon restart', 'daemon status', 'daemon update', 'daemon run'] },
+  { group: 'Daemon', icon: 'lucide:server', commands: ['daemon start', 'daemon stop', 'daemon restart', 'daemon status', 'daemon update'] },
   { group: 'Random values', icon: 'lucide:dices', commands: ['random'] },
 ]
 
@@ -209,6 +210,10 @@ function overviewPage(): string {
     npx ghosthand --help
     ${'```'}
 
+    On Linux and Windows the same CLI drives your cloud iPhones and the iPhones of your signed-in
+    Macs through ghosthand.dev. Sign in once with ${'`ghosthand account login`'}; ${'`setup`'},
+    ${'`dashboard`'} and ${'`daemon`'} need a Mac.
+
     ## Agent loop
 
     Take a lease, act, read the screen, release. Commands that use an iPhone need the lease with \`-l\`.
@@ -301,6 +306,9 @@ fs.writeFileSync(mcpTypesPath, dedent`
   }
 
   export type McpToolName = keyof McpToolArgs
+
+  /** The MCP protocol versions the daemon serves (MCPServer), for the hub's answers while no Mac is online. */
+  export const MCP_PROTOCOL_VERSIONS = ${JSON.stringify(manual.mcp.protocolVersions)}
 ` + '\n')
 log('wrote src/generated/mcp-tools.ts')
 

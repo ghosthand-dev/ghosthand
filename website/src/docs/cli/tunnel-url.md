@@ -16,7 +16,7 @@ ghosthand tunnel url [--new-token] [--name <label>]
 | Option | Description |
 | --- | --- |
 | `--new-token` | Create an API token and print `export GHOSTHAND_URL=...` and `export GHOSTHAND_TOKEN=...` |
-| `--name [label]` | With --new-token: a label to recognise the token (default: tunnel-token) |
+| `--name <label>` | With --new-token: a label to recognise the token (default: tunnel-token) |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

@@ -15,7 +15,7 @@ ghosthand control [bluetooth|xctest]
 
 | Option | Description |
 | --- | --- |
-| `--team [id]` | Apple team id that signs WebDriverAgent (default: the only Apple Development certificate) |
+| `--team <id>` | Apple team id that signs WebDriverAgent (default: the only Apple Development certificate) |
 | `--rebuild` | Build WebDriverAgent again, e.g. after a free team's 7-day signature expired |
 
 Also takes the [global options](/docs/cli/overview#global-options).

@@ -15,10 +15,10 @@ ghosthand logs
 
 | Option | Description |
 | --- | --- |
-| `--seconds [s]` | How long to read, 1-120 (default: 5) |
-| `--process [name]` | Only this process, e.g. SpringBoard, appstored |
-| `--grep [text]` | Only lines that contain this (case-insensitive) |
-| `--limit [n]` | Stop after this many lines (default: 500) |
+| `--seconds <s>` | How long to read, 1-120 (default: 5) |
+| `--process <name>` | Only this process, e.g. SpringBoard, appstored |
+| `--grep <text>` | Only lines that contain this (case-insensitive) |
+| `--limit <n>` | Stop after this many lines (default: 500) |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

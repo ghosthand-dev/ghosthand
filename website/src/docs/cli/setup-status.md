@@ -15,7 +15,7 @@ ghosthand setup status
 
 | Option | Description |
 | --- | --- |
-| `-d, --device [id]` | USB id, capture id or exact name of the intended iPhone; required when several are connected |
+| `-d, --device <id>` | USB id, capture id or exact name of the intended iPhone; required when several are connected |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

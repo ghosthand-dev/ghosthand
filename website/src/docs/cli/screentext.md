@@ -16,11 +16,11 @@ ghosthand screentext
 | Option | Description |
 | --- | --- |
 | `--json` | Print the full JSON (lines with confidence, screen size) |
-| `--language [tag]` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
+| `--language <tag>` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
 | `--settle` | Wait (up to 2s) until the screen stops changing |
-| `--scale [n]` | Image and coordinate size as a fraction of native pixels (default: screen points, 1/2 or 1/3; 1 = native). Env: GHOSTHAND_SCALE |
-| `--wait-text [text]` | Poll OCR until a line contains this case-insensitive substring, then print that screen; sends no input |
-| `--timeout-ms [ms]` | With --wait-text: deadline, 1...60000 ms (default: 5000) |
+| `--scale <n>` | Image and coordinate size as a fraction of native pixels (default: screen points, 1/2 or 1/3; 1 = native). Env: GHOSTHAND_SCALE |
+| `--wait-text <text>` | Poll OCR until a line contains this case-insensitive substring, then print that screen; sends no input |
+| `--timeout-ms <ms>` | With --wait-text: deadline, 1...60000 ms (default: 5000) |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

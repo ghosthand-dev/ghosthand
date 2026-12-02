@@ -15,9 +15,9 @@ ghosthand wake
 
 | Option | Description |
 | --- | --- |
-| `--wait-text [text]` | After input, poll real OCR for this case-insensitive substring; never repeat input |
-| `--timeout-ms [ms]` | With --wait-text: verification deadline, 1...60000 ms (default: 5000); starts after input completes |
-| `--language [tag]` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
+| `--wait-text <text>` | After input, poll real OCR for this case-insensitive substring; never repeat input |
+| `--timeout-ms <ms>` | With --wait-text: verification deadline, 1...60000 ms (default: 5000); starts after input completes |
+| `--language <tag>` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

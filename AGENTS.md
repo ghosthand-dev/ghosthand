@@ -51,7 +51,7 @@ ghosthand-dev/ghosthand (public)   website/  db/  npm/  docs/  skills/ghosthand/
 The daemon has two thin front ends over the same `Controller` calls. Keep them equal:
 
 ```
-ghosthand CLI (main.swift) ──HTTP /v1/... (api.swift, openapi.yaml), unix socket──────────────┐
+ghosthand CLI (npm/src) ──HTTP /v1/... (api.swift, openapi.yaml), unix socket──────────────────┐
                                                                                              ├──> Controller
 MCP client ──POST ghosthand.dev/mcp (OAuth)──────────> per-user hub (website/src/tunnel.ts) ──WS──> │
 script ──ghosthand.dev/macs/<mac>/v1/... (API token)─>    tunnel.sock ──/mcp (MCPServer), /v1 (API)──┘
@@ -59,7 +59,9 @@ script ──ghosthand.dev/macs/<mac>/v1/... (API token)─>    tunnel.sock ─�
 
 There is no TCP listener. Remote access is only the tunnel: the daemon keeps a WebSocket to ghosthand.dev while the Mac is signed in (`tunnel.swift`, authenticated by the Mac's session token). The hub routes MCP calls to one Mac by the lease prefix (`studio:42`) or the `mac` argument, and joins `list` from all Macs. Scripts call the daemon API at `/macs/<mac>/v1/...` with an API token (`ghosthand tunnel url --new-token`, better-auth api-key plugin). Token routes (`/v1/tunnel/tokens`) work on the unix socket only. The protocol and the tools live in the daemon; the hub only authenticates and routes.
 
-The CLI only talks to its local daemon (no `--url`). On the unix socket, `LeaseRoutingMiddleware` (`api.swift`) sends a lease of another Mac (`studio:42`) and an acquire of a phone that only another Mac has to that Mac, via `Tunnel.forward` with this Mac's session token (`/macs/<mac>/v1/...`). `GET /v1/devices` there joins the other Macs' phones (`Tunnel.otherMacs`), each with `mac`.
+**The CLI is the TypeScript npm package** (`npm/src`: goke commands, a Hey API SDK generated from `website/openapi.yaml` into `npm/src/generated`). On macOS it calls the local daemon over `~/.ghosthand/daemon.sock` and runs `Ghosthand.app/Contents/MacOS/ghosthand daemon ensure` when the daemon is missing or older than its app. On Linux and Windows (or with `GHOSTHAND_REMOTE=1`) it calls `https://ghosthand.dev/macs/<mac>/v1/...` with the token of `ghosthand account login` (device flow, `/api/cli/login`), so it drives cloud iPhones and the iPhones of the account's Macs; `list` asks every Mac (`GET /macs`). The Swift executable keeps only app commands: `setup`, `dashboard`, `daemon ensure|start|stop|restart|status|update|run` and `docs-json`; the CLI runs it for them. Test: `website/src/cloud/remote-cli.test.ts` (real Worker, device sign-in, a cloud iPhone).
+
+On macOS the CLI only talks to its local daemon. On the unix socket, `LeaseRoutingMiddleware` (`api.swift`) sends a lease of another Mac (`studio:42`) and an acquire of a phone that only another Mac has to that Mac, via `Tunnel.forward` with this Mac's session token (`/macs/<mac>/v1/...`). `GET /v1/devices` there joins the other Macs' phones (`Tunnel.otherMacs`), each with `mac`.
 
 ```
 CLI ──daemon.sock──> daemon (laptop) ──/macs/studio/v1/..., session token──> hub ──WS──> daemon (studio)
@@ -70,11 +72,11 @@ CLI ──daemon.sock──> daemon (laptop) ──/macs/studio/v1/..., session 
 - **Never send tunnel messages on a timer.** Every message wakes the hub Durable Object, which costs wake time and money. Send only when something changed (e.g. `phones`: the daemon checks locally, sends on change, the hub relays and stores it). The 30 s ping is the only exception: the edge answers it without waking the DO.
 - **Periodic daemon work goes in `Controller.startUpkeep`** (one 2 s timer, `controller.swift`). Add a step there, at a multiple of its tick, instead of a new timer or sleep loop. Left out on purpose: the startup screen capture restarts (`daemon.swift`, tested 5.5 s timing), the Bluetooth stack tick (`bluetooth-hid.swift`), per-request SSE pings and the tunnel ping.
 
-- **Logic goes in the daemon**, never in a front end. If the CLI or a tool needs OCR, polling, retries or matching, add it to `Controller` and expose it on the HTTP route, so both front ends share it. The CLI and MCP tools only parse arguments, call routes or `Controller` methods, and format results; selection, sorting, waiting and retries stay in the daemon (`photo pull` asks the daemon for the newest photos, then downloads each). Formatters both use (`fileLines`, `appLines`, `deviceInfoLines`) live in `api.swift`.
+- **Logic goes in the daemon**, never in a front end. If the CLI or a tool needs OCR, polling, retries or matching, add it to `Controller` and expose it on the HTTP route, so both front ends share it. The CLI and MCP tools only parse arguments, call routes or `Controller` methods, and format results; selection, sorting, waiting and retries stay in the daemon (`photo pull` asks the daemon for the newest photos, then downloads each). Output lines are the same in every front end: `api.swift` (daemon MCP), `npm/src/output.ts` (CLI), `website/src/cloud/mcp.ts` (cloud MCP).
 - **Wait for the screen, not for the clock.** After an input the daemon measures the screen to know when to answer: `settledFrame` compares USB frame thumbnails with the screen before the input (`InputMark`, pointer spots masked) and returns once it reacted and stood still. An input sent right after another one without a settled screenshot first waits for that settle (`settleBeforeInput`, Bluetooth mode), so chains like `key cmd+space && type TikTok` never type into an opening Spotlight. A fixed sleep is only for HID timing that iOS needs (press length, pointer settle), never for "the app may still be loading". The task agent, MCP and CLI get the same wait because it lives in `Controller`, not in a client.
 - **Remote access is to the phone, not the Mac filesystem.** MCP sends file bytes, never Mac source or destination paths. Local CLI paths stay local. Uploaded bytes are downloads, never executable documents on the account's web origin.
-- **One manual for both.** MCP tool descriptions and instructions are built from the CLI help (`mcpDocs()` in `main.swift`): `description`, `details`, option names, `examples`, `agentLoopHelp`. Write help text there, never a second copy in `mcp.swift`.
-- **A new route or capability gets both.** Add the HTTP route (`openapi.yaml` + `api.swift`), the CLI command or flag (`main.swift`), and the MCP tool or argument (`tools` in `mcp.swift`) in the same change. A tool name is the CLI command name, words joined by `-` (`file push` is the tool `file-push`, see `MCPDocs.toolName`).
+- **One manual for both.** The CLI help is written once, in the goke commands (`npm/src/*-commands.ts`, shared text in `npm/src/manual.ts`). `npm/scripts/generate-manual.ts` (run by `build.ts`, also with `--js` and `--dev`) writes it to `daemon/Sources/ghosthand/cli-manual.swift`; `mcpDocs()` builds the MCP tool descriptions and instructions from it, and `docs-json` the website docs. Never write help text in Swift.
+- **A new route or capability gets both.** Add the HTTP route (`openapi.yaml` + `api.swift`), the CLI command or flag (`npm/src`, then `node scripts/build.ts --js` in npm/ regenerates the SDK and the Swift manual), and the MCP tool or argument (`tools` in `mcp.swift`) in the same change. A tool name is the CLI command name, words joined by `-` (`file push` is the tool `file-push`, see `MCPDocs.toolName`).
 - **A new CLI flag needs its MCP argument:** add it to the tool's `properties`, and to `MCPDescription.arguments` (flag -> argument) or `MCPDescription.positionals`. Otherwise its examples are dropped from the tool description without an error.
 - **Cloud iPhones redo the daemon in the Worker:** a new command, flag, route or MCP tool also needs its cloud handler or an unsupported entry (`HANDLERS`/`UNSUPPORTED_TOOLS` in `website/src/cloud/mcp.ts`, `ROUTES` in `api.ts`). Run `pnpm generate-docs`, then `pnpm typecheck` in website/: tsc fails on a missing tool, argument or route.
 - **Parity cases:** tap-by-text, waitText, scroll strokes and OCR shaping must match `daemon/Tests/ghosthandTests/fixtures/parity.json` (daemon `parity-tests.swift`, cloud `website/src/cloud/parity.test.ts` via `website/src/cloud/core.ts`). Change that behavior only together with the file.
@@ -84,10 +86,10 @@ CLI ──daemon.sock──> daemon (laptop) ──/macs/studio/v1/..., session 
 
 # Publishing to npm
 
-`npm/` is the `ghosthand` npm package: the signed `Ghosthand.app` (one universal binary, arm64 + x86_64) whose executable is the bin. The same build writes the Mac installer for https://ghosthand.dev/download:
+`npm/` is the `ghosthand` npm package: the CLI (`dist/bin.js`, every OS) and the signed `Ghosthand.app` (one universal binary, arm64 + x86_64) it runs on macOS. The same build writes the Mac installer for https://ghosthand.dev/download. The installer puts no CLI on the PATH: agents use `npx ghosthand` or the remote MCP.
 
 ```
-npm/scripts/build.ts ──> dist/Ghosthand.app (npm bin) ── --release: Developer ID, hardened runtime, notarized
+npm/scripts/build.ts ──> dist/bin.js + dist/Ghosthand.app ── --release: Developer ID, hardened runtime, notarized
                      └─> release/Ghosthand-<v>.pkg (current user, ~/Applications, opens the app) + .zip
                          --upload ──wrangler──> R2 ghosthand-releases (pkg, zip, then latest.json)
 website: /download page, /download/ghosthand.pkg and /releases/:file read that bucket
@@ -115,11 +117,11 @@ daemon updater (updater.swift): hourly latest.json ──newer build──> zip,
 
 # Dev builds
 
-`swift build` alone is not runnable against the daemon (a bare binary cannot install). Build the dev app, then use its executable (the global `ghosthand` wrapper on Tommy's Macs points there):
+`swift build` alone is not runnable against the daemon (a bare binary cannot install). Build the dev app, then run the CLI with it (the global `ghosthand` wrapper on Tommy's Macs does this):
 
 ```bash
-cd npm && sigillo run -- node scripts/build.ts --dev   # daemon/.build/Ghosthand.app, Developer ID, ~20 s
-daemon/.build/Ghosthand.app/Contents/MacOS/ghosthand list   # copies it to ~/Applications, restarts the daemon
+cd npm && sigillo run -- node scripts/build.ts --dev   # dist/bin.js + daemon/.build/Ghosthand.app, Developer ID, ~20 s
+GHOSTHAND_APP=$PWD/../daemon/.build/Ghosthand.app node dist/bin.js list   # copies the app to ~/Applications, restarts the daemon
 ```
 
 # Account and billing
@@ -293,7 +295,7 @@ website: @strada.sh/sdk <── src/telemetry.ts: initStrada, typed trackEvent, 
 The website's CLI and MCP tabs are generated from the binary, never written by hand:
 
 ```
-ghosthand docs-json <file> (main.swift: docsJSON) ──> website/scripts/generate-docs.ts
+ghosthand docs-json <file> (main.swift: docsJSON, from cli-manual.swift) ──> website/scripts/generate-docs.ts
    ├─> website/src/docs/cli/*.md   one page per command (frontmatter, usage, options, details)
    ├─> website/docs.jsonc          CLI tab groups, between the // cli-pages markers
    └─> website/mcp-tools.json      MCP tab, read by holocron (tools/list shape)

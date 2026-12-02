@@ -14,7 +14,7 @@ dev build (--dev) ────────┼───────────�
 daemon updater (hourly) ──┘                                            ▲         │
                                                     .pkg installer ────┘         │
                                                     (any build: user's choice)   │
-     CLI ensureReady: installed build newer than daemon, no lease ──┐            │
+     CLI `daemon ensure`: installed build newer than daemon, no lease ┐          │
      daemon upkeep: app file replaced, no lease (2 ticks) ──────────┴─> daemon execv's it
 ```
 
@@ -26,7 +26,7 @@ A build id is `GhosthandSourceBuildID` from `npm/scripts/build.ts`: `0.13.0+2026
 |---|---|
 | Installed app | none, a release build `vX+T` |
 | Daemon | stopped, running build `D` (from ~/Applications, or a dev `daemon run`) |
-| CLI | none on PATH (pkg only), npx cache, npm -g, dev build, the installed binary itself |
+| CLI | none on PATH (pkg only), npx cache, npm -g, dev build (`GHOSTHAND_APP`) |
 | LaunchAgent | absent, loaded, turned off in Login Items |
 | Setup window | closed, open on build `W` (relaunches itself when the installed build changes) |
 | macOS permissions | bound to the Developer ID requirement (bundle id + team): kept across every signed build |
@@ -43,7 +43,7 @@ A build id is `GhosthandSourceBuildID` from `npm/scripts/build.ts`: `0.13.0+2026
 | app `B`, daemon `B` | same .pkg again | app files replaced, same build; the daemon restarts once idle so it never runs deleted files |
 | app `B`, daemon `B` | older .pkg file | app downgraded (explicit user choice); the daemon follows once idle; the next newer CLI moves it forward again |
 | any | daemon crash or login | launchd starts the installed binary |
-| app `B`, no node | agent needs the CLI | `~/Applications/Ghosthand.app/Contents/MacOS/ghosthand` (skill says so) |
+| app `B`, no node | agent needs the CLI | the remote MCP (skill says so); the app's executable has no CLI commands |
 | app `B`, daemon `B` | release `B'` in latest.json, auto-update on | daemon downloads and checks the zip; once no lease is active it installs `B'` and restarts on it |
 | app `B`, daemon `B` | release `B'`, a lease is active | zip downloaded and checked, kept until no lease is active, then installed |
 | app `B'`, daemon `B'` | latest.json names `B` or older | nothing: only a newer build is downloaded, and install() is newer-only too |

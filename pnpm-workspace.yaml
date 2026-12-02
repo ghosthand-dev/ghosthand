@@ -2,6 +2,9 @@ packages:
   - ./*
   - ./cloud/cloud
 
+minimumReleaseAgeExclude:
+  - goke@6.20.0
+
 onlyBuiltDependencies:
   - esbuild
   - sharp

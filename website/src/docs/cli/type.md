@@ -21,9 +21,9 @@ ghosthand type --stdin
 | `--enter` | Press Enter after the text (sends a message in Messages) |
 | `--screenshot [path]` | Save a screenshot after the action once the screen stops changing (default: screenshot.png); not available while locked |
 | `--screentext` | Print the OCR text of the screen after the action (`x,y wxh text`, after --screenshot if both); uses --language |
-| `--language [tag]` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
-| `--wait-text [text]` | After input, poll real OCR for this case-insensitive substring; never repeat input |
-| `--timeout-ms [ms]` | With --wait-text: verification deadline, 1...60000 ms (default: 5000); starts after input completes |
+| `--language <tag>` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
+| `--wait-text <text>` | After input, poll real OCR for this case-insensitive substring; never repeat input |
+| `--timeout-ms <ms>` | With --wait-text: verification deadline, 1...60000 ms (default: 5000); starts after input completes |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

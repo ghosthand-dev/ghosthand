@@ -15,11 +15,11 @@ ghosthand wait --reason <task>
 
 | Option | Description |
 | --- | --- |
-| `--reason [task]` | Required. The task you need the iPhone for, e.g. "reply to Anna in Messages". Others see it in `list` and busy errors |
-| `--label [text]` | Optional display text, e.g. your agent session id, so others can find who holds the iPhone. Shown in `list` and busy errors |
-| `--idle-timeout [s]` | End the lease this long after its last command (default: 600) |
-| `-d, --device [id]` | Device id or name from `ghosthand list` (default: the only one) |
-| `--timeout [s]` | Give up after this long, 1-3600 (default: 600) |
+| `--reason <task>` | Required. The task you need the iPhone for, e.g. "reply to Anna in Messages". Others see it in `list` and busy errors |
+| `--label <text>` | Optional display text, e.g. your agent session id, so others can find who holds the iPhone. Shown in `list` and busy errors |
+| `--idle-timeout <s>` | End the lease this long after its last command (default: 600) |
+| `-d, --device <id>` | Device id or name from `ghosthand list` (default: the only one) |
+| `--timeout <s>` | Give up after this long, 1-3600 (default: 600) |
 
 Also takes the [global options](/docs/cli/overview#global-options).
 

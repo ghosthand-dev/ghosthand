@@ -14,6 +14,10 @@ also an [MCP tool](/docs/mcp/overview) and an [HTTP route](/docs/api/overview), 
 npx ghosthand --help
 ```
 
+On Linux and Windows the same CLI drives your cloud iPhones and the iPhones of your signed-in
+Macs through ghosthand.dev. Sign in once with `ghosthand account login`; `setup`,
+`dashboard` and `daemon` need a Mac.
+
 ## Agent loop
 
 Take a lease, act, read the screen, release. Commands that use an iPhone need the lease with `-l`.
@@ -33,7 +37,7 @@ The full rules are in the [agent manual](#agent-manual).
 
 | Option | Description |
 | --- | --- |
-| `-l, --lease [id]` | Lease id from `ghosthand acquire` (or GHOSTHAND_LEASE) with its Mac, e.g. studio:42 for an iPhone on Mac studio. Every command that uses an iPhone needs it and runs on its iPhone |
+| `-l, --lease <id>` | Lease id from `ghosthand acquire` (or GHOSTHAND_LEASE) with its Mac, e.g. studio:42 for an iPhone on Mac studio. Every command that uses an iPhone needs it and runs on its iPhone |
 | `-h, --help` | Display this message |
 | `-v, --version` | Display version number |
 
@@ -115,8 +119,6 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | [`photo delete`](/docs/cli/photo-delete) | Delete photos from the iPhone's Photos library by file name (from photo list), over USB |
 | [`upload`](/docs/cli/upload) | Upload a file to a 1-day link for Safari on the iPhone: Save puts a photo or video in Photos, Copy puts the text of a .txt on the clipboard |
 | [`app list`](/docs/cli/app-list) | List installed apps over USB, with where each icon is on the Home Screen |
-| [`app catalog`](/docs/cli/app-catalog) | List the apps `app install --app <id>` installs, and which the iPhone has |
-| [`app install`](/docs/cli/app-install) | Install a catalog app (--app tiktok) from the App Store, or an .ipa signed for this iPhone over USB |
 | [`app uninstall`](/docs/cli/app-uninstall) | Uninstall an app and its data over USB, like Remove App &gt; Delete App |
 
 ### Setup and account
@@ -126,7 +128,7 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | [`setup`](/docs/cli/setup) | Open the setup window: connect a new iPhone over USB and Bluetooth, step by step |
 | [`setup status`](/docs/cli/setup-status) | Read setup readiness as JSON, including missing permissions and disconnected phones; no lease needed |
 | [`account`](/docs/cli/account) | Show this Mac's ghosthand.dev account: who is signed in, the plan, and the subscribe link |
-| [`account login`](/docs/cli/account-login) | Sign this Mac in to ghosthand.dev in the browser. For people; agents run `ghosthand setup` instead |
+| [`account login`](/docs/cli/account-login) | Sign in to ghosthand.dev: prints a page and a code for a person to approve in any browser |
 | [`account logout`](/docs/cli/account-logout) | Sign this Mac out of ghosthand.dev; leases fail until it signs in again |
 | [`dashboard`](/docs/cli/dashboard) | Open the control plane window: every iPhone, which agent uses it and why, and its live screen |
 
@@ -146,7 +148,6 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | [`daemon restart`](/docs/cli/daemon-restart) | Restart the daemon |
 | [`daemon status`](/docs/cli/daemon-status) | Show daemon state, listeners, Bluetooth state and the log path |
 | [`daemon update`](/docs/cli/daemon-update) | Install the latest release now, or turn auto-update on or off |
-| [`daemon run`](/docs/cli/daemon-run) | Run the daemon in the foreground (for launchd or debugging) |
 
 ### Random values
 
@@ -190,7 +191,9 @@ The rules every agent gets with `ghosthand --help`, and as the MCP server instru
 - Account: acquire needs this Mac signed in to ghosthand.dev. The free plan covers one
   iPhone. login-required: run `ghosthand setup`, tell the user to sign in there, poll
   setup status. subscription-required: show the user the links in the error, acquire
-  again after they change the plan; never retry in a loop. Do not run `account login` yourself.
+  again after they change the plan; never retry in a loop. On a Mac, do not run `account login`
+  yourself. On Linux or Windows (no Ghosthand.app) `ghosthand account login` is the only sign-in:
+  run it and give the user the printed page and code.
 - New account and the user gave no details: get each from `ghosthand random <kind>`
   (name, lastname, username, birthdate, password). Never invent a password. Every
   value is saved: `ghosthand random list` finds one you forgot.
@@ -221,6 +224,9 @@ The rules every agent gets with `ghosthand --help`, and as the MCP server instru
   moves content by the drag length (no momentum): use it for pages and short moves.
 - Swipe Home Screen pages from empty space or an icon, not from a widget, the dock
   or the AssistiveTouch button.
+- Install apps through the store UI on the iPhone: Apple App Store on USB iPhones,
+  Ghosthand's store (named App Store) on cloud iPhones. Search, read the app page, and tap the install button.
+  Read the screen after each action. Confirm installation with `app list` before opening.
 - Open an app: `key cmd+space`, `type <app name>`, `key enter` (works from any app;
   tested on an SE2, iOS 18.6). Faster than swiping Home Screen pages.
 - An iPhone in XCTest mode (`list` shows `xctest`) takes the same commands through

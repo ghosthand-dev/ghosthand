@@ -2,7 +2,12 @@
 // Run with `pnpm build` (Node strips the types). Every Ghosthand.app comes from here: the CLI
 // never assembles or signs a bundle on the user's Mac, it only copies this one to ~/Applications.
 //
-//   swift build --arch arm64 --arch x86_64 ──> Contents/MacOS/ghosthand ──> dist/Ghosthand.app (npm bin)
+//   website/openapi.yaml ──Hey API──> src/generated/daemon (typed SDK) ──tsc──> dist/bin.js (npm bin,
+//                     the CLI on every OS: local daemon on macOS, ghosthand.dev elsewhere)
+//   src help text ──scripts/generate-manual.ts──> daemon/Sources/ghosthand/cli-manual.swift (MCP manual)
+//   --js: only these steps, on any OS (no daemon/ needed)
+//
+//   swift build --arch arm64 --arch x86_64 ──> Contents/MacOS/ghosthand ──> dist/Ghosthand.app (run by dist/bin.js)
 //   swift-stdlib-tool ──> Contents/Frameworks/libswift*.dylib (macOS < 26)    │ codesign: Developer ID +
 //                                                                             │ hardened runtime, else ad-hoc
 //                                                                             ▼
@@ -10,8 +15,9 @@
 //                                                      └──> release/Ghosthand-<v>.pkg    (download page)
 //                          --upload: release/* ──wrangler r2──> ghosthand-releases, latest.json last
 //
-// --dev: a debug build for this Mac only, at daemon/.build/Ghosthand.app (no pkg). Run its
-// Contents/MacOS/ghosthand; its first daemon command copies it to ~/Applications.
+// --dev: a debug build for this Mac only, at daemon/.build/Ghosthand.app (no pkg). Use it with
+// `GHOSTHAND_APP=../daemon/.build/Ghosthand.app node dist/bin.js <command>`; the first command
+// copies it to ~/Applications and moves the daemon to it.
 //
 // Signing uses the Developer ID certificates from the environment (Sigillo project macos-release:
 // `sigillo run -- node scripts/build.ts`). Without them the app is ad-hoc signed and the .pkg
@@ -22,16 +28,35 @@ import os from 'node:os'
 import path from 'node:path'
 import url from 'node:url'
 import dedent from 'string-dedent'
+import { createClient } from '@hey-api/openapi-ts'
 
 const npmDir = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..')
 const repoRoot = path.resolve(npmDir, '..')
+const dev = process.argv.includes('--dev')
+
+// ── 0. npm bin (JavaScript) ─────────────────────────────────────────
+
+{
+  // The generated client is rebuilt from the committed spec every time, so it never drifts from it.
+  await createClient({
+    input: path.join(repoRoot, 'website', 'openapi.yaml'),
+    output: { path: path.join(npmDir, 'src', 'generated', 'daemon'), entryFile: false, importFileExtension: '.ts', clean: true },
+    plugins: ['@hey-api/client-fetch', '@hey-api/typescript', '@hey-api/sdk'],
+    logs: { level: 'silent' },
+  })
+  execFileSync('pnpm', ['exec', 'tsc', '-p', npmDir], { cwd: npmDir, stdio: 'inherit' })
+  fs.chmodSync(path.join(npmDir, 'dist', 'bin.js'), 0o755)
+  console.log('compiled dist/bin.js')
+  // Before swift build: the daemon compiles the CLI help as its MCP manual.
+  execFileSync('node', [path.join(npmDir, 'scripts', 'generate-manual.ts')], { cwd: npmDir, stdio: 'inherit' })
+  if (process.argv.includes('--js')) process.exit(0)
+}
 // The Swift package is the private submodule ghosthand-dev/ghosthand-daemon. Package.swift passes
 // linker paths relative to its root, so swift runs there.
 const daemonRoot = path.join(repoRoot, 'daemon')
 if (!fs.existsSync(path.join(daemonRoot, 'Package.swift'))) {
   throw new Error('daemon/ is empty. Building ghosthand needs read access to ghosthand-dev/ghosthand-daemon: git submodule update --init && git -C daemon switch main')
 }
-const dev = process.argv.includes('--dev')
 const app = dev ? path.join(daemonRoot, '.build', 'Ghosthand.app') : path.join(npmDir, 'dist', 'Ghosthand.app')
 const binary = path.join(app, 'Contents', 'MacOS', 'ghosthand')
 const releaseDir = path.join(npmDir, 'release')

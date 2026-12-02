@@ -438,7 +438,7 @@ Tested on an XR (iOS 18.7) and an SE2 (iOS 18.6) with ho. SIMs.
 | `file remove <iphone path>`                                         | remove a file or folder over USB; refuses `/DCIM`                                                                  |
 | `photo list` / `photo pull [--last n]`                              | newest Camera Roll files, or copy them to this Mac                                                                 |
 | `photo delete <name...>`                                            | delete photos so Photos forgets them too (ImageCaptureCore); needs Allow Photos                                   |
-| `app list` / `app install <file.ipa>` / `app uninstall <id>`        | installed apps with their Home Screen page; install a signed IPA; uninstall                                        |
+| `app list` / `app uninstall <id>`                                  | installed apps with their Home Screen page; uninstall                                                             |
 | `info`                                                              | battery, storage, iOS build, serial, language, time zone, SIM; works while locked                                  |
 | `logs [--process p] [--grep text] [--seconds n]`                    | iPhone system log over USB, from now on                                                                            |
 | `restart` / `shutdown`                                              | restart or turn off over USB; ask the user first                                                                   |
@@ -672,14 +672,13 @@ ghosthand photo delete -l 42 IMG_0008.PNG
 ghosthand app list -l 42
 # com.burbn.instagram  Instagram 450.1.0  (page 2)
 # com.example.beta  Beta 1.2  [installing]  (App Library only)
-ghosthand app install -l 42 MyApp.ipa         # signed for this iPhone: ad hoc, enterprise, development
 ghosthand app uninstall -l 42 com.example.app
 ```
 
 - **The Home Screen place** is `dock`, `page N`, or `page N, folder <name>`. Swipe to that page, then tap the icon.
 - **`[installing]`** marks an App Store download that is not done. Trust it over the App Store button label, which can show Resume during the download.
 - **Opening an app over USB needs Developer Mode**, so ghosthand taps its icon instead.
-- **App Store apps install from the App Store app.** `app install` takes only IPAs signed for this iPhone.
+- **Install through the phone UI.** Open Apple's App Store on a USB iPhone or Ghosthand's store, named App Store, on a cloud iPhone. Search for the app, open its page, tap **Get**, and check the installed app. Agents use the normal screenshot, tap, and type tools.
 
 ### Device info, logs, restart
 

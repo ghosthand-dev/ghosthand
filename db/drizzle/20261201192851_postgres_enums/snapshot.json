@@ -1,0 +1,300 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "25730873-4b5b-4f7a-8303-d5f5dde8f8d8",
+  "prevIds": [
+    "2984c5fc-6930-4076-9cc7-ad599c3acc3b"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "cloud_host_status"
+      ],
+      "writes": [
+        "s|enum|public.cloud_host_status",
+        "n|enum|public.cloud_host_status",
+        "e|enum|public.cloud_host_status",
+        "n|type|public.cloud_host_status"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "cloud_phone_state"
+      ],
+      "writes": [
+        "s|enum|public.cloud_phone_state",
+        "n|enum|public.cloud_phone_state",
+        "e|enum|public.cloud_phone_state",
+        "n|type|public.cloud_phone_state"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "org_kind"
+      ],
+      "writes": [
+        "s|enum|public.org_kind",
+        "n|enum|public.org_kind",
+        "e|enum|public.org_kind",
+        "n|type|public.org_kind"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "org_member_role"
+      ],
+      "writes": [
+        "s|enum|public.org_member_role",
+        "n|enum|public.org_member_role",
+        "e|enum|public.org_member_role",
+        "n|type|public.org_member_role"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "subscription_kind"
+      ],
+      "writes": [
+        "s|enum|public.subscription_kind",
+        "n|enum|public.subscription_kind",
+        "e|enum|public.subscription_kind",
+        "n|type|public.subscription_kind"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "org",
+        "kind"
+      ],
+      "writes": [
+        "s|colprop|public.org.kind.type",
+        "s|colprop|public.org.kind.default"
+      ],
+      "reads": [
+        "n|tbl|public.org",
+        "n|sch|public",
+        "n|col|public.org.kind",
+        "n|enum|public.org_kind"
+      ],
+      "sqlHash": "789221960c517cfb"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "org_member",
+        "role"
+      ],
+      "writes": [
+        "s|colprop|public.org_member.role.type",
+        "s|colprop|public.org_member.role.default"
+      ],
+      "reads": [
+        "n|tbl|public.org_member",
+        "n|sch|public",
+        "n|col|public.org_member.role",
+        "n|enum|public.org_member_role"
+      ],
+      "sqlHash": "7d8b6cabc3ca31c3"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_host",
+        "status"
+      ],
+      "writes": [
+        "s|colprop|public.cloud_host.status.type",
+        "s|colprop|public.cloud_host.status.default"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_host",
+        "n|sch|public",
+        "n|col|public.cloud_host.status",
+        "n|enum|public.cloud_host_status"
+      ],
+      "sqlHash": "14806703bbeef203"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "state"
+      ],
+      "writes": [
+        "s|colprop|public.cloud_phone.state.type",
+        "s|colprop|public.cloud_phone.state.default"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public",
+        "n|col|public.cloud_phone.state",
+        "n|enum|public.cloud_phone_state"
+      ],
+      "sqlHash": "929b30804d6dd641"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "subscription",
+        "kind"
+      ],
+      "writes": [
+        "s|colprop|public.subscription.kind.type",
+        "s|colprop|public.subscription.kind.default"
+      ],
+      "reads": [
+        "n|tbl|public.subscription",
+        "n|sch|public",
+        "n|col|public.subscription.kind",
+        "n|enum|public.subscription_kind"
+      ],
+      "sqlHash": "2769e2445d4a43f7"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "cloud_host_status",
+        "values": [
+          "active",
+          "draining"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "cloud_phone_state",
+        "values": [
+          "stopped",
+          "starting",
+          "running",
+          "stopping"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "org_kind",
+        "values": [
+          "personal",
+          "team"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "org_member_role",
+        "values": [
+          "admin",
+          "member"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "subscription_kind",
+        "values": [
+          "pro",
+          "cloud_phone"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"org\",\"kind\"]",
+      "set": {
+        "type": "org_kind",
+        "typeSchema": "public"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"org_member\",\"role\"]",
+      "set": {
+        "type": "org_member_role",
+        "typeSchema": "public"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"cloud_host\",\"status\"]",
+      "set": {
+        "type": "cloud_host_status",
+        "typeSchema": "public"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"cloud_phone\",\"state\"]",
+      "set": {
+        "type": "cloud_phone_state",
+        "typeSchema": "public"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"subscription\",\"kind\"]",
+      "set": {
+        "type": "subscription_kind",
+        "typeSchema": "public"
+      }
+    }
+  ]
+}

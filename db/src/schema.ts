@@ -302,20 +302,24 @@ export const oauthClientAssertion = p.pgTable('oauth_client_assertion', {
 
 // ── orgs ────────────────────────────────────────────────────────────
 
+export const orgKind = p.pgEnum('org_kind', ['personal', 'team'])
+
 /** Owns the plan, the bound devices and the hub of Macs. Personal: org_id = user.id. */
 export const org = p.pgTable('org', {
   orgId: p.text('org_id').primaryKey().$defaultFn(() => ulid()),
   name: p.text('name').notNull(),
-  kind: p.text('kind', { enum: ['personal', 'team'] }).notNull().default('personal'),
+  kind: orgKind('kind').notNull().default('personal'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
+
+export const orgMemberRole = p.pgEnum('org_member_role', ['admin', 'member'])
 
 export const orgMember = p.pgTable('org_member', {
   orgMemberId: p.text('org_member_id').primaryKey().$defaultFn(() => ulid()),
   orgId: p.text('org_id').notNull().references(() => org.orgId, { onDelete: 'cascade' }),
   userId: p.text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
-  role: p.text('role', { enum: ['admin', 'member'] }).notNull().default('member'),
+  role: orgMemberRole('role').notNull().default('member'),
   createdAt: createdAt(),
 }, (table) => [
   p.index('org_member_org_id_idx').on(table.orgId),
@@ -335,6 +339,8 @@ export const stripeCustomer = p.pgTable('stripe_customer', {
   p.uniqueIndex('stripe_customer_org_account_unique').on(table.orgId, table.stripeAccountId),
 ])
 
+export const subscriptionKind = p.pgEnum('subscription_kind', ['pro', 'cloud_phone'])
+
 /** Mirror of a Stripe subscription, upserted by the webhook. */
 export const subscription = p.pgTable('subscription', {
   subscriptionId: p.text('subscription_id').primaryKey(),
@@ -350,7 +356,7 @@ export const subscription = p.pgTable('subscription', {
   /** The Stripe quantity: Pro is priced per Mac. */
   paidMacs: p.integer('paid_macs').notNull().default(1),
   /** From the product metadata: only `pro` counts for the plan; `cloud_phone` pays one cloud phone. */
-  kind: p.text('kind', { enum: ['pro', 'cloud_phone'] }).notNull().default('pro'),
+  kind: subscriptionKind('kind').notNull().default('pro'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
@@ -369,6 +375,9 @@ export const subscription = p.pgTable('subscription', {
 // until last_used_at + idle_timeout_s, a phone is idle since its last lease ended.
 // A phone lives on one host forever: that host's disk holds the only copy of its VM.
 
+export const cloudHostStatus = p.pgEnum('cloud_host_status', ['active', 'draining'])
+export const cloudPhoneState = p.pgEnum('cloud_phone_state', ['stopped', 'starting', 'running', 'stopping'])
+
 /** A Mac that runs cloud iPhones, added by scripts/cloud-host.ts. */
 export const cloudHost = p.pgTable('cloud_host', {
   slug: p.text('slug').primaryKey(),
@@ -379,7 +388,7 @@ export const cloudHost = p.pgTable('cloud_host', {
   /** Most phones running at once. */
   slots: p.integer('slots').notNull(),
   /** draining: no new phones are pinned to it; its own phones still start. */
-  status: p.text('status', { enum: ['active', 'draining'] }).notNull().default('active'),
+  status: cloudHostStatus('status').notNull().default('active'),
   /** Its last answer to GET /v1/status. */
   lastSeenAt: timestamp('last_seen_at'),
   createdAt: createdAt(),
@@ -401,7 +410,7 @@ export const cloudPhone = p.pgTable('cloud_phone', {
   subscriptionId: p.text('subscription_id').unique().references(() => subscription.subscriptionId, { onDelete: 'set null' }),
   /** Key of the template the phone was cloned from (website/src/cloud/core.ts TEMPLATES). */
   template: p.text('template').notNull(),
-  state: p.text('state', { enum: ['stopped', 'starting', 'running', 'stopping'] }).notNull().default('stopped'),
+  state: cloudPhoneState('state').notNull().default('stopped'),
   /** The host whose disk holds its VM. Null until its first placement, then never changed:
    *  phones never move. A host with phones cannot be deleted. */
   hostSlug: p.text('host_slug').references(() => cloudHost.slug, { onDelete: 'restrict' }),

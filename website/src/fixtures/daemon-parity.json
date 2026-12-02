@@ -1,5 +1,5 @@
 {
-  "$comment": "Cases the daemon and cloud iPhones (website/src/cloud/api.ts) must answer the same. parity-tests.swift runs the daemon, website/src/cloud/parity.test.ts runs the cloud on a copy (pnpm generate-docs writes website/src/fixtures/daemon-parity.json). Change behavior here and in both implementations together. Coordinates are screen points; scroll coordinates compare within 1e-6.",
+  "$comment": "Cases the daemon and cloud iPhones (website/src/cloud/api.ts) must answer the same; mcpProtocol: the daemon's /mcp and the hub's answers while no Mac is online (website/src/lib/mcp-routing.ts). taskAnswer: the answer of a phone task turn (the daemon's TaskTurn, the cloud's finishTask in website/src/cloud/core.ts) from its AI SDK UI message chunks. parity-tests.swift runs the daemon, website/src/cloud/parity.test.ts runs the cloud on a copy (pnpm generate-docs writes website/src/fixtures/daemon-parity.json). Change behavior here and in both implementations together. Coordinates are screen points; scroll coordinates compare within 1e-6.",
   "pickText": [
     {
       "name": "two exact lines (case-insensitive) win over one that contains the text, and need an index",
@@ -138,6 +138,169 @@
       "screen": { "width": 393, "height": 852 },
       "observations": [],
       "expect": { "width": 393, "height": 852, "lines": [] }
+    }
+  ],
+  "mcpProtocol": [
+    {
+      "name": "legacy initialize answers the asked version",
+      "request": { "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } },
+      "expect": { "result": ["capabilities", "instructions", "protocolVersion", "serverInfo"], "protocolVersion": "2025-06-18" }
+    },
+    {
+      "name": "legacy initialize with an unknown version answers the newest legacy one",
+      "request": { "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2024-01-01" } },
+      "expect": { "result": ["capabilities", "instructions", "protocolVersion", "serverInfo"], "protocolVersion": "2025-11-25" }
+    },
+    {
+      "name": "legacy ping",
+      "request": { "jsonrpc": "2.0", "id": 2, "method": "ping" },
+      "expect": { "result": [] }
+    },
+    {
+      "name": "legacy tools/list",
+      "request": { "jsonrpc": "2.0", "id": 3, "method": "tools/list" },
+      "expect": { "result": ["tools"] }
+    },
+    {
+      "name": "legacy has no server/discover",
+      "request": { "jsonrpc": "2.0", "id": 4, "method": "server/discover" },
+      "expect": { "error": -32601 }
+    },
+    {
+      "name": "a notification gets 202 and no body",
+      "request": { "jsonrpc": "2.0", "method": "notifications/initialized" },
+      "expect": { "accepted": true }
+    },
+    {
+      "name": "modern server/discover",
+      "request": { "jsonrpc": "2.0", "id": 5, "method": "server/discover", "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } },
+      "expect": { "result": ["_meta", "capabilities", "instructions", "resultType", "supportedVersions"] }
+    },
+    {
+      "name": "modern tools/list is cacheable",
+      "request": { "jsonrpc": "2.0", "id": 6, "method": "tools/list", "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } },
+      "expect": { "result": ["_meta", "cacheScope", "resultType", "tools", "ttlMs"] }
+    },
+    {
+      "name": "modern has no ping (removed in 2026-07-28)",
+      "request": { "jsonrpc": "2.0", "id": 7, "method": "ping", "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } },
+      "expect": { "error": -32601 }
+    },
+    {
+      "name": "modern has no initialize (removed in 2026-07-28)",
+      "request": { "jsonrpc": "2.0", "id": 8, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } },
+      "expect": { "error": -32601 }
+    },
+    {
+      "name": "an unknown modern version",
+      "request": { "jsonrpc": "2.0", "id": 9, "method": "tools/list", "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "1900-01-01", "io.modelcontextprotocol/clientCapabilities": {} } } },
+      "expect": { "error": -32022 }
+    },
+    {
+      "name": "a modern request without client capabilities",
+      "request": { "jsonrpc": "2.0", "id": 10, "method": "tools/list", "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } },
+      "expect": { "error": -32602 }
+    },
+    {
+      "name": "no jsonrpc member",
+      "request": { "id": 11, "method": "initialize", "params": { "protocolVersion": "2025-11-25" } },
+      "expect": { "error": -32600 }
+    },
+    {
+      "name": "a jsonrpc version other than 2.0",
+      "request": { "jsonrpc": "1.0", "id": 12, "method": "ping" },
+      "expect": { "error": -32600 }
+    }
+  ],
+  "taskAnswer": [
+    {
+      "name": "the answer is the last text part, also when the last step has only a tool call",
+      "chunks": [
+        { "type": "start", "messageId": "m1" },
+        { "type": "start-step" },
+        { "type": "text-start", "id": "t1" },
+        { "type": "text-delta", "id": "t1", "delta": "Opening " },
+        { "type": "text-delta", "id": "t1", "delta": "Settings." },
+        { "type": "text-end", "id": "t1" },
+        { "type": "tool-input-available", "toolCallId": "c1", "toolName": "tap", "input": { "x": 10, "y": 20 } },
+        { "type": "finish-step" },
+        { "type": "start-step" },
+        { "type": "tool-input-available", "toolCallId": "c2", "toolName": "tap", "input": { "x": 10, "y": 20 } },
+        { "type": "finish-step" },
+        { "type": "finish" }
+      ],
+      "expect": { "text": "Opening Settings." }
+    },
+    {
+      "name": "two text parts in one step: the last one",
+      "chunks": [
+        { "type": "start", "messageId": "m1" },
+        { "type": "start-step" },
+        { "type": "text-start", "id": "t1" },
+        { "type": "text-delta", "id": "t1", "delta": "First." },
+        { "type": "text-end", "id": "t1" },
+        { "type": "text-start", "id": "t2" },
+        { "type": "text-delta", "id": "t2", "delta": "Second." },
+        { "type": "text-end", "id": "t2" },
+        { "type": "finish-step" },
+        { "type": "finish" }
+      ],
+      "expect": { "text": "Second." }
+    },
+    {
+      "name": "the final step's text after a tool step",
+      "chunks": [
+        { "type": "start", "messageId": "m1" },
+        { "type": "start-step" },
+        { "type": "tool-input-available", "toolCallId": "c1", "toolName": "tap", "input": { "x": 10, "y": 20 } },
+        { "type": "tool-output-available", "toolCallId": "c1", "output": "tapped 10,20" },
+        { "type": "finish-step" },
+        { "type": "start-step" },
+        { "type": "text-start", "id": "t1" },
+        { "type": "text-delta", "id": "t1", "delta": "The name is " },
+        { "type": "text-delta", "id": "t1", "delta": "Morse iPhone." },
+        { "type": "text-end", "id": "t1" },
+        { "type": "finish-step" },
+        { "type": "finish" }
+      ],
+      "expect": { "text": "The name is Morse iPhone." }
+    },
+    {
+      "name": "a stopped turn keeps its text",
+      "chunks": [
+        { "type": "start", "messageId": "m1" },
+        { "type": "start-step" },
+        { "type": "text-start", "id": "t1" },
+        { "type": "text-delta", "id": "t1", "delta": "Opening Settings." },
+        { "type": "text-end", "id": "t1" },
+        { "type": "tool-input-available", "toolCallId": "c1", "toolName": "tap", "input": { "x": 10, "y": 20 } },
+        { "type": "abort" }
+      ],
+      "expect": { "text": "Opening Settings." }
+    },
+    {
+      "name": "no text",
+      "chunks": [
+        { "type": "start", "messageId": "m1" },
+        { "type": "start-step" },
+        { "type": "tool-input-available", "toolCallId": "c1", "toolName": "tap", "input": { "x": 10, "y": 20 } },
+        { "type": "finish-step" },
+        { "type": "finish" }
+      ],
+      "expect": { "text": "" }
+    },
+    {
+      "name": "an error chunk fails the turn",
+      "chunks": [
+        { "type": "start", "messageId": "m1" },
+        { "type": "start-step" },
+        { "type": "text-start", "id": "t1" },
+        { "type": "text-delta", "id": "t1", "delta": "Opening Settings." },
+        { "type": "text-end", "id": "t1" },
+        { "type": "error", "errorText": "the model gateway failed" },
+        { "type": "finish" }
+      ],
+      "expect": { "error": "the model gateway failed" }
     }
   ]
 }

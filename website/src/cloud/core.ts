@@ -1,10 +1,11 @@
 // The pure core of the cloud daemon API (api.ts, mcp.ts): problems, phone templates, and the
 // daemon's Controller logic that cloud iPhones redo without a daemon: tap-by-text matching,
-// waitText, scroll strokes and OCR shaping. src/fixtures/daemon-parity.json (copied from the
+// waitText, scroll strokes, OCR shaping and a phone task's answer. src/fixtures/daemon-parity.json (copied from the
 // daemon by pnpm generate-docs) holds cases both must answer the same: parity.test.ts here,
 // parity-tests.swift in the daemon.
 
 import type { TextBlock } from '@ghosthand/cloud'
+import { parseJsonEventStream, readUIMessageStream, uiMessageChunkSchema, type UIMessage } from 'ai'
 import type { components } from '../generated/daemon-api.ts'
 
 type Schemas = components['schemas']
@@ -163,4 +164,32 @@ export function scrollStrokes({ direction, ticks, center, screen }: { direction:
     left -= d
   }
   return strokes
+}
+
+/** Reads a phone task's turn (task.ts SSE) to its end, like the daemon's TaskTurn: the answer is
+ *  its last text part, an `error` chunk fails it. A client that goes away cancels the stream,
+ *  which stops the turn (task.ts `stopOnCancel`). */
+export async function finishTask({ taskId, stream, signal }: { taskId: string; stream: ReadableStream<Uint8Array>; signal: AbortSignal }): Promise<{ task: string; text: string } | CloudProblem> {
+  let error: string | undefined
+  let message: UIMessage | undefined
+  const bytes = stream.pipeThrough(new TransformStream(), { signal })
+  const chunks = parseJsonEventStream({ stream: bytes, schema: uiMessageChunkSchema }).pipeThrough(new TransformStream({
+    // task.ts writes each chunk with JSON.stringify: one that does not parse is a bug, reported as the error.
+    transform: (parsed, controller) => {
+      if (!parsed.success) throw parsed.error
+      controller.enqueue(parsed.value)
+    },
+  }))
+  // Stream failures (the abort too) reach onError, not the loop.
+  const messages = readUIMessageStream({
+    stream: chunks,
+    onError: (cause) => {
+      error = cause instanceof Error ? cause.message : String(cause)
+    },
+  })
+  for await (const partial of messages) message = partial
+  if (signal.aborted) return new CloudProblem('cancelled', 'the client went away')
+  if (error !== undefined) return new CloudProblem('task-failed', `${error} (task ${taskId})`)
+  const answer = message?.parts.findLast((part) => part.type === 'text')
+  return { task: taskId, text: answer?.type === 'text' ? answer.text : '' }
 }

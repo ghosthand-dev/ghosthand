@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { macSlug, mergeListReplies, parseJsonRpc, parseSseMessage, routeMcpCall, type McpRoute, type OfflineMac, type OnlineMac } from './mcp-routing.ts'
+import { macSlug, mcpSpanAttributes, mergeListReplies, parseJsonRpc, parseSseMessage, routeMcpCall, type McpRoute, type OfflineMac, type OnlineMac } from './mcp-routing.ts'
 
 const air: OnlineMac = { slug: 'air', name: 'MacBook Air' }
 const studio: OnlineMac = { slug: 'studio', name: 'Mac Studio' }
@@ -340,7 +340,7 @@ describe('routeMcpCall', () => {
 })
 
 test('parseJsonRpc rejects batches and non-JSON', () => {
-  expect([parseJsonRpc('[{}]'), parseJsonRpc('nope'), parseJsonRpc('{"id":1,"error":{"code":1}}')]).toMatchInlineSnapshot(`
+  expect([parseJsonRpc('[{}]'), parseJsonRpc('nope'), parseJsonRpc('{"jsonrpc":"2.0","id":1,"error":{"code":1}}')]).toMatchInlineSnapshot(`
     [
       {
         "body": {
@@ -372,6 +372,7 @@ test('parseJsonRpc rejects batches and non-JSON', () => {
             "code": 1,
           },
           "id": 1,
+          "jsonrpc": "2.0",
         },
         "ok": true,
       },
@@ -454,6 +455,45 @@ test('macSlug', () => {
       "mac-3",
       "cafe-studio",
       "mac",
+    ]
+  `)
+})
+
+test('mcpSpanAttributes records the protocol version a request carries, never a guessed one', () => {
+  const modernMeta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} }
+  expect([
+    mcpSpanAttributes({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tap', arguments: { lease: 'studio:1' }, _meta: modernMeta } }),
+    mcpSpanAttributes({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }),
+    mcpSpanAttributes({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'tap', arguments: {} } }),
+    mcpSpanAttributes({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    mcpSpanAttributes({ jsonrpc: '2.0', id: 3, result: {} }),
+  ]).toMatchInlineSnapshot(`
+    [
+      {
+        "mcp.method.name": "tools/call",
+        "mcp.protocol.era": "modern",
+        "mcp.protocol.version": "2026-07-28",
+      },
+      {
+        "mcp.method.name": "initialize",
+        "mcp.protocol.era": "legacy",
+        "mcp.protocol.version": "2025-06-18",
+      },
+      {
+        "mcp.method.name": "tools/call",
+        "mcp.protocol.era": "legacy",
+        "mcp.protocol.version": "unspecified",
+      },
+      {
+        "mcp.method.name": "notifications/initialized",
+        "mcp.protocol.era": "legacy",
+        "mcp.protocol.version": "unspecified",
+      },
+      {
+        "mcp.method.name": "none",
+        "mcp.protocol.era": "unspecified",
+        "mcp.protocol.version": "unspecified",
+      },
     ]
   `)
 })

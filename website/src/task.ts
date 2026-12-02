@@ -10,6 +10,8 @@
 //   POST /api/cli/tasks/:id/abort?prompt=<id> ─> abort()   the running turn, or only the one that message started
 //
 // The turn runs detached from the request: a client that drops reconnects with /stream.
+// Cloud iPhones (cloud/api.ts) call send() and resume() directly with `stopOnCancel`: they never
+// reconnect, so cancelling their stream stops the turn it follows, like the daemon's own clients.
 //
 // Storage is billed per row written (setAlarm and deletes too), so chunks stay in memory and
 // are written in batches: one row before each tool runs (a phone action may follow, so a
@@ -76,7 +78,7 @@ export class GhosthandTask extends DurableObject<Env> {
 
   /** Starts a turn with a new user message. A running turn stops first (its stream ends with
    *  `abort`, its partial answer stays in the history): the new prompt replaces it. */
-  async send({ orgId, taskId, lease, phone, message }: { orgId: string; taskId: string; lease: string; phone?: TaskPhone; message: UIMessage }): Promise<ReadableStream<Uint8Array>> {
+  async send({ orgId, taskId, lease, phone, message, stopOnCancel }: { orgId: string; taskId: string; lease: string; phone?: TaskPhone; message: UIMessage; stopOnCancel?: boolean }): Promise<ReadableStream<Uint8Array>> {
     // A turn a restart stopped is rebuilt first, so its partial answer stays in the history.
     await this.recover()
     // Another send can arrive while this one waits: the last prompt wins.
@@ -92,18 +94,18 @@ export class GhosthandTask extends DurableObject<Env> {
     this.ctx.storage.kv.put('meta', { orgId, taskId, lease, phone, running: true, turn, recoveries: 0, prompt: message.id } satisfies Meta)
     this.turn = newTurn(turn, [])
     this.run(history)
-    return this.follow(0)
+    return this.follow({ from: 0, stopOnCancel })
   }
 
   /** AI SDK resume: the running turn from its first chunk, null when none runs. With `from`:
    *  the turn's chunks from that index, also after it ended, so a client that saw `from`
    *  chunks gets the rest once. `gone` when a newer turn replaced message `messageId`. */
-  async resume({ from, messageId }: { from?: number; messageId?: string } = {}): Promise<ReadableStream<Uint8Array> | null | 'gone'> {
+  async resume({ from, messageId, stopOnCancel }: { from?: number; messageId?: string; stopOnCancel?: boolean } = {}): Promise<ReadableStream<Uint8Array> | null | 'gone'> {
     await this.recover()
-    if (from === undefined) return this.turn ? this.follow(0) : null
+    if (from === undefined) return this.turn ? this.follow({ from: 0, stopOnCancel }) : null
     const first = this.chunks()[0]
     if (!first || (messageId && first.type === 'start' && first.messageId !== messageId)) return 'gone'
-    return this.follow(from)
+    return this.follow({ from, stopOnCancel })
   }
 
   /** Stored messages, oldest first. The running turn's answer is added when it ends. */
@@ -250,8 +252,9 @@ export class GhosthandTask extends DurableObject<Env> {
     this.run(partial?.parts.length ? [...history, partial] : history)
   }
 
-  /** SSE of the stored chunks from index `from`, then the live ones until the turn ends. */
-  private follow(from: number): ReadableStream<Uint8Array> {
+  /** SSE of the stored chunks from index `from`, then the live ones until the turn ends.
+   *  With `stopOnCancel`, cancelling it stops this turn, never a later one. */
+  private follow({ from, stopOnCancel }: { from: number; stopOnCancel?: boolean }): ReadableStream<Uint8Array> {
     const turn = this.turn
     let listener: ReadableStreamDefaultController<Uint8Array> | undefined
     return new ReadableStream<Uint8Array>({
@@ -278,6 +281,7 @@ export class GhosthandTask extends DurableObject<Env> {
         if (!listener || !turn) return
         clearInterval(turn.listeners.get(listener))
         turn.listeners.delete(listener)
+        if (stopOnCancel) turn.abort.abort()
       },
     })
   }

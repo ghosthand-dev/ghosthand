@@ -13,7 +13,6 @@ import {
   NO_NATIVE_SCREENSHOT,
   acquire,
   deviceInfo,
-  finishTask,
   key,
   listApps,
   listDevices,
@@ -37,7 +36,7 @@ import {
   type Ctx,
   type ScreenText,
 } from './api.ts'
-import { CloudProblem } from './core.ts'
+import { CloudProblem, finishTask } from './core.ts'
 import type { LeaseInfo } from './fleet.ts'
 
 export type McpContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
@@ -159,7 +158,7 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
     run: async (ctx, args) => {
       const turn = await startTask(ctx, args)
       if (turn instanceof Error) return turn
-      const result = await finishTask(turn)
+      const result = await finishTask({ ...turn, signal: ctx.signal })
       if (result instanceof Error) return result
       return [text(`${result.text}\n\ntask ${result.task}: to continue it, call task with task "${result.task}"`)]
     },

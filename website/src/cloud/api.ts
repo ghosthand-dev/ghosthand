@@ -14,7 +14,7 @@
 
 import { type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
 import { waitUntil } from 'cloudflare:workers'
-import { generateId, type UIMessage, type UIMessageChunk } from 'ai'
+import { generateId, type UIMessage } from 'ai'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import { z } from 'zod'
@@ -26,7 +26,7 @@ import { captureException, startSpan } from '../telemetry.ts'
 import { acquire as acquireLease, hostAt, listPhones, release as releaseLease, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
 import { ensurePhoneStore } from './phone-store.ts'
-import { CloudProblem, checkWaitText, hasText, ocrScreen, pickText, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
+import { CloudProblem, checkWaitText, finishTask, hasText, ocrScreen, pickText, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
 
 type Schemas = components['schemas']
 export type Device = Schemas['Device']
@@ -467,7 +467,7 @@ const TASK_ID = /^[A-Za-z0-9_-]{8,64}$/
 
 /** One turn of a phone task on the lease (task.ts). A valid cloud lease means an allowed
  *  cloud phone, whose org has unlimited tasks (billing.ts taskDecision): no quota check here. */
-export async function startTask(ctx: Ctx, { lease, prompt, task }: { lease: string; prompt?: string; task?: string }): Promise<{ taskId: string; stream: ReadableStream<Uint8Array>; stop(): void } | CloudProblem> {
+export async function startTask(ctx: Ctx, { lease, prompt, task }: { lease: string; prompt?: string; task?: string }): Promise<{ taskId: string; stream: ReadableStream<Uint8Array> } | CloudProblem> {
   if (!prompt && !task) return new CloudProblem('invalid-request', 'pass a prompt, or the id of a running task to follow it')
   if (task && !TASK_ID.test(task)) return new CloudProblem('invalid-request', 'task ids are 8 to 64 letters, digits, - and _, e.g. tsk_8f2k3x9a1b2c')
   const phone = await openLease(ctx, { lease, command: 'task' })
@@ -475,39 +475,15 @@ export async function startTask(ctx: Ctx, { lease, prompt, task }: { lease: stri
   const taskId = task ?? `tsk_${generateId()}`
   const stub = getTask({ orgId: ctx.orgId, taskId })
   if (!prompt) {
-    const running = await stub.resume({})
+    const running = await stub.resume({ stopOnCancel: true })
     if (!running || running === 'gone') return new CloudProblem('invalid-request', `task ${taskId} has no running turn: pass a prompt to continue it`)
-    return { taskId, stream: running, stop: () => {} }
+    return { taskId, stream: running }
   }
   const template = templateInfo(phone.template)
   const taskPhone: TaskPhone = { name: await phoneName(ctx, phone.phoneId), model: template.modelName, iosVersion: template.iosVersion }
   const message: UIMessage = { id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text: prompt }] }
-  const stream = await stub.send({ orgId: ctx.orgId, taskId, lease: leaseId(phone.n), phone: taskPhone, message })
-  return { taskId, stream, stop: () => void stub.abort({ prompt: message.id }) }
-}
-
-/** Reads a turn to its end: the answer text, or the error chunk as a problem. */
-export async function finishTask({ taskId, stream }: { taskId: string; stream: ReadableStream<Uint8Array> }): Promise<{ task: string; text: string } | CloudProblem> {
-  let text = ''
-  let error: string | undefined
-  for (const chunk of parseUiStream(await new Response(stream).text())) {
-    if (chunk.type === 'start-step') text = ''
-    if (chunk.type === 'text-delta') text += chunk.delta
-    if (chunk.type === 'error') error = chunk.errorText
-  }
-  if (error) return new CloudProblem('task-failed', `${error} (task ${taskId})`)
-  return { task: taskId, text: text.trim() }
-}
-
-function parseUiStream(body: string): UIMessageChunk[] {
-  return body.split('\n').flatMap((line) => {
-    if (!line.startsWith('data: ') || line === 'data: [DONE]') return []
-    try {
-      return [JSON.parse(line.slice('data: '.length)) as UIMessageChunk]
-    } catch {
-      return []
-    }
-  })
+  const stream = await stub.send({ orgId: ctx.orgId, taskId, lease: leaseId(phone.n), phone: taskPhone, message, stopOnCancel: true })
+  return { taskId, stream }
 }
 
 // ── HTTP: the daemon routes under /macs/cloud/v1 ──
@@ -562,7 +538,8 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     if (body instanceof Error) return body
     if (body.mac && body.mac !== CLOUD_SLUG) return new CloudProblem('invalid-request', `mac must be ${CLOUD_SLUG} or omitted here`)
     const run = acquire(ctx, body).then((lease) => (lease instanceof Error ? lease : leaseSchema(lease)))
-    if (wantsStream(request)) return eventStream(run)
+    // 201 like the daemon: the CLI's generated client reads any other status as a problem.
+    if (wantsStream(request)) return eventStream(run, 201)
     const lease = await run
     return lease instanceof Error ? lease : Response.json(lease, { status: 201 })
   },
@@ -571,8 +548,13 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     if (boolParam(query.get('native'))) return new CloudProblem('unsupported-in-mode', NO_NATIVE_SCREENSHOT)
     const shot = await screenshot(ctx, { lease: params.lease, settle: boolParam(query.get('settle')), screentext: boolParam(query.get('screentext')), language: after.language })
     if (shot instanceof Error) return shot
-    if (shot.screen) return { screenshot: { format: 'jpeg', width: shot.width, height: shot.height, data: shot.data }, screen: shot.screen } satisfies Schemas['ScreenshotText']
-    const headers: Record<string, string> = { 'content-type': 'image/jpeg', 'x-image-width': String(shot.width), 'x-image-height': String(shot.height) }
+    // The size headers are required in every 200 of this route, also the JSON one.
+    const size = { 'x-image-width': String(shot.width), 'x-image-height': String(shot.height) }
+    if (shot.screen) {
+      const body = { screenshot: { format: 'jpeg', width: shot.width, height: shot.height, data: shot.data }, screen: shot.screen } satisfies Schemas['ScreenshotText']
+      return Response.json(body, { headers: size })
+    }
+    const headers: Record<string, string> = { 'content-type': 'image/jpeg', ...size }
     if (query.get('format') === 'png') headers['x-note'] = 'cloud iPhones send JPEG screenshots'
     return new Response(base64Bytes(shot.data), { headers })
   },
@@ -619,23 +601,11 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     const turn = await startTask(ctx, { lease: params.lease, prompt: body.prompt, task: body.task })
     if (turn instanceof Error) return turn
     if (!wantsStream(request)) {
-      const result = await finishTask(turn)
+      const result = await finishTask({ ...turn, signal: ctx.signal })
       return result instanceof Error ? result : Response.json(result, { headers: { 'ghosthand-task': turn.taskId } })
     }
-    // Closing the stream stops the turn, like the daemon.
-    const reader = turn.stream.getReader()
-    const stream = new ReadableStream<Uint8Array>({
-      pull: async (controller) => {
-        const { value, done } = await reader.read()
-        if (done) controller.close()
-        else controller.enqueue(value)
-      },
-      cancel: () => {
-        turn.stop()
-        void reader.cancel()
-      },
-    })
-    return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'ghosthand-task': turn.taskId } })
+    // Closing the stream stops the turn (stopOnCancel), like the daemon.
+    return new Response(turn.stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'ghosthand-task': turn.taskId } })
   },
   'POST /v1/leases/{lease}/recording/start': { unsupported: 'cloud iPhones cannot record video yet; take screenshots instead' },
   'POST /v1/leases/{lease}/recording/stop': { unsupported: 'cloud iPhones cannot record video yet' },
@@ -702,7 +672,9 @@ async function route({ ctx, request, url }: { ctx: Ctx; request: Request; url: U
   for (const m of MATCHERS) {
     const match = m.method === request.method ? pathname.match(m.pattern) : null
     if (!match) continue
-    found = { key: m.key, template: m.template, params: Object.fromEntries(m.names.map((name, i) => [name, decodeURIComponent(match[i + 1]!)])) }
+    const values = m.names.map((_, i) => decodeParam(match[i + 1]!))
+    if (values.includes(null)) return new CloudProblem('invalid-request', `${pathname} has malformed percent-encoding`)
+    found = { key: m.key, template: m.template, params: Object.fromEntries(m.names.map((name, i) => [name, values[i]!])) }
     break
   }
   if (!found) return new CloudProblem('unsupported-in-mode', `${request.method} ${pathname} is not available for cloud iPhones`)
@@ -765,8 +737,8 @@ function wantsStream(request: Request): boolean {
   return request.headers.get('accept')?.includes('text/event-stream') ?? false
 }
 
-/** The daemon's stream mode: `: ping` comments, then `result` or `error` (status stays 200). */
-function eventStream(run: Promise<object | CloudProblem>): Response {
+/** The daemon's stream mode: `: ping` comments, then `result` or `error` (the status is the route's success status). */
+function eventStream(run: Promise<object | CloudProblem>, status = 200): Response {
   const encoder = new TextEncoder()
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -782,7 +754,7 @@ function eventStream(run: Promise<object | CloudProblem>): Response {
       controller.close()
     },
   })
-  return new Response(body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } })
+  return new Response(body, { status, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } })
 }
 
 async function parseBody<T extends z.ZodType>(request: Request, schema: T): Promise<z.infer<T> | CloudProblem> {
@@ -796,6 +768,15 @@ async function parseBody<T extends z.ZodType>(request: Request, schema: T): Prom
   const parsed = schema.safeParse(value)
   if (parsed.success) return parsed.data
   return new CloudProblem('invalid-request', parsed.error.issues.map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`).join('; '))
+}
+
+/** A path parameter, or null when its percent-encoding is malformed. */
+function decodeParam(value: string): string | null {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return null
+  }
 }
 
 function boolParam(value: string | null): boolean {

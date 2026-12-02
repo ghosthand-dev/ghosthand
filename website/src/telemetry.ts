@@ -42,6 +42,11 @@ export const spiceflowTracer: SpiceflowTracer = {
   },
 }
 
+/** Attributes on the span this code runs in, e.g. the request span of /mcp (server.tsx startSpan). */
+export function setSpanAttributes(attributes: Record<string, string>): void {
+  strada.trace.getActiveSpan()?.setAttributes(attributes)
+}
+
 /** An error handled inline. Tag it with the `handler` or `route` it happened in. */
 export function captureException(error: unknown, options?: strada.CaptureExceptionOptions): void {
   void strada.captureException(error, options)

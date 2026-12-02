@@ -115,7 +115,9 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   const { devices } = await (await a.api('/devices')).json() as { devices: object[] }
   expect(devices).toEqual([{ id: a.phoneId, mac: 'cloud', name: 'Cloud iPhone 1', model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', control: 'bluetooth' }])
 
-  const acquired = await a.acquire({ reason: 'cloud test', label: 'ses_a' })
+  // Streamed like the CLI: its generated client reads any status but 201 as a problem.
+  const streamed = await a.api('/leases', { method: 'POST', headers: { accept: 'text/event-stream' }, body: JSON.stringify({ reason: 'cloud test', label: 'ses_a' }) })
+  const acquired = { status: streamed.status, body: JSON.parse(/^event: result\ndata: (.*)$/m.exec(await streamed.text())?.[1] ?? 'null') as Record<string, unknown> }
   expect(acquired.status).toBe(201)
   expect({ ...acquired.body, expiresAt: typeof acquired.body.expiresAt }).toEqual({
     id: 'cloud:1', device: a.phoneId, deviceName: 'Cloud iPhone 1', label: 'ses_a', reason: 'cloud test', idleTimeoutSeconds: 600, expiresAt: 'string',
@@ -259,6 +261,9 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   `)
   expect((await a.api(`/leases/${lease}/wake?screenshot=jpeg`, { method: 'POST' })).status).toBe(200)
   expect((await a.api(`/leases/${lease}/screenshot`)).status).toBe(200)
+  // The CLI's `screenshot --screentext` gets JSON, and its generated client requires the size headers there too.
+  const withText = await a.api(`/leases/${lease}/screenshot?screentext=true`)
+  expect([withText.status, withText.headers.get('content-type'), withText.headers.has('x-image-width'), withText.headers.has('x-image-height')]).toEqual([200, 'application/json', true, true])
 
   // Org B has its own cloud iPhone, so its calls reach the cloud module: A's lease is unknown there.
   const b = await renter('Cloud iPhone B')
@@ -316,6 +321,18 @@ test('a phone task drives a cloud iPhone through the hub', async () => {
   expect(response.headers.get('ghosthand-task')).toBe(result.task)
   expect(host.phones.get(c.phoneId)!.screen).toBe('about')
   expect(result.text).toContain('Morse iPhone')
+
+  // A client that follows the running turn and closes its stream stops it, like the daemon's clients.
+  const sse = { accept: 'text/event-stream' }
+  const second = await c.api(`/leases/${body.id}/task`, {
+    method: 'POST', headers: sse, body: JSON.stringify({ task: result.task, prompt: 'Go back to Settings, then open Wi-Fi.' }),
+  })
+  const follower = await c.api(`/leases/${body.id}/task`, { method: 'POST', headers: sse, body: JSON.stringify({ task: result.task }) })
+  const reader = follower.body!.getReader()
+  await reader.read()
+  await reader.cancel()
+  const chunks = (await second.text()).split('\n').filter((line) => line.startsWith('data: {')).map((line) => JSON.parse(line.slice(6)) as { type: string })
+  expect(chunks.at(-1)).toMatchObject({ type: 'abort' })
 }, 90_000)
 
 test('a phone stays on its host: an idle phone there stops for it, an offline host or a lost VM is an error', async () => {
@@ -482,3 +499,9 @@ test('a host runs as many phones as the slots it reports, and the admin view sho
   await cron()
   expect((await renters[3]!.acquire({ reason: 'room now' })).status).toBe(201)
 }, 60_000)
+
+// A malformed path is an invalid request, not a crash (the daemon reads it as an empty lease, 403).
+test('a path with malformed percent-encoding is an invalid request', async () => {
+  const response = await (await renter('Path iPhone')).api('/leases/%E0/info')
+  expect([response.status, (await response.json() as { code: string }).code]).toEqual([400, 'invalid-request'])
+})

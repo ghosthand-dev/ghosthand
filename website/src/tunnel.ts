@@ -34,6 +34,7 @@ import { getAuth, getBaseUrl, getCallerUserId, getDb, getMcpResource, getPersona
 import {
   CLOUD_SLUG,
   macSlug,
+  mcpSpanAttributes,
   mergeListReplies,
   parseJsonRpc,
   parseSseMessage,
@@ -45,7 +46,7 @@ import {
   type JsonRpcMessage,
   type MacReply,
 } from './lib/mcp-routing.ts'
-import { reportErrors } from './telemetry.ts'
+import { reportErrors, setSpanAttributes } from './telemetry.ts'
 import { cloudApi } from './cloud/api.ts'
 import { callCloudTool } from './cloud/mcp.ts'
 
@@ -125,6 +126,7 @@ async function handleMcpRequest(request: Request): Promise<Response> {
   const cloud = hasCloudPhones(org)
   const text = await request.text()
   const parsed = parseJsonRpc(text)
+  if (parsed.ok) setSpanAttributes(mcpSpanAttributes(parsed.message))
   if (cloud && parsed.ok && toolCallTarget(parsed.message) === CLOUD_SLUG) {
     // The same routing as the hub, with only the cloud reachable: it checks the protocol version.
     const route = routeMcpCall({ message: parsed.message, online: [], offline: [], cloud, now: Date.now(), site: getBaseUrl() })

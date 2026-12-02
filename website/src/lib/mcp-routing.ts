@@ -10,6 +10,7 @@
 // `cloud:<n>` leases and `mac: "cloud"` route to src/cloud/mcp.ts, and `list` fans out to it.
 
 import manual from '../../mcp-tools.json'
+import { MCP_PROTOCOL_VERSIONS } from '../generated/mcp-tools.ts'
 
 export type JsonRpcId = string | number | null
 
@@ -42,11 +43,11 @@ export const DOWNLOAD_URL = 'https://ghosthand.dev/download'
 export const CLOUD_SLUG = 'cloud'
 const CLOUD_MAC: OnlineMac = { slug: CLOUD_SLUG, name: 'Cloud' }
 
-// Same lists as MCPServer in daemon/Sources/ghosthand/mcp.swift.
-const MODERN_VERSIONS = ['2026-07-28']
-const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
+const { modern: MODERN_VERSIONS, legacy: LEGACY_VERSIONS } = MCP_PROTOCOL_VERSIONS
 const MODERN_VERSION_KEY = 'io.modelcontextprotocol/protocolVersion'
 const TOOLS_TTL_MS = 300_000
+/** Clients choose method and version strings: cap what reaches a span. */
+const MAX_ATTRIBUTE_LENGTH = 64
 const LEASE_PATTERN = /^([a-z0-9-]+):(.+)$/
 
 // The bot cannot see the Mac: it polls setup-status, which answers here until a Mac
@@ -96,7 +97,12 @@ export function parseJsonRpc(text: string): { ok: true; message: JsonRpcMessage 
   }
   if (Array.isArray(value)) return { ok: false, status: 400, body: rpcError(null, -32600, 'Batches are not supported: send one JSON-RPC message per request') }
   if (!value || typeof value !== 'object') return { ok: false, status: 400, body: rpcError(null, -32600, 'Invalid request: expected a JSON-RPC object') }
-  return { ok: true, message: value as JsonRpcMessage }
+  const message = value as JsonRpcMessage
+  if (message.jsonrpc !== '2.0') {
+    const id = typeof message.id === 'string' || typeof message.id === 'number' ? message.id : null
+    return { ok: false, status: 400, body: rpcError(id, -32600, 'Invalid request: send one JSON-RPC 2.0 request object (no batches)') }
+  }
+  return { ok: true, message }
 }
 
 /** What a bot reads when the org has cloud iPhones and no Mac online: no setup is needed. */
@@ -172,10 +178,11 @@ export function routeMcpCall({ message, online, offline, cloud, now, site }: {
   if (newest) return { kind: 'forward', slug: newest.slug }
   const ok = (value: object): McpRoute => ({ kind: 'reply', status: 200, body: result({ id, modern, info, value }), offline: !cloud })
   const instructions = `${cloud ? CLOUD_READY_MESSAGE : noMacMessage({ offline, now })}\n\n${manual.instructions}`
-  switch (message.method) {
-    case 'ping':
+  // Each era has its own methods, like the daemon: 2026-07-28 removed initialize and ping.
+  switch (`${modern ? 'modern' : 'legacy'} ${message.method}`) {
+    case 'legacy ping':
       return { kind: 'reply', status: 200, body: { jsonrpc: '2.0', id, result: {} } }
-    case 'initialize': {
+    case 'legacy initialize': {
       const asked = String(params.protocolVersion ?? '')
       return ok({
         protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_VERSIONS[0],
@@ -184,12 +191,27 @@ export function routeMcpCall({ message, online, offline, cloud, now, site }: {
         instructions,
       })
     }
-    case 'server/discover':
+    case 'modern server/discover':
       return ok({ supportedVersions: MODERN_VERSIONS, capabilities: { tools: {} }, instructions })
-    case 'tools/list':
+    case 'legacy tools/list':
+    case 'modern tools/list':
       return ok(modern ? { tools: manual.tools, ttlMs: TOOLS_TTL_MS, cacheScope: 'private' } : { tools: manual.tools })
     default:
       return { kind: 'reply', status: 200, body: rpcError(id, -32601, `Method not found: ${message.method}`) }
+  }
+}
+
+/** Request span attributes for Strada (OTel MCP names). The protocol version is what the
+ *  client sent: `_meta` on every modern request, `params.protocolVersion` on legacy
+ *  `initialize` (asked for, not the negotiated one). Other legacy requests carry none: `unspecified`. */
+export function mcpSpanAttributes(message: JsonRpcMessage): Record<string, string> {
+  const modern = (message.params?._meta as Record<string, unknown> | undefined)?.[MODERN_VERSION_KEY]
+  const version = modern !== undefined ? modern : message.method === 'initialize' ? message.params?.protocolVersion : undefined
+  return {
+    'mcp.method.name': typeof message.method === 'string' ? message.method.slice(0, MAX_ATTRIBUTE_LENGTH) : 'none',
+    // A client's response to a server request has no method, so no era.
+    'mcp.protocol.era': modern !== undefined ? 'modern' : typeof message.method === 'string' ? 'legacy' : 'unspecified',
+    'mcp.protocol.version': typeof version === 'string' ? version.slice(0, MAX_ATTRIBUTE_LENGTH) : 'unspecified',
   }
 }
 

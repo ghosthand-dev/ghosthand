@@ -100,11 +100,12 @@ test('the CLI signs in without the Mac app and drives a cloud iPhone', async () 
   expect(statSync(path.join(config, '.ghosthand/cli-accounts.json')).mode & 0o777).toBe(0o600)
 
   const list = await run('list')
-  expect(list).toEqual({ code: 0, stderr: '', stdout: `mac cloud:\n  ${phoneId}  Remote iPhone  iPhone 16 (iPhone17,3) iOS 27.0.1` })
+  expect(list).toEqual({ code: 0, stderr: '', stdout: `mac cloud:\n  ${phoneId}  Remote iPhone  iPhone 16 (iPhone17,3) iOS 27.0.1  (stopped, starts on acquire)` })
 
   const acquired = await run('acquire', '--reason', 'remote cli test', '--label', 'ses_remote')
   expect(acquired.code).toBe(0)
   expect(acquired.stdout).toBe('cloud:1')
+  expect(acquired.stderr.split('\n')[0]).toBe('[ghosthand] starting Remote iPhone, which can take a minute')
   expect(acquired.stderr).toContain('leased Remote iPhone')
 
   const tapped = await run('tap', '-l', 'cloud:1', '--text', 'Settings', '--screenshot', 'after.jpg', '--screentext')

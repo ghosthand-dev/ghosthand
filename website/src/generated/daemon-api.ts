@@ -1491,11 +1491,11 @@ export interface components {
         Device: {
             control: components["schemas"]["Control"];
             xctest?: components["schemas"]["XCTestRunner"];
-            /** @description USB capture device id. Pass it as `device` to `POST /v1/leases`. */
+            /** @description USB capture device id, or the id of a cloud iPhone (`cph_...`). Pass it as `device` to `POST /v1/leases`. */
             id: string;
             /**
-             * @description Slug of the Mac the iPhone is plugged into, e.g. `studio`. Absent while this Mac is
-             *     signed out or not connected to ghosthand.dev.
+             * @description Slug of the Mac the iPhone is plugged into, e.g. `studio`, or `cloud` for a cloud
+             *     iPhone. Absent while this Mac is signed out or not connected to ghosthand.dev.
              */
             mac?: string;
             /** @description Name of the iPhone, from Settings > General > About > Name */
@@ -1514,6 +1514,19 @@ export interface components {
             assistiveTouch?: boolean;
             bluetooth?: components["schemas"]["BluetoothLink"];
             lease?: components["schemas"]["LeaseInfo"];
+            cloud?: components["schemas"]["CloudPhoneState"];
+        };
+        /** @description Only on cloud iPhones (Mac `cloud`), rented on https://ghosthand.dev/dashboard. */
+        CloudPhoneState: {
+            /**
+             * @description `stopped`, `stopping`: acquire starts it, which can take a minute.
+             * @enum {string}
+             */
+            state: "stopped" | "starting" | "running" | "stopping";
+            /** @description False after its subscription ended. No new leases until it is renewed on the dashboard; its apps and data are kept. */
+            subscriptionActive: boolean;
+            /** @description False while the machine that holds it is offline. A cloud iPhone never moves to another machine, so try again later. */
+            machineOnline: boolean;
         };
         PhoneOverview: {
             /** @description Sign-in state only; no plan fields and no server request */

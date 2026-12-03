@@ -2895,12 +2895,12 @@ components:
           $ref: '#/components/schemas/XCTestRunner'
         id:
           type: string
-          description: USB capture device id. Pass it as `device` to `POST /v1/leases`.
+          description: USB capture device id, or the id of a cloud iPhone (`cph_...`). Pass it as `device` to `POST /v1/leases`.
         mac:
           type: string
           description: |
-            Slug of the Mac the iPhone is plugged into, e.g. `studio`. Absent while this Mac is
-            signed out or not connected to ghosthand.dev.
+            Slug of the Mac the iPhone is plugged into, e.g. `studio`, or `cloud` for a cloud
+            iPhone. Absent while this Mac is signed out or not connected to ghosthand.dev.
         name:
           type: string
           description: Name of the iPhone, from Settings > General > About > Name
@@ -2926,6 +2926,23 @@ components:
           $ref: '#/components/schemas/BluetoothLink'
         lease:
           $ref: '#/components/schemas/LeaseInfo'
+        cloud:
+          $ref: '#/components/schemas/CloudPhoneState'
+    CloudPhoneState:
+      type: object
+      required: [state, subscriptionActive, machineOnline]
+      description: Only on cloud iPhones (Mac `cloud`), rented on https://ghosthand.dev/dashboard.
+      properties:
+        state:
+          type: string
+          enum: [stopped, starting, running, stopping]
+          description: "`stopped`, `stopping`: acquire starts it, which can take a minute."
+        subscriptionActive:
+          type: boolean
+          description: False after its subscription ended. No new leases until it is renewed on the dashboard; its apps and data are kept.
+        machineOnline:
+          type: boolean
+          description: False while the machine that holds it is offline. A cloud iPhone never moves to another machine, so try again later.
     PhoneOverview:
       type: object
       required: [macName, account, bluetooth, camera, phones]

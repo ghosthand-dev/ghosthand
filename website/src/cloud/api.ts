@@ -82,7 +82,8 @@ export function pickDevice({ devices, device }: { devices: CloudDevice[]; device
   return found ?? new CloudProblem('device-not-found', `no cloud iPhone "${device}". Cloud iPhones: ${devices.map((d) => `${d.phoneId} "${d.name}"`).join(', ')}`)
 }
 
-export type AcquireInput = { device?: string; label?: string; reason: string; idleTimeoutSeconds?: number; waitSeconds?: number; force?: boolean }
+/** `log` gets progress lines for a streamed acquire. */
+export type AcquireInput = { device?: string; label?: string; reason: string; idleTimeoutSeconds?: number; waitSeconds?: number; force?: boolean; log?: (message: string) => void }
 export type CloudLease = Omit<LeaseView, 'n'> & { id: string; deviceName: string }
 
 /** Takes the phone; starts it first when it is stopped (seconds to minutes). */
@@ -90,6 +91,7 @@ export async function acquire(ctx: Ctx, input: AcquireInput): Promise<CloudLease
   if (input.force && input.waitSeconds !== undefined) return new CloudProblem('invalid-request', 'force cannot be combined with waitSeconds')
   const device = pickDevice({ devices: await listDevices(ctx), device: input.device })
   if (device instanceof Error) return device
+  if (device.allowed && device.online && device.state !== 'running') input.log?.(`starting ${device.name}, which can take a minute`)
   const result = await acquireLease({
     orgId: ctx.orgId, phoneId: device.phoneId, label: input.label, reason: input.reason,
     idleTimeoutS: input.idleTimeoutSeconds ?? DEFAULT_IDLE_TIMEOUT_S, waitS: input.waitSeconds, force: input.force, signal: ctx.signal,
@@ -537,10 +539,10 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     const body = await parseBody(request, BODIES.acquire)
     if (body instanceof Error) return body
     if (body.mac && body.mac !== CLOUD_SLUG) return new CloudProblem('invalid-request', `mac must be ${CLOUD_SLUG} or omitted here`)
-    const run = acquire(ctx, body).then((lease) => (lease instanceof Error ? lease : leaseSchema(lease)))
+    const run = (log?: (message: string) => void) => acquire(ctx, { ...body, log }).then((lease) => (lease instanceof Error ? lease : leaseSchema(lease)))
     // 201 like the daemon: the CLI's generated client reads any other status as a problem.
     if (wantsStream(request)) return eventStream(run, 201)
-    const lease = await run
+    const lease = await run()
     return lease instanceof Error ? lease : Response.json(lease, { status: 201 })
   },
   'DELETE /v1/leases/{lease}': async ({ ctx, params }) => messageBody(await release(ctx, params.lease)),
@@ -579,8 +581,8 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
   'POST /v1/leases/{lease}/type': ({ ctx, request, params, after }) =>
     inputRoute({ request, schema: BODIES.type, run: (body) => type(ctx, { lease: params.lease, ...body, after }) }),
   'POST /v1/leases/{lease}/wake': async ({ ctx, request, params, after }) => {
-    const run = wake(ctx, { lease: params.lease, after })
-    return wantsStream(request) ? eventStream(run) : run
+    const run = () => wake(ctx, { lease: params.lease, after })
+    return wantsStream(request) ? eventStream(run) : run()
   },
   'POST /v1/leases/{lease}/lock': ({ ctx, params }) => lock(ctx, { lease: params.lease }),
   'POST /v1/leases/{lease}/unlock': ({ ctx, request, params, after }) =>
@@ -701,7 +703,7 @@ function runRoute<R extends DaemonRoute>(key: R, input: Omit<RouteInput<R>, 'par
 async function inputRoute<T extends z.ZodType>({ request, schema, run }: { request: Request; schema: T; run: (body: z.infer<T>) => Promise<ActionResult | CloudProblem> }) {
   const body = await parseBody(request, schema)
   if (body instanceof Error) return body
-  return wantsStream(request) ? eventStream(run(body)) : run(body)
+  return wantsStream(request) ? eventStream(() => run(body)) : run(body)
 }
 
 function messageBody(message: string | CloudProblem): Schemas['Message'] | CloudProblem {
@@ -712,6 +714,7 @@ export function deviceSchema(device: CloudDevice): Device {
   return {
     id: device.phoneId, mac: CLOUD_SLUG, name: device.name, model: device.model, modelName: device.modelName,
     iosVersion: device.iosVersion, control: 'bluetooth', ...(device.lease ? { lease: leaseInfoSchema(device.lease) } : {}),
+    cloud: { state: device.state, subscriptionActive: device.allowed, machineOnline: device.online },
   }
 }
 
@@ -738,13 +741,15 @@ function wantsStream(request: Request): boolean {
 }
 
 /** The daemon's stream mode: `: ping` comments, then `result` or `error` (the status is the route's success status). */
-function eventStream(run: Promise<object | CloudProblem>, status = 200): Response {
+/** SSE like the daemon's: `log` events (the CLI prints them on stderr), then `result` or `error`. */
+function eventStream(run: (log: (message: string) => void) => Promise<object | CloudProblem>, status = 200): Response {
   const encoder = new TextEncoder()
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       const ping = setInterval(() => controller.enqueue(encoder.encode(': ping\n\n')), KEEPALIVE_MS)
+      const log = (message: string) => controller.enqueue(encoder.encode(`event: log\ndata: ${JSON.stringify({ message })}\n\n`))
       // Problems are returned, never thrown: a throw is unexpected, and its message is not for a tenant.
-      const result = await run.catch((cause) => {
+      const result = await run(log).catch((cause) => {
         captureException(cause, { tags: { handler: 'cloud.stream' } })
         return new CloudProblem('internal-error', 'the cloud iPhone request failed unexpectedly')
       })

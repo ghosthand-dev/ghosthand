@@ -302,9 +302,15 @@ export function listLines(devices: CloudDevice[], now = Date.now()): string {
   const header = `mac ${CLOUD_SLUG} (${CLOUD_NAME}):`
   if (!devices.length) return `${header}\nno iPhone`
   return [header, ...devices.map((d) => {
-    const state = d.allowed ? `  (${d.state === 'stopped' ? 'stopped, starts on acquire' : d.state})` : '  [subscription ended: renew on the dashboard]'
-    return `${d.phoneId}  ${d.name}  ${d.modelName} (${d.model}) iOS ${d.iosVersion}${state}${d.lease ? `  [leased by ${describeLease(d.lease, now)}]` : ''}`
+    return `${d.phoneId}  ${d.name}  ${d.modelName} (${d.model}) iOS ${d.iosVersion}${cloudStateLabel(d)}${d.lease ? `  [leased by ${describeLease(d.lease, now)}]` : ''}`
   })].join('\n')
+}
+
+/** Same text as the CLI's list (npm/src/output.ts). */
+function cloudStateLabel(d: CloudDevice): string {
+  if (!d.allowed) return '  [subscription ended: renew on the dashboard]'
+  if (!d.online) return '  (machine offline: try again later)'
+  return d.state === 'stopped' || d.state === 'stopping' ? `  (${d.state}, starts on acquire)` : `  (${d.state})`
 }
 
 function describeLease(lease: LeaseInfo, now = Date.now()): string {

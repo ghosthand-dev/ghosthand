@@ -113,7 +113,7 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   const macs = await (await runtime.worker.fetch('/macs', { headers: { authorization: `Bearer ${a.token}` } })).json()
   expect(macs).toEqual({ macs: [{ slug: 'cloud', name: 'Cloud', online: true }] })
   const { devices } = await (await a.api('/devices')).json() as { devices: object[] }
-  expect(devices).toEqual([{ id: a.phoneId, mac: 'cloud', name: 'Cloud iPhone 1', model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', control: 'bluetooth' }])
+  expect(devices).toEqual([{ id: a.phoneId, mac: 'cloud', name: 'Cloud iPhone 1', model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', control: 'bluetooth', cloud: { state: 'stopped', subscriptionActive: true, machineOnline: true } }])
 
   // Streamed like the CLI: its generated client reads any status but 201 as a problem.
   const streamed = await a.api('/leases', { method: 'POST', headers: { accept: 'text/event-stream' }, body: JSON.stringify({ reason: 'cloud test', label: 'ses_a' }) })

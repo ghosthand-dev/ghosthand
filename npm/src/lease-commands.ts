@@ -70,13 +70,17 @@ cli.section('Leases')
 
 cli
   .command('list', dedent`
-    List iPhones connected over USB, to this Mac and to the account's other Macs
+    List iPhones on USB (this Mac and the account's other Macs) and the account's cloud iPhones
 
     Only iPhones on a USB cable are listed; a phone near the Mac over Bluetooth or
     Wi-Fi is not (macOS gives its screen only over USB). The iPhones are grouped by Mac,
     always under a \`mac <slug>:\` header (\`this Mac:\` while signed out). Each line:
       <id>  <name>  <model> iOS <version>  <phone number>  [locked]  (bluetooth <state>, <pointer> pointer)
     - id: stable on its Mac (same after rename, iOS update, cable replug). Pass it to \`acquire -d\`.
+    - Cloud iPhones: virtual iPhones rented on https://ghosthand.dev/dashboard, listed under
+      \`mac cloud:\`. They need no setup and no Mac. Their state ends the line:
+      (running); (starting); (stopped, starts on acquire): acquire starts it, which can take a minute;
+      (machine offline: try again later); [subscription ended: renew on the dashboard].
     - Other Macs: while this Mac is signed in, list also shows the iPhones of every other
       online Mac of the account. \`acquire -d <id>\` takes one on its Mac and prints a lease
       like studio:42; every command then works from here. \`daemon status\` shows this

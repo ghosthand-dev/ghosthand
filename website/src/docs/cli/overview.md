@@ -49,7 +49,7 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 
 | Command | What it does |
 | --- | --- |
-| [`list`](/docs/cli/list) | List iPhones connected over USB, to this Mac and to the account's other Macs |
+| [`list`](/docs/cli/list) | List iPhones on USB (this Mac and the account's other Macs) and the account's cloud iPhones |
 | [`acquire`](/docs/cli/acquire) | Take exclusive use of an iPhone for a task. Prints a short lease id; pass it explicitly with -l to every other command |
 | [`wait`](/docs/cli/wait) | Wait until another lease on the iPhone ends, then acquire it. Use only after `acquire` said it is busy and you decided to wait |
 | [`release`](/docs/cli/release) | End the lease from -l or GHOSTHAND_LEASE, so another client can acquire the iPhone |

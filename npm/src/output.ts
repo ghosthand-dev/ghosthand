@@ -34,9 +34,16 @@ function bluetoothLabel(link: T.BluetoothLink | undefined): string {
   return `  (bluetooth ${state}${link.pointer ? `, ${link.pointer} pointer` : ''})`
 }
 
+/** Same text as the cloud MCP list (website/src/cloud/mcp.ts). */
+function cloudStateLabel(c: T.CloudPhoneState): string {
+  if (!c.subscriptionActive) return '  [subscription ended: renew on the dashboard]'
+  if (!c.machineOnline) return '  (machine offline: try again later)'
+  return c.state === 'stopped' || c.state === 'stopping' ? `  (${c.state}, starts on acquire)` : `  (${c.state})`
+}
+
 export function deviceLine(d: T.Device): string {
   const model = d.model ? `  ${d.modelName ? `${d.modelName} (${d.model})` : d.model}` : ''
-  const control = d.xctest ? `  (xctest ${d.xctest.state})` : bluetoothLabel(d.bluetooth)
+  const control = d.cloud ? cloudStateLabel(d.cloud) : d.xctest ? `  (xctest ${d.xctest.state})` : bluetoothLabel(d.bluetooth)
   return `${d.id}  ${d.name}${model}${d.iosVersion ? ` iOS ${d.iosVersion}` : ''}${d.phoneNumber ? `  ${d.phoneNumber}` : ''}`
     + `${d.locked ? '  [locked]' : ''}${control}${d.lease ? `  [leased by ${describeLease(d.lease)}]` : ''}`
 }

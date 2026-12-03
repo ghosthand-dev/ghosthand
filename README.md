@@ -20,7 +20,7 @@ Control real iPhones from a Mac. **Screenshots over USB, taps over Bluetooth.** 
 <video src='/assets/demo-tiktok-warmup.mp4' poster='/assets/demo-tiktok-warmup.jpg' preload='none' controls muted playsInline width='100%'></video>
 
 > [!IMPORTANT]
-> **Requires a Mac and a real iPhone, or a cloud iPhone.** A USB iPhone must be connected to a Mac running Ghosthand and paired over Bluetooth. The CLI (`npx ghosthand`) also runs on Linux and Windows: after `ghosthand account login` it drives your cloud iPhones and the iPhones of your signed-in Macs. The iOS Simulator is not supported.
+> **Connect your iPhone to a Mac running Ghosthand and pair it over Bluetooth.** The CLI (`npx ghosthand`) also runs on Linux and Windows: after `ghosthand account login` it drives the iPhones of your signed-in Macs. The iOS Simulator is not supported.
 
 ```bash
 npx ghosthand setup                           # first: sign in, connect and pair the iPhone
@@ -678,7 +678,7 @@ ghosthand app uninstall -l 42 com.example.app
 - **The Home Screen place** is `dock`, `page N`, or `page N, folder <name>`. Swipe to that page, then tap the icon.
 - **`[installing]`** marks an App Store download that is not done. Trust it over the App Store button label, which can show Resume during the download.
 - **Opening an app over USB needs Developer Mode**, so ghosthand taps its icon instead.
-- **Install through the phone UI.** Open Apple's App Store on a USB iPhone or Ghosthand's store, named App Store, on a cloud iPhone. Search for the app, open its page, tap **Get**, and check the installed app. Agents use the normal screenshot, tap, and type tools.
+- **Install through the phone UI.** Open Apple's App Store on your iPhone. Search for the app, open its page, tap **Get**, and check the installed app. Agents use the normal screenshot, tap, and type tools.
 
 ### Device info, logs, restart
 

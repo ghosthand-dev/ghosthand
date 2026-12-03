@@ -341,7 +341,7 @@ export function DashboardPage({
         </div>
       </Section>
 
-      <Section title='Cloud iPhones' description={`Virtual iPhones on our Macs, $${CLOUD_PHONE_PRICE} per month each. Billed apart from the plan.`}>
+      <Section title='Cloud iPhones (Alpha)' description={`Virtual iPhones on our Macs, $${CLOUD_PHONE_PRICE} per month each. Billed apart from the plan.`}>
         <CloudPhones phones={cloudPhones} rename={renameCloudPhone} />
         <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
           <a href='/cloud-phones/new' className={cn(cloudPhones.length ? SECONDARY : PRIMARY, 'w-auto px-5')}>

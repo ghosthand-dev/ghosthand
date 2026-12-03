@@ -1,6 +1,6 @@
 ---
 title: System dialogs and misleading App Store download state
-description: Real-device findings and iOS source research from October 9, 2026.
+description: Real-device findings on iOS dialogs, proximity sharing, and input behavior.
 ---
 
 # System dialogs
@@ -51,6 +51,20 @@ dismissed it physically. That test did not distinguish a missed button from an
 iOS input restriction.
 
 ## Supported alternatives
+
+### Nearby iPhones trigger NameDrop, December 2
+
+**Disable proximity sharing, not Bluetooth.** Nearby iPhones showed a connected badge
+and a **Share Your Contact** sheet. Pressing Home dismissed the sheet without sharing.
+
+1. Open **Settings > General > AirDrop** on each iPhone.
+2. Turn off **Bringing Devices Together** under **Start Sharing By**.
+3. Check that the switch is off in a screenshot.
+
+Verified on four physical iPhone SE devices running iOS 18.6.2, 26.6, and 26.6.1,
+and an iPhone XR running iOS 18.7.10. The SE devices kept **Contacts Only**;
+the XR kept **Receiving Off**. Bluetooth and cellular-data sharing were unchanged.
+This setting controls NameDrop and proximity-triggered sharing, not normal AirDrop receiving.
 
 ### Hidden Instagram location prompt, October 9
 

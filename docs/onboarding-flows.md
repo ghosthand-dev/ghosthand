@@ -92,7 +92,7 @@ plugs, trusts, pairs <─ says `next` when it
 
 | State | Who answers | `list`, `acquire`, other tools | `setup-status` |
 | --- | --- | --- | --- |
-| No Mac ever signed in | hub | error: install from the download link, sign in with the same Google account, then the window's steps | `ready: false`, `next`: open the link on the Mac and sign in |
+| No Mac ever signed in | hub | error: install from the download link, sign in with the same Google account, then the window's steps; or rent a cloud iPhone on the dashboard | `ready: false`, `next`: open the link on the Mac and sign in |
 | Mac signed in, offline | hub (waits 5 s if it dropped in the last minute) | error: wake Mac X (last seen ...), open Ghosthand; or install on another Mac | `ready: false`, `next`: wake Mac X |
 | Lease of an offline Mac, others online | hub | error: `X is offline. Online: ...`, wake X or acquire on an online Mac; an unknown slug says the account has no such Mac | same |
 | Several Macs online, no `mac` | hub | `list` asks every Mac; others: error "pass mac" | error "pass mac" |

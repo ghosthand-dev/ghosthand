@@ -40,6 +40,7 @@ export type McpRoute =
   | { kind: 'reply'; status: number; body: object | null; offline?: boolean }
 
 export const DOWNLOAD_URL = 'https://ghosthand.dev/download'
+const DASHBOARD_URL = 'https://ghosthand.dev/dashboard'
 export const CLOUD_SLUG = 'cloud'
 const CLOUD_MAC: OnlineMac = { slug: CLOUD_SLUG, name: 'Cloud' }
 
@@ -64,6 +65,7 @@ export function noMacMessage({ offline, now }: { offline: OfflineMac[]; now: num
       'No Mac is set up for this ghosthand account yet. Ghosthand controls an iPhone that is plugged into a Mac with a USB cable, so the user must install the Ghosthand app on a Mac first.',
       `Send the user the link ${DOWNLOAD_URL} and ask them to open it on their Mac, not on the phone.`,
       'The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then plugs in the iPhone, taps Trust on it and pairs Bluetooth. The window shows each step.',
+      `A user without a Mac can rent a cloud iPhone instead (Alpha: a paid virtual iPhone on ghosthand's servers, no setup) on ${DASHBOARD_URL}; once it is paid, \`list\` shows it under the Mac "${CLOUD_SLUG}".`,
       'Do not ask the user to run commands in a terminal, and do not try to do the setup for them.',
       WAIT_HINT,
     ].join(' ')

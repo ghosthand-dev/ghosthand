@@ -14,6 +14,8 @@ import { DEFAULT_TEMPLATE } from './core.ts'
 const npmDir = fileURLToPath(new URL('../../../npm/', import.meta.url))
 const ADMIN_USER = 'cloud-admin-test'
 const CLI_TIMEOUT_MS = 30_000
+/** Longer than the CLI's start (~50 ms): like a secret provider that answers after the CLI already reads stdin. */
+const LATE_STDIN_MS = 300
 
 let runtime: Awaited<ReturnType<typeof startTestRuntime>>
 let host: Awaited<ReturnType<typeof fakeHost>>
@@ -37,8 +39,8 @@ afterAll(async () => {
 
 type Run = { code: number | null; stdout: string; stderr: string }
 
-/** One CLI run with its own config folder; `onStdout` sees output while it runs. */
-function cli({ args, config, onStdout }: { args: string[]; config: string; onStdout?: (text: string) => void }): Promise<Run> {
+/** One CLI run with its own config folder; `onStdout` sees output while it runs. `lateStdin` is piped in after LATE_STDIN_MS. */
+function cli({ args, config, onStdout, lateStdin }: { args: string[]; config: string; onStdout?: (text: string) => void; lateStdin?: string }): Promise<Run> {
   const child = spawn('node', [path.join(npmDir, 'dist/bin.js'), ...args], {
     cwd: config,
     // A stuck command fails the test with its output instead of hanging it.
@@ -51,6 +53,10 @@ function cli({ args, config, onStdout }: { args: string[]; config: string; onStd
     onStdout?.(run.stdout)
   })
   child.stderr.on('data', (data: Buffer) => (run.stderr += data.toString()))
+  if (lateStdin !== undefined) {
+    const timer = setTimeout(() => child.stdin.end(lateStdin), LATE_STDIN_MS)
+    child.on('close', () => clearTimeout(timer))
+  }
   return new Promise((resolve) => child.on('close', (code) => resolve({ ...run, code })))
 }
 
@@ -139,6 +145,9 @@ test('the CLI signs in without the Mac app and drives a cloud iPhone', async () 
       "stdout": "pressed home",
     }
   `)
+  // `secret-provider | ghosthand type --stdin`: the text arrives after the CLI started; one final newline is removed.
+  const piped = await cli({ args: ['type', '-l', 'cloud:1', '--stdin'], config, lateStdin: 'ciao\n' })
+  expect({ code: piped.code, stdout: plain(piped.stdout), stderr: plain(piped.stderr) }).toEqual({ code: 0, stdout: 'typed 4 characters', stderr: '' })
   expect(await run('info', '-l', 'cloud:1')).toMatchInlineSnapshot(`
     {
       "code": 0,

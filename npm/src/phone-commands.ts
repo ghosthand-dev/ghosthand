@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { buffer } from 'node:stream/consumers'
 import { goke, UserError } from 'goke'
 import dedent from 'string-dedent'
 import * as api from './generated/daemon/sdk.gen.ts'
@@ -110,11 +111,13 @@ async function printAction({ call, options }: { call: Promise<{ error?: unknown;
 
 /** Secret input comes from a pipe or a file: a terminal would echo it. One final LF or CRLF is
  *  removed, never other whitespace; the daemon checks every character has a key before typing. */
-function readSecretStdin({ keepFinalNewline = false }: { keepFinalNewline?: boolean } = {}): string {
+async function readSecretStdin({ keepFinalNewline = false }: { keepFinalNewline?: boolean } = {}): Promise<string> {
   if (process.stdin.isTTY) throw new UserError('--stdin needs piped or redirected input; a terminal echoes secrets. No input was sent.')
+  // Never fs.readFileSync(0): Node makes a piped stdin non-blocking, so it fails with EAGAIN until the provider has written.
+  const bytes = await buffer(process.stdin)
   let text: string
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(0))
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
     throw new UserError('stdin is not valid UTF-8; no keys were sent')
   }
@@ -603,7 +606,7 @@ cli
   .action(async (words, options) => {
     if (options.stdin && words.length) throw new UserError('--stdin cannot be combined with positional text')
     if (!options.stdin && (!words.length || options.keepFinalNewline)) throw new UserError('Usage: ghosthand type <text> | type --stdin [--keep-final-newline]')
-    const text = options.stdin ? readSecretStdin({ keepFinalNewline: options.keepFinalNewline }) : words.join(' ')
+    const text = options.stdin ? await readSecretStdin({ keepFinalNewline: options.keepFinalNewline }) : words.join(' ')
     const { client, lease } = await leaseClient()
     const body: T.TypeRequest = { text, enter: Boolean(options.enter) }
     await printAction({ call: api.typeText({ client, path: { lease }, query: after(options), body, ...streamed }), options })
@@ -661,7 +664,7 @@ cli
   .example('secret-provider | ghosthand unlock -l 42 --stdin')
   .action(async (passcode, options) => {
     if (options.stdin && passcode !== undefined) throw new UserError('--stdin cannot be combined with a positional passcode')
-    const secret = options.stdin ? readSecretStdin() : passcode ?? process.env.GHOSTHAND_PASSCODE
+    const secret = options.stdin ? await readSecretStdin() : passcode ?? process.env.GHOSTHAND_PASSCODE
     if (!secret) throw new UserError('Usage: ghosthand unlock --stdin  (or set GHOSTHAND_PASSCODE)')
     const { client, lease } = await leaseClient()
     await printAction({ call: api.unlock({ client, path: { lease }, query: after(options), body: { passcode: secret }, ...streamed }), options })

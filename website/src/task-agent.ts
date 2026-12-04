@@ -77,6 +77,7 @@ export const TASK_SYSTEM_PROMPT = dedent`
       scroll, key, type, screenshot, screentext, unlock)
     - https://ghosthand.dev/docs/scroll.md: how scroll ticks move the screen
     - https://ghosthand.dev/docs/send-media.md: photos and videos for upload in apps
+    - https://ghosthand.dev/docs/system-dialogs.md: hidden dialogs, ignored taps, failed unlocks
     - https://ghosthand.dev/llms.txt: index of every docs page
 
   Phone tips:

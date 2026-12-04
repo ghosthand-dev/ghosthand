@@ -38,13 +38,18 @@ ghosthand-dev/ghosthand (public)   website/  db/  npm/  docs/  skills/ghosthand/
 
 # Device access
 
-- `.passcode` is stale. Never read, print, upload, or commit its contents. Use only a user-confirmed Sigillo `IPHONE_PASSCODE` if unlocking is needed; never print secrets or put them in command arguments.
+- Unlock only with `IPHONE_PASSCODE` from Sigillo; never print secrets or put them in command arguments.
+- **Test iPhone secrets live in Sigillo:** org `influencers`, project `phones`, one env per iPhone. Each env description has the phone's model, SIM number and UDID: match the UDID from `ghosthand setup status` (`id`) to pick the env. Keys: `IPHONE_PASSCODE` (screen passcode), `PHONE_PIN` (SIM PIN), `PHONE` (number). Find the project id with `sigillo projects`, the envs with `sigillo environments -p <project id>`.
+
+  ```bash
+  sigillo secrets get IPHONE_PASSCODE -p <phones project id> -c <phone env> --raw | ghosthand unlock -l 42 --stdin --screenshot s.png
+  ```
 - Take a lease first: `ghosthand acquire --label <session id> --reason "<task>"` prints a short ID with its Mac, e.g. `studio:42` (examples below write `42`). Pass `-l studio:42` explicitly to every device command, including `release`. Tool-call environments may not persist; do not rely on an exported `GHOSTHAND_LEASE`.
 - Always pass `--reason` with your task. If another session holds it, acquire fails and shows its reason and last command: give up or tell the user, or run `ghosthand wait --reason "<task>" --timeout 600`. Never `--force`. The label is only display text; it does not resume a lease. Leave the phone unlocked and run `ghosthand release -l 42` when done.
 - Do not delete or restore `state.db`: its persistent counter prevents old lease IDs from controlling new leases. Lease numbers are coordination IDs, not remote authentication; the tunnel requires an API token.
 - For secret text, pipe directly to `ghosthand type -l 42 --stdin`. One final LF or CRLF is removed; other whitespace is preserved. Validate focus first, and never repeat input automatically after a verification timeout.
 - Check the iPhone with `ghosthand list` before input. A wrong passcode is not retried because failed attempts count toward lockout.
-- Read `docs/system-dialogs.md` before diagnosing untappable system alerts: App Store can show Resume during an active download; hidden capture does not prove rejected input.
+- Read `docs/system-dialogs.md` before diagnosing untappable system alerts, failed unlocks or taps that do nothing: hidden alerts (Wi-Fi without internet), StandBy on phones charging on their side, NameDrop. App Store can show Resume during an active download; hidden capture does not prove rejected input.
 
 # Two front ends: CLI and MCP
 

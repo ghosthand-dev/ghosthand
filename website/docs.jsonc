@@ -62,7 +62,7 @@
           {
             "group": "Guides",
             "icon": "lucide:map",
-            "pages": ["docs/pricing", "docs/send-media", "docs/xctest-mode"]
+            "pages": ["docs/pricing", "docs/send-media", "docs/system-dialogs", "docs/xctest-mode"]
           },
           {
             "group": "Internals",

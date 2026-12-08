@@ -29,7 +29,7 @@ async function remoteDevices(): Promise<{ mac: string; devices: T.Device[] }[]> 
 }
 
 function noIphone(): UserError {
-  return new UserError('no iPhone on this account. Rent a cloud iPhone on https://ghosthand.dev/dashboard, or connect one to a Mac with Ghosthand (https://ghosthand.dev/download)')
+  return new UserError('no iPhone on this account. Connect one to a Mac with Ghosthand (https://ghosthand.dev/download)')
 }
 
 /** Remote acquire: `-d` (id or name) or the account's only iPhone, and its Mac. */

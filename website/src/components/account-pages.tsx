@@ -166,6 +166,7 @@ export type DashboardCloudPhone = {
   cloudPhoneId: string
   name: string
   status: CloudPhoneStatus
+  hasSubscription: boolean
   currentPeriodEnd: Date | null
   cancelAtPeriodEnd: boolean
 }
@@ -186,7 +187,7 @@ function cloudPhoneRow(phone: DashboardCloudPhone): { badge: string; tone?: 'goo
 }
 
 /** Rented cloud iPhones: status, Manage or Renew (both through /cloud-phones/new), Rename. */
-function CloudPhones({ phones, rename }: { phones: DashboardCloudPhone[]; rename: (formData: FormData) => Promise<void> }) {
+function CloudPhones({ phones, rename, salesOpen }: { phones: DashboardCloudPhone[]; rename: (formData: FormData) => Promise<void>; salesOpen: boolean }) {
   if (!phones.length) {
     return (
       <div className='rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-balance text-muted-foreground'>
@@ -203,15 +204,15 @@ function CloudPhones({ phones, rename }: { phones: DashboardCloudPhone[]; rename
             <div className='flex items-center gap-4'>
               <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
                 <span className='truncate text-sm font-medium text-foreground'>{phone.name}</span>
-                <span className='text-xs text-pretty text-muted-foreground'>{row.detail}</span>
+                <span className='text-xs text-pretty text-muted-foreground'>{!salesOpen && phone.status === 'canceled' ? 'No new leases. Its apps and data are kept. Rentals are closed.' : row.detail}</span>
               </div>
               <Badge tone={row.tone}>{row.badge}</Badge>
-              <a
+              {salesOpen || phone.hasSubscription ? <a
                 href={`/cloud-phones/new?phone=${phone.cloudPhoneId}`}
                 className='flex h-8 items-center whitespace-nowrap rounded-md border border-border px-3 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring'
               >
-                {row.action}
-              </a>
+                {salesOpen ? row.action : 'Manage'}
+              </a> : null}
             </div>
             <details className='group text-xs'>
               <summary className='w-fit cursor-pointer list-none text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden'>Rename</summary>
@@ -278,6 +279,7 @@ export function DashboardPage({
   entitlement,
   subscription,
   cloudPhones,
+  cloudSalesOpen,
   renameCloudPhone,
   macs,
   devices,
@@ -295,6 +297,7 @@ export function DashboardPage({
   entitlement: Entitlement
   subscription: Subscription | null
   cloudPhones: DashboardCloudPhone[]
+  cloudSalesOpen: boolean
   renameCloudPhone: (formData: FormData) => Promise<void>
   macs: DashboardMac[]
   devices: DashboardDevice[]
@@ -341,15 +344,19 @@ export function DashboardPage({
         </div>
       </Section>
 
-      <Section title='Cloud iPhones (Alpha)' description={`Virtual iPhones on our Macs, $${CLOUD_PHONE_PRICE} per month each. Billed apart from the plan.`}>
-        <CloudPhones phones={cloudPhones} rename={renameCloudPhone} />
-        <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
-          <a href='/cloud-phones/new' className={cn(cloudPhones.length ? SECONDARY : PRIMARY, 'w-auto px-5')}>
-            Rent a cloud iPhone for ${CLOUD_PHONE_PRICE}/month
-          </a>
-          <span className='text-xs text-muted-foreground'>Cancel anytime. A canceled phone keeps its apps and data.</span>
-        </div>
-      </Section>
+      {cloudSalesOpen || cloudPhones.length > 0 ? (
+        <Section title='Cloud iPhones (Alpha)' description={`Virtual iPhones on our Macs, $${CLOUD_PHONE_PRICE} per month each. Billed apart from the plan.`}>
+          <CloudPhones phones={cloudPhones} rename={renameCloudPhone} salesOpen={cloudSalesOpen} />
+          {cloudSalesOpen ? (
+            <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
+              <a href='/cloud-phones/new' className={cn(cloudPhones.length ? SECONDARY : PRIMARY, 'w-auto px-5')}>
+                Rent a cloud iPhone for ${CLOUD_PHONE_PRICE}/month
+              </a>
+              <span className='text-xs text-muted-foreground'>Cancel anytime. A canceled phone keeps its apps and data.</span>
+            </div>
+          ) : <p className='text-sm text-muted-foreground'>Rentals are closed. Existing phones and billing management remain available.</p>}
+        </Section>
+      ) : null}
 
       <Section
         title='iPhones and paid Macs'

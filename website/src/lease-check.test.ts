@@ -91,3 +91,37 @@ test('two Macs racing for the last paid slot: exactly one wins', async () => {
   const macs = await runtime.sql(`SELECT slot FROM org_device WHERE org_id = $1 AND kind = 'mac'`, [user.id])
   expect(macs).toEqual([{ slot: 0 }])
 })
+
+test('closed cloud sales and USB accounts do not require cloud tables or Stripe', async () => {
+  const { user, session } = await newAccount()
+  await runtime.sql('ALTER TABLE cloud_phone RENAME TO cloud_phone_unavailable')
+  try {
+    const headers = { authorization: `Bearer ${session.token}` }
+    const checkout = await runtime.worker.fetch('/__test/cloud-checkout', { headers })
+    expect(checkout.status, await checkout.clone().text()).toBe(200)
+    expect(await checkout.json()).toBeNull()
+    expect(await check(session.token, 'USB A', 'studio')).toBe('USB A on studio: free allowed')
+    await subscribe(user.id, 1)
+    expect(await check(session.token, 'USB B', 'studio')).toBe('USB B on studio: pro allowed')
+    const macs = await runtime.worker.fetch('/macs', { headers })
+    expect(macs.status, await macs.clone().text()).toBe(200)
+    expect(await macs.json()).toEqual({ macs: [] })
+  } finally {
+    await runtime.sql('ALTER TABLE cloud_phone_unavailable RENAME TO cloud_phone')
+  }
+  const phoneId = `cph_${crypto.randomUUID()}`
+  await runtime.sql('INSERT INTO cloud_phone (cloud_phone_id, org_id, name, template, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())', [phoneId, user.id, 'Pending phone', 'test'])
+  const other = await newAccount()
+  for (const account of [session, other.session]) {
+    const checkout = await runtime.worker.fetch(`/__test/cloud-checkout?phone=${phoneId}`, { headers: { authorization: `Bearer ${account.token}` } })
+    expect(checkout.status, await checkout.clone().text()).toBe(200)
+    expect(await checkout.json()).toBeNull()
+  }
+  expect(await runtime.sql('SELECT count(*)::int AS n FROM stripe_customer WHERE org_id = $1', [user.id])).toEqual([{ n: 0 }])
+  await runtime.sql(`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES ('cloud-admin-test', 'Operator', 'operator@example.com', true, now(), now())`)
+  const operator = await (await runtime.worker.fetch('/__test/session?userId=cloud-admin-test', { method: 'POST' })).json() as { session: { token: string } }
+  for (const [token, open] of [[session.token, false], [operator.session.token, true]] as const) {
+    const policy = await runtime.worker.fetch('/__test/cloud-sales?userId=cloud-admin-test', { headers: { authorization: `Bearer ${token}` } })
+    expect(await policy.json()).toEqual({ open })
+  }
+})

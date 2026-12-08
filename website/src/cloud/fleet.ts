@@ -91,6 +91,15 @@ function isOnline(row: HostRow, now: number): boolean {
 
 // ── tenants ──
 
+/** Dashboard and checkout include pending phones; device discovery does not. */
+export function getCloudPhones(orgId: string) {
+  return getDb().query.cloudPhone.findMany({
+    where: { orgId },
+    orderBy: { createdAt: 'asc' },
+    with: { subscription: true },
+  })
+}
+
 /** The org's paid cloud iPhones (pending ones are not phones yet), oldest first. */
 export async function listPhones({ orgId }: { orgId: string }): Promise<FleetPhone[]> {
   const rows = await getDb().query.cloudPhone.findMany({

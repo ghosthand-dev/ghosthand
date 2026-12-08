@@ -15,6 +15,8 @@ import {
   MAX_PAID_MACS, PRO_PRICE_LOOKUP_KEY, STRIPE_PRODUCT_APP, subscriptionKind, type SubscriptionKind,
 } from './billing.ts'
 import { DEFAULT_TEMPLATE } from '../cloud/core.ts'
+import { getCloudPhones } from '../cloud/fleet.ts'
+import { isCloudAdmin } from '../cloud/admin.ts'
 import { captureException } from '../telemetry.ts'
 
 /** Secret key per Stripe account id. */
@@ -97,33 +99,48 @@ export async function subscribeRedirectUrl({ org, email, returnUrl }: { org: Org
   return checkout.url
 }
 
+export function cloudPhoneSalesOpen(userId: string): boolean {
+  const sales: string = env.CLOUD_PHONE_SALES
+  return sales === 'open' || isCloudAdmin(userId)
+}
+
 /**
  * Where /cloud-phones/new sends the browser. Without `cloudPhoneId`: Checkout for a new
  * phone. The org's unpaid pending phone is reused, so double clicks and abandoned Checkouts
  * never pile up rows. With `cloudPhoneId`: renew that canceled phone (same id, same
  * storage), or the portal when it is still paid.
  */
-export async function cloudPhoneCheckoutUrl({ org, email, returnUrl, cloudPhoneId }: {
+export async function cloudPhoneCheckoutUrl({ org, userId, email, returnUrl, cloudPhoneId }: {
   org: Org
+  userId: string
   email: string
   returnUrl: string
   cloudPhoneId?: string
-}): Promise<{ url: string; cloudPhoneId: string }> {
+}): Promise<{ url: string; cloudPhoneId: string } | null> {
+  // Closed public sales preserve billing management; operators can still test purchases.
+  if (!cloudPhoneSalesOpen(userId)) {
+    if (!cloudPhoneId) return null
+    const phone = await getDb().query.cloudPhone.findFirst({ where: { cloudPhoneId, orgId: org.orgId }, with: { subscription: true } })
+    if (!phone?.subscription) return null
+    const { stripeAccountId: accountId, stripeCustomerId: customerId } = phone.subscription
+    return { url: await portalUrl({ accountId, customerId, returnUrl }), cloudPhoneId }
+  }
   const db = getDb()
+  const cloudPhones = await getCloudPhones(org.orgId)
   const accountId = checkoutAccountId()
   const stripe = stripeFor(accountId)
   const customerId = await getOrCreateStripeCustomer({ org, email, accountId })
 
   const phone = await (async () => {
     if (cloudPhoneId) {
-      const existing = org.cloudPhones.find((p) => p.cloudPhoneId === cloudPhoneId)
+      const existing = cloudPhones.find((p) => p.cloudPhoneId === cloudPhoneId)
       if (!existing) throw new Error(`cloud phone ${cloudPhoneId} not found in org ${org.orgId}`)
       return { cloudPhoneId, allowed: isCloudPhoneAllowed(existing.subscription?.status) }
     }
     // The unique index on the org's unpaid phone makes concurrent clicks share one row. The
     // cron deletes unpaid rows by updatedAt: a reused one starts its day again.
     const [unpaid] = await db.insert(schema.cloudPhone)
-      .values({ orgId: org.orgId, name: `Cloud iPhone ${org.cloudPhones.length + 1}`, template: DEFAULT_TEMPLATE })
+      .values({ orgId: org.orgId, name: `Cloud iPhone ${cloudPhones.length + 1}`, template: DEFAULT_TEMPLATE })
       .onConflictDoUpdate({
         target: schema.cloudPhone.orgId,
         targetWhere: orm.sql`${schema.cloudPhone.subscriptionId} is null`,

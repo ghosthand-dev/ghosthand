@@ -123,7 +123,7 @@ async function handleMcpRequest(request: Request): Promise<Response> {
   if (claims instanceof Response) return claims
   if (typeof claims.sub !== 'string' || !claims.sub) return new Response(null, { status: 401 })
   const org = await getPersonalOrg(claims.sub)
-  const cloud = hasCloudPhones(org)
+  const cloud = await hasCloudPhones(org)
   const text = await request.text()
   const parsed = parseJsonRpc(text)
   if (parsed.ok) setSpanAttributes(mcpSpanAttributes(parsed.message))
@@ -157,12 +157,13 @@ async function handleApiRequest(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const cloudPath = url.pathname.match(/^\/macs\/cloud(\/v1\/.*)$/)?.[1]
   if (cloudPath) return cloudApi({ orgId: org.orgId, request, path: cloudPath + url.search })
-  return getHub(org.orgId).fetch(new Request(request, { headers: hubHeaders({ source: request.headers, cloud: hasCloudPhones(org) }) }))
+  return getHub(org.orgId).fetch(new Request(request, { headers: hubHeaders({ source: request.headers, cloud: await hasCloudPhones(org) }) }))
 }
 
 /** Paid at least once: pending phones (no subscription yet) are not shown. */
-function hasCloudPhones(org: { cloudPhones: { subscriptionId: string | null }[] }): boolean {
-  return org.cloudPhones.some((phone) => phone.subscriptionId !== null)
+async function hasCloudPhones(org: { orgId: string; subscriptions: { kind: string }[] }): Promise<boolean> {
+  if (!org.subscriptions.some((subscription) => subscription.kind === 'cloud_phone')) return false
+  return Boolean(await getDb().query.cloudPhone.findFirst({ where: { orgId: org.orgId, subscriptionId: { isNotNull: true } } }))
 }
 
 function hubHeaders({ source, cloud }: { source: Headers; cloud: boolean }): Headers {

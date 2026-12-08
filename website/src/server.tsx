@@ -28,13 +28,13 @@ import { cliApp } from './cli-api.ts'
 import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
 import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
-import { runFleetCron } from './cloud/fleet.ts'
+import { getCloudPhones, runFleetCron } from './cloud/fleet.ts'
 import { phoneStoreAppRoutes } from './cloud/phone-store.ts'
 import { syncCatalogList } from '@ghosthand/cloud'
 import { getAuth, getBaseUrl, getDb, getMcpResource, getPersonalOrg, getSession, listMacSessions } from './db.ts'
 import { cloudPhoneStatus, entitlementFor, isProStatus } from './lib/billing.ts'
 import { DAEMON_INVITATIONS_URL, DAEMON_REPO_URL, reconcileSourceAccess } from './lib/github.ts'
-import { cloudPhoneCheckoutUrl, deleteAbandonedCloudPhones, reconcileSubscriptions, subscribeRedirectUrl } from './lib/stripe.ts'
+import { cloudPhoneCheckoutUrl, cloudPhoneSalesOpen, deleteAbandonedCloudPhones, reconcileSubscriptions, subscribeRedirectUrl } from './lib/stripe.ts'
 import { approveDevice, consentMcp, denyDevice, removeDevice, removeSourceAccessAction, renameCloudPhone, requestSourceAccessAction, signOutMac } from './actions.tsx'
 // wrangler main is this file, so holocron's auto-import of a root style.css never runs.
 import './globals.css'
@@ -280,7 +280,11 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
     const session = await getSession(request)
     if (!session) throw redirect(router.href('/login', { callbackURL: '/dashboard' }))
     const org = await getPersonalOrg(session.userId)
-    const [sessions, hubMacs] = await Promise.all([listMacSessions(session.userId), getHub(org.orgId).macs()])
+    const salesOpen = cloudPhoneSalesOpen(session.userId)
+    const [sessions, hubMacs, phones] = await Promise.all([
+      listMacSessions(session.userId), getHub(org.orgId).macs(),
+      salesOpen || org.subscriptions.some((s) => s.kind === 'cloud_phone') ? getCloudPhones(org.orgId) : [],
+    ])
     const { subscriptions } = org
     const hubBySession = new Map(hubMacs.map((mac) => [mac.sessionId, mac]))
     const macs = sessions.map((mac) => ({ ...mac, slug: hubBySession.get(mac.sessionId)?.slug ?? null, online: hubBySession.get(mac.sessionId)?.online ?? false }))
@@ -289,9 +293,10 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
     // subscriptions are listed with their phones.
     const proSubscriptions = subscriptions.filter((s) => s.kind === 'pro')
     const subscription = proSubscriptions.find((s) => isProStatus(s.status)) ?? proSubscriptions[0] ?? null
-    const cloudPhones = org.cloudPhones.map((phone) => ({
+    const cloudPhones = phones.map((phone) => ({
       cloudPhoneId: phone.cloudPhoneId,
       name: phone.name,
+      hasSubscription: phone.subscription !== null,
       status: cloudPhoneStatus(phone.subscription?.status),
       currentPeriodEnd: phone.subscription?.currentPeriodEnd ?? null,
       cancelAtPeriodEnd: phone.subscription?.cancelAtPeriodEnd ?? false,
@@ -305,6 +310,7 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
         entitlement={entitlement}
         subscription={subscription}
         cloudPhones={cloudPhones}
+        cloudSalesOpen={salesOpen}
         renameCloudPhone={renameCloudPhone}
         macs={macs}
         devices={org.devices}
@@ -350,9 +356,11 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
       const session = await getSession(request)
       if (!session) throw redirect(router.href('/login', { callbackURL: `/cloud-phones/new${request.parsedUrl.search}` }))
       const org = await getPersonalOrg(session.userId)
-      const { url, cloudPhoneId } = await cloudPhoneCheckoutUrl({
-        org, email: session.user.email, returnUrl: new URL('/dashboard', getBaseUrl()).toString(), cloudPhoneId: query.phone,
+      const checkout = await cloudPhoneCheckoutUrl({
+        org, userId: session.userId, email: session.user.email, returnUrl: new URL('/dashboard', getBaseUrl()).toString(), cloudPhoneId: query.phone,
       })
+      if (!checkout) return new Response('Cloud iPhone rentals are closed. Manage existing subscriptions on /dashboard.', { status: 403 })
+      const { url, cloudPhoneId } = checkout
       trackEvent('cloud_phone_checkout_opened', { org_id: org.orgId, cloud_phone_id: cloudPhoneId, existing: Boolean(query.phone) }, { userId: session.userId })
       throw redirect(url)
     },

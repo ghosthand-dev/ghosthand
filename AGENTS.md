@@ -171,6 +171,20 @@ this or another Mac's daemon /v1/leases/<mac>:42/tap?screentext=true <──WS�
 
 # Cloud phones (rented virtual iPhones)
 
+- **Sales switch:** `CLOUD_PHONE_SALES` in `website/wrangler.jsonc` must be `open` for public
+  Checkout, including renewal of a canceled phone. Both environments default to `closed`.
+  Signed-in users in `CLOUD_ADMINS` can still buy and renew for production testing. Check the
+  authenticated user id, never an email or id supplied in the request. This is normal paid Checkout.
+  Existing phones, recurring charges, webhooks and billing portal access keep working.
+  This does not expire Checkout URLs already issued by Stripe. Before closing a launched
+  product, expire its open cloud Checkout sessions on every Stripe account too.
+- **Shared org reads:** `getPersonalOrg` never loads cloud phones. Dashboard and checkout
+  use `getCloudPhones`; discovery checks cloud subscriptions before querying cloud tables.
+- **Preview deploy never migrates production.** It checks the shared database ledger with
+  `website/scripts/check-migrations.ts` and stops on missing or changed migrations. Review
+  migrations and run `pnpm db:migrate:prod` explicitly only when authorized. `deploy:prod`
+  still applies migrations. A closed sales switch does not remove cloud schema requirements.
+
 Customers rent a virtual iPhone ($49/month, one Stripe subscription per phone) and drive it with
 the same CLI, MCP, REST and phone tasks as a USB iPhone. Phones run on our own Macs (**hosts**).
 Each phone is pinned to one host forever: that host's disk holds the only copy of it, backed up

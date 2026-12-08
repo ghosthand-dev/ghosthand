@@ -56,6 +56,8 @@
     "STRADA_PROJECT_ID": "01M5N4Q0XZ7DS0WXCFEMHHY1PJ",
     // Telemetry environment, and which cloud hosts this Worker runs (cloud_host.environment).
     "ENVIRONMENT": "production",
+    // Close new and renewal Checkouts, not existing phones or billing management.
+    "CLOUD_PHONE_SALES": "closed",
     // User ids (comma-separated) whose API keys may call /api/cloud-admin (src/cloud/admin.ts).
     // Tommy's user id. Empty lets nobody in.
     "CLOUD_ADMINS": "py07gxavCgDY2ca2BkdS5JgCZkgNr0T1"
@@ -107,6 +109,7 @@
       "vars": {
         "STRADA_PROJECT_ID": "01M5N4Q0XZ7DS0WXCFEMHHY1PJ",
         "ENVIRONMENT": "preview",
+        "CLOUD_PHONE_SALES": "closed",
         "CLOUD_ADMINS": "py07gxavCgDY2ca2BkdS5JgCZkgNr0T1"
       },
       "secrets": {

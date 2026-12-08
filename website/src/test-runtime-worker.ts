@@ -1,6 +1,7 @@
 // This entry is bundled only by security tests, never by the website build.
 import { WorkerEntrypoint, env } from 'cloudflare:workers'
-import { getAuth } from './db.ts'
+import { getAuth, getPersonalOrg, requireSession } from './db.ts'
+import { cloudPhoneCheckoutUrl, cloudPhoneSalesOpen } from './lib/stripe.ts'
 import { GhosthandHub, getHub, isHubPath, routeHubRequest } from './tunnel.ts'
 import { cliApp } from './cli-api.ts'
 import { GhosthandTask, getTask } from './task.ts'
@@ -62,6 +63,15 @@ export class TestTask extends GhosthandTask {
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
+    if (url.pathname === '/__test/cloud-checkout') {
+      const session = await requireSession(request)
+      const org = await getPersonalOrg(session.userId)
+      return Response.json(await cloudPhoneCheckoutUrl({ org, userId: session.userId, email: session.user.email, returnUrl: url.origin, cloudPhoneId: url.searchParams.get('phone') ?? undefined }))
+    }
+    if (url.pathname === '/__test/cloud-sales') {
+      const session = await requireSession(request)
+      return Response.json({ open: cloudPhoneSalesOpen(session.userId) })
+    }
     if (url.pathname === '/__test/store-authorize') {
       const target = await authorizePhone(request)
       return target instanceof Response ? target : Response.json({ phoneId: target.phoneId })

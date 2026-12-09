@@ -303,7 +303,7 @@ website: @strada.sh/sdk <── src/telemetry.ts: initStrada, typed trackEvent, 
 ```
 
 - **Errors handled inline must still be reported**: `captureException` (website) or `Telemetry.capture` (daemon), with a `handler` or `route` tag. Never swallow one with only `console.error` or `daemonLog`.
-- Do not capture errors you rethrow on the website: Spiceflow records them on its spans (its `tracer`), also for server actions, and `/mcp`, `/macs`, `/tunnel/*` run inside `startSpan` (server.tsx). Durable Object alarms and WebSocket messages go through `reportErrors`. To show a message from a server action, throw an error with a 4xx `status`: Spiceflow does not record it.
+- Do not capture errors you rethrow on the website: Spiceflow records them on its spans (its `tracer`), also for server actions, and `/mcp`, `/macs`, `/tunnel/*` run inside `startSpan` (server.tsx). Durable Object alarms and WebSocket messages go through `reportErrors`. To show a message from a server action without an error report, `throw json({ message }, { status: 400 })`: Spiceflow records thrown errors even with a 4xx status, but not thrown Responses.
 - In the daemon, API and MCP errors go to Strada only when they are `internal-error` or `recording-failed` (`Telemetry.captureIfUnexpected`): the other codes are expected answers.
 - **Product events are typed**: add them to `WebsiteEvents` (telemetry.ts) or `Telemetry.Event` (telemetry.swift), never `track()` with a free string. Properties are ids, counts, names and booleans: never prompts, typed text, screen text or tokens. Update the Telemetry section of website/src/docs/privacy.mdx when what is sent changes.
 - The daemon never ships a Strada token (ingest is anonymous); `STRADA_TOKEN` is a website secret in Sigillo.

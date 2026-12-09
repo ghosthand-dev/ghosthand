@@ -3,7 +3,7 @@
 // rename a cloud phone.
 'use server'
 
-import { getActionRequest, parseFormData, redirect } from 'spiceflow'
+import { getActionRequest, json, parseFormData, redirect } from 'spiceflow'
 import { router } from 'spiceflow/react'
 import { z } from 'zod'
 import * as orm from 'drizzle-orm'
@@ -68,9 +68,9 @@ export async function signOutMac(formData: FormData) {
   throw redirect('/dashboard')
 }
 
-/** A message for the user, shown by the form's ErrorBoundary. Spiceflow does not record 4xx errors on its span. */
-class FormError extends Error {
-  readonly status = 400
+/** A message for the user, shown by the form's ErrorBoundary. A thrown Response is not an error report. */
+function formError(message: string): Response {
+  return json({ message }, { status: 400 })
 }
 
 const deviceRowForm = z.object({ orgDeviceId: z.string().min(1) })
@@ -101,7 +101,7 @@ export async function renameCloudPhone(formData: FormData) {
     .set({ name, updatedAt: new Date() })
     .where(orm.and(orm.eq(schema.cloudPhone.cloudPhoneId, cloudPhoneId), orm.eq(schema.cloudPhone.orgId, org.orgId)))
     .returning()
-  if (!renamed.length) throw new FormError('This cloud phone is not in your account.')
+  if (!renamed.length) throw formError('This cloud phone is not in your account.')
   throw redirect('/dashboard')
 }
 
@@ -115,10 +115,10 @@ export async function requestSourceAccessAction(formData: FormData) {
   const { login } = parseFormData(sourceAccessForm, formData)
   const org = await getPersonalOrg(session.userId)
   if (!entitlementFor({ subscriptions: org.subscriptions, now: new Date() }).sourceAccess) {
-    throw new FormError('Source access comes with ghosthand Pro. Subscribe first.')
+    throw formError('Source access comes with ghosthand Pro. Subscribe first.')
   }
   const user = await findGithubUser(login, request.signal)
-  if (!user) throw new FormError(`No GitHub account named ${login}.`)
+  if (!user) throw formError(`No GitHub account named ${login}.`)
   await requestSourceAccess({ orgId: org.orgId, user, signal: request.signal })
   throw redirect('/dashboard')
 }

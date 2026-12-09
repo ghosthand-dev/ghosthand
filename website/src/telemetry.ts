@@ -2,9 +2,9 @@
 // Durable Objects. Every module imports the SDK calls from here, so the SDK is initialized at
 // module scope before Spiceflow creates its first span, also in tests and Durable Objects.
 //
-//   Spiceflow routes, pages ─────────── span exceptions (spiceflowTracer) ───────┐
+//   Spiceflow routes, pages, actions ── span exceptions (spiceflowTracer) ───────┐
 //   /mcp, /macs, /tunnel/upstream ───── startSpan (server.tsx) ──────────────────┤
-//   alarms, WS messages, actions ────── reportErrors() ──────────────────────────┼─▶ project `ghosthand`
+//   DO alarms, WS messages ──────────── reportErrors() ──────────────────────────┼─▶ project `ghosthand`
 //   errors handled inline ───────────── captureException() ──────────────────────┤   service ghosthand-website
 //   product events ──────────────────── trackEvent() ────────────────────────────┘
 //
@@ -93,12 +93,10 @@ export function trackEvent<Name extends keyof WebsiteEvents>(name: Name, propert
   void strada.track(name, properties, options)
 }
 
-/** Code whose errors no span records: Durable Object alarms and WebSocket messages, and server
- *  actions (Spiceflow returns their errors to the page without recording them). Reports the
- *  error, then rethrows it, so the runtime or the page behaves as before. Thrown Responses
- *  (redirect, json) are control flow; errors with a 4xx status (better-auth APIError, form
- *  validation) are expected answers. */
-// TODO: drop it for server actions once Spiceflow records their errors on its span.
+/** Code that runs outside Spiceflow, so no span records its errors: Durable Object alarms and
+ *  WebSocket messages. Reports the error, then rethrows it, so the runtime behaves as before.
+ *  Thrown Responses are control flow and errors with a 4xx status are expected answers, the
+ *  same rule Spiceflow uses for its spans. */
 export async function reportErrors<T>(handler: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run()

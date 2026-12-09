@@ -124,7 +124,7 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   })
   const lease = acquired.body.id as string
   // The boot turned Auto-Lock off, so the screen stays on between commands.
-  expect(host.autoLockSeconds).toEqual([0])
+  expect(host.autoLockSeconds).toEqual([2_147_483_647])
   // Its sound plays nowhere: mute is true already, unmute cannot be.
   expect(await a.tool('mute', { lease })).toMatchInlineSnapshot(`
     {
@@ -249,7 +249,7 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   expect(await (await a.api(`/leases/${lease}/lock`, { method: 'POST' })).json()).toEqual({ message: 'locked', logs: [] })
   const dark = await a.api(`/leases/${lease}/screenshot`)
   expect([dark.status, ((await dark.json()) as { code: string }).code]).toEqual([409, 'device-locked'])
-  // The lock button toggles: a second lock must not light the screen again.
+  // Safe to repeat: a second lock keeps the screen off.
   expect(await (await a.api(`/leases/${lease}/lock`, { method: 'POST' })).json()).toEqual({ message: 'already locked', logs: [] })
   expect(await a.tool('screentext', { lease })).toMatchInlineSnapshot(`
     {

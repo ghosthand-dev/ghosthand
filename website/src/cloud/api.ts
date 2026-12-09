@@ -385,17 +385,15 @@ export function wake(ctx: Ctx, { lease, after }: { lease: string; after: After }
   return input(ctx, { lease, command: 'wake', after, prepare: async () => ({ input: { kind: 'wake' }, message: 'woke the screen' }) })
 }
 
-/** The lock button toggles the screen, and on an off screen it lights it: read the screen
- *  first, press only when it is on. */
+/** Turns the screen off, and the cloud iPhone stops running on its machine until a command needs
+ *  it again (wake, unlock, any input, apps, info): apps in the background stop too. Screenshots
+ *  and screen text leave it stopped and answer device-locked. Safe to repeat. */
 export async function lock(ctx: Ctx, { lease }: { lease: string }): Promise<ActionResult | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'lock' })
   if (phone instanceof Error) return phone
-  const screen = await ask({ phone, op: 'screenshot', run: () => phone.device.screenshot({ settle: false, signal: phone.signal }), describe: screenAttributes })
-  if (screen instanceof Error) return screen
-  if (screen.screenOff) return { message: 'already locked', logs: [] }
-  const pressed = await ask({ phone, op: 'send', run: () => phone.device.send({ input: { kind: 'lock' }, settle: false, signal: phone.signal }) })
-  if (pressed instanceof Error) return pressed
-  return { message: 'locked', logs: [] }
+  const locked = await ask({ phone, op: 'lock', run: () => phone.device.lock({ signal: phone.signal }), describe: (r) => ({ 'cloud.pressed': r.pressed }) })
+  if (locked instanceof Error) return locked
+  return { message: locked.pressed ? 'locked' : 'already locked', logs: [] }
 }
 
 export function unlock(ctx: Ctx, { lease, passcode, after }: { lease: string; passcode: string; after: After }) {

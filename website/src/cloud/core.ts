@@ -74,6 +74,7 @@ export type Template = {
 /** What a phone is, by the template it was made from (cloud_phone.template). */
 export const TEMPLATES: Record<string, Template> = {
   '070b8b292f54': { model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', screen: { width: 393, height: 852 } },
+  'f87defb8ca20': { model: 'iPhone17,3', modelName: 'iPhone 16', iosVersion: '27.0.1', screen: { width: 393, height: 852 } },
 }
 
 /** The oldest iOS of any template: a catalog app has one file, so it picks versions every phone may run. */
@@ -83,7 +84,7 @@ export const FLEET_IOS = Object.values(TEMPLATES).map((template) => template.ios
 export const CATALOG_FILES_PATH = '/api/cli/apps/files'
 
 /** The template of new phones. Every host must hold it before a deploy selects it. */
-export const DEFAULT_TEMPLATE = '070b8b292f54'
+export const DEFAULT_TEMPLATE = 'f87defb8ca20'
 
 export function templateInfo(key: string): Template {
   const template = TEMPLATES[key]

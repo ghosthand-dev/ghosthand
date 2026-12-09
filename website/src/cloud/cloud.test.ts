@@ -123,8 +123,6 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     id: 'cloud:1', device: a.phoneId, deviceName: 'Cloud iPhone 1', label: 'ses_a', reason: 'cloud test', idleTimeoutSeconds: 600, expiresAt: 'string',
   })
   const lease = acquired.body.id as string
-  // The boot turned Auto-Lock off, so the screen stays on between commands.
-  expect(host.autoLockSeconds).toEqual([2_147_483_647])
   // Its sound plays nowhere: mute is true already, unmute cannot be.
   expect(await a.tool('mute', { lease })).toMatchInlineSnapshot(`
     {

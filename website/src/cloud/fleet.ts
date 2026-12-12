@@ -5,7 +5,8 @@
 //
 //   acquire ──> decide(): one transaction, the phone row FOR UPDATE ──> lease, or a start or
 //               a stop committed ──> waitUntil(advance()): the host call ──> poll, decide again
-//   each command ──> useLease(): one UPDATE ... RETURNING, joined to the org and subscription
+//   power ──> requestPower(): commit stop and lease together, then advance on the pinned host
+//   other commands ──> useLease(): one UPDATE ... RETURNING, joined to the org and subscription
 //   cron ──> runFleetCron(): host status, advance() for every pinned phone
 //
 // A phone is pinned to one host forever (scheduler.ts rule 1): its VM lives only on that host's
@@ -55,7 +56,7 @@ export type AcquireResult = { ok: true; lease: LeaseView } | { ok: false; code: 
 export type FleetPhone = { phoneId: string; name: string; template: string; allowed: boolean; online: boolean; state: PhoneState; lease?: LeaseInfo }
 
 /** What an input route needs for a live lease: the phone and where to reach it. */
-export type LeaseTarget = { phoneId: string; template: string; address: string }
+export type LeaseTarget = { phoneId: string; template: string; address: string; expiresAt: number }
 
 type LeaseRow = typeof schema.cloudLease.$inferSelect
 type HostRow = typeof schema.cloudHost.$inferSelect
@@ -124,7 +125,7 @@ export async function listPhones({ orgId }: { orgId: string }): Promise<FleetPho
 type AcquireInput = { orgId: string; phoneId: string; label?: string; reason: string; idleTimeoutS: number; waitS?: number; force?: boolean }
 
 type Decision =
-  | { kind: 'lease'; lease: LeaseView }
+  | { kind: 'lease'; lease: LeaseView; replaced?: { n: number; address: string } }
   | { kind: 'reject'; code: RejectCode; detail: string }
   | { kind: 'leased'; holder: LeaseRow }
   /** `advance`: phones whose state this decision changed: their host calls run after commit. */
@@ -144,7 +145,10 @@ export async function acquire(input: AcquireInput & { signal: AbortSignal }): Pr
     if (progress?.lost) return { ok: false, code: 'no-device', detail: PHONE_LOST_DETAIL }
     hostError = progress?.error ?? hostError
     const decision = await decide({ ...input, hostAnswered: progress?.answered ?? false })
-    if (decision.kind === 'lease') return { ok: true, lease: decision.lease }
+    if (decision.kind === 'lease') {
+      if (decision.replaced) waitUntil(releaseRecording({ ...decision.replaced, phoneId: input.phoneId }))
+      return { ok: true, lease: decision.lease }
+    }
     if (decision.kind === 'reject') return { ok: false, code: decision.code, detail: decision.detail }
     if (decision.kind === 'leased' && input.waitS === undefined) {
       return { ok: false, code: 'device-leased', detail: `the cloud iPhone is in use by ${describeHolder(decision.holder)}. Decide first: if that task is still active, give up or tell the user the iPhone is busy.` }
@@ -188,7 +192,7 @@ function decide(input: AcquireInput & { hostAnswered: boolean }): Promise<Decisi
     // Lock every unended lease, expired ones too: a command renewing one at its expiry commits
     // first, and the liveness read below sees its new last_used_at.
     await tx.select({ n: lease.cloudLeaseId }).from(lease).where(orm.and(orm.eq(lease.cloudPhoneId, phoneId), orm.isNull(lease.endedAt))).for('update')
-    const [live] = await tx.select().from(lease).where(orm.and(orm.eq(lease.cloudPhoneId, phoneId), liveLease)).orderBy(orm.desc(lease.cloudLeaseId)).limit(1)
+    const live = (await tx.select().from(lease).where(orm.and(orm.eq(lease.cloudPhoneId, phoneId), liveLease)).orderBy(orm.desc(lease.cloudLeaseId)).limit(1)).at(0)
     if (live && !input.force) return { kind: 'leased', holder: live }
 
     // Its host did not answer just now, nor the cron for a while: nothing there starts, stops or
@@ -202,6 +206,7 @@ function decide(input: AcquireInput & { hostAnswered: boolean }): Promise<Decisi
       const view = leaseInfo(created!)
       return {
         kind: 'lease',
+        replaced: live && row.home ? { n: live.cloudLeaseId, address: row.home.address } : undefined,
         lease: {
           n: created!.cloudLeaseId, phoneId, label: view.label, reason: view.reason, idleTimeoutS: created!.idleTimeoutS,
           expiresAt: view.expiresAt, ...(live ? { replaced: leaseInfo(live) } : {}),
@@ -252,31 +257,86 @@ function idleSince() {
       from ${lease} where ${lease.cloudPhoneId} = ${phone.cloudPhoneId})) end`
 }
 
+async function releaseRecording({ n, phoneId, address }: { n: number; phoneId: string; address: string }) {
+  const result = await hostAt(address).phone(phoneId).releaseRecording({ n, signal: AbortSignal.timeout(POLL_TIMEOUT_MS) })
+  if (result instanceof Error) captureException(result, { tags: { handler: 'cloud.releaseRecording' } })
+}
+
 /** False when the lease had already ended. */
 export async function release({ orgId, n }: { orgId: string; n: number }): Promise<boolean> {
+  const { rows } = await getDb().execute<{ cloud_phone_id: string; address: string | null }>(orm.sql`
+    update ${lease} set ended_at = now()
+    from ${phone} left join ${host} on ${host.slug} = ${phone.hostSlug}
+    where ${lease.cloudLeaseId} = ${n} and ${liveLease}
+      and ${phone.cloudPhoneId} = ${lease.cloudPhoneId} and ${phone.orgId} = ${orgId}
+    returning ${phone.cloudPhoneId}, ${host.address}`)
+  const ended = rows.at(0)
+  if (ended?.address) waitUntil(releaseRecording({ n, phoneId: ended.cloud_phone_id, address: ended.address }))
+  return !!ended
+}
+
+/** Lock the phone before its lease, as in decide(). A concurrent release or forced acquire
+ *  that ended this lease prevents the stop. Only restart keeps a lease through stopping. */
+export async function requestPower({ orgId, n, action, signal }: {
+  orgId: string; n: number; action: 'restart' | 'shutdown'; signal: AbortSignal
+}) {
   const db = getDb()
-  const ended = await db.update(lease).set({ endedAt: orm.sql`now()` })
-    .where(orm.and(
-      orm.eq(lease.cloudLeaseId, n), liveLease,
-      orm.exists(db.select({ id: phone.cloudPhoneId }).from(phone).where(orm.and(orm.eq(phone.cloudPhoneId, lease.cloudPhoneId), orm.eq(phone.orgId, orgId)))),
-    ))
-    .returning()
-  return ended.length > 0
+  const { rows } = await db.execute<{ cloud_phone_id: string }>(orm.sql`
+    with target as (
+      select ${phone.cloudPhoneId} from ${phone}
+      join ${lease} on ${lease.cloudPhoneId} = ${phone.cloudPhoneId}
+      join ${schema.subscription} on ${schema.subscription.subscriptionId} = ${phone.subscriptionId}
+      join ${host} on ${host.slug} = ${phone.hostSlug}
+      where ${lease.cloudLeaseId} = ${n} and ${phone.orgId} = ${orgId} and ${host.environment} = ${environment()}
+        and ${phone.state} = 'running' and ${schema.subscription.status} in (${allowedStatuses})
+      for update of ${phone}
+    ), holder as (
+      update ${lease} set last_used_at = now(), last_command = ${action},
+        ended_at = ${action === 'shutdown' ? orm.sql`now()` : orm.sql`null`}
+      where ${lease.cloudLeaseId} = ${n} and ${lease.cloudPhoneId} in (select cloud_phone_id from target) and ${liveLease}
+      returning ${lease.cloudPhoneId}
+    )
+    update ${phone} set state = 'stopping', state_changed_at = now(), updated_at = now()
+    where ${phone.cloudPhoneId} in (select cloud_phone_id from holder)
+    returning ${phone.cloudPhoneId}`)
+  const phoneId = rows[0]?.cloud_phone_id
+  if (!phoneId) return 'invalid'
+  if (action === 'shutdown') {
+    waitUntil(advance(phoneId))
+    return 'stopping'
+  }
+
+  // Drive the same transitions as the cron. A disconnected caller leaves no local job.
+  const deadline = Date.now() + DEFAULT_START_WAIT_S * SECOND_MS
+  while (!signal.aborted && Date.now() < deadline) {
+    const work = advance(phoneId)
+    waitUntil(work)
+    const progress = await untilDeadline(work, deadline)
+    if (progress?.lost) return 'lost'
+    const [current] = await db.select({ state: phone.state }).from(phone)
+      .innerJoin(lease, orm.eq(lease.cloudPhoneId, phone.cloudPhoneId))
+      .where(orm.and(orm.eq(lease.cloudLeaseId, n), liveLease))
+    if (!current) return 'invalid'
+    if (current.state === 'running') return 'running'
+    await sleep({ ms: ACQUIRE_POLL_MS, signal })
+  }
+  return 'pending'
 }
 
 /** The running phone of a live lease of this org, in one statement; it restarts the idle timeout.
  *  Another org's number, an ended subscription or a stopped VM all answer null. */
 export async function useLease({ orgId, n, command }: { orgId: string; n: number; command: string }): Promise<LeaseTarget | null> {
-  const { rows } = await getDb().execute<{ cloud_phone_id: string; template: string; address: string }>(orm.sql`
+  const { rows } = await getDb().execute<{ cloud_phone_id: string; template: string; address: string; expires: string }>(orm.sql`
     update ${lease} set last_used_at = now(), last_command = ${command}
     from ${phone}
     join ${schema.subscription} on ${schema.subscription.subscriptionId} = ${phone.subscriptionId}
     join ${host} on ${host.slug} = ${phone.hostSlug}
     where ${lease.cloudLeaseId} = ${n} and ${lease.cloudPhoneId} = ${phone.cloudPhoneId} and ${phone.orgId} = ${orgId}
       and ${liveLease} and ${phone.state} = 'running' and ${schema.subscription.status} in (${allowedStatuses})
-    returning ${phone.cloudPhoneId}, ${phone.template}, ${host.address}`)
-  const row = rows[0]
-  return row ? { phoneId: row.cloud_phone_id, template: row.template, address: row.address } : null
+    returning ${phone.cloudPhoneId}, ${phone.template}, ${host.address},
+      extract(epoch from ${lease.lastUsedAt}) + ${lease.idleTimeoutS} as expires`)
+  const row = rows.at(0)
+  return row ? { phoneId: row.cloud_phone_id, template: row.template, address: row.address, expiresAt: Number(row.expires) * SECOND_MS } : null
 }
 
 // ── moving phones forward ──
@@ -328,7 +388,9 @@ async function pollHost({ db, row, signal }: { db: Db; row: HostRow; signal: Abo
 async function step({ db, row, hostRow, report, signal }: {
   db: Db; row: typeof schema.cloudPhone.$inferSelect; hostRow: HostRow; report: HostPhone | undefined; signal: AbortSignal
 }): Promise<Omit<Progress, 'answered'>> {
-  const next = reconcile({ phone: { state: row.state, ran: row.firstRunAt !== null }, report })
+  const leased = row.state === 'stopping' && report?.state === 'stopped' &&
+    (await db.select({ n: lease.cloudLeaseId }).from(lease).where(orm.and(orm.eq(lease.cloudPhoneId, row.cloudPhoneId), liveLease)).limit(1)).length > 0
+  const next = reconcile({ phone: { state: row.state, ran: row.firstRunAt !== null, leased }, report })
   const lost = next.lost ? { lost: true as const, error: `${hostRow.slug} no longer has this phone` } : {}
   if (!next.state && !next.ran && !next.call) return { error: report?.error, ...lost }
   const written = await db.update(phone)

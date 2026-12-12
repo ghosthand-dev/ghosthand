@@ -1,5 +1,5 @@
 /** Reads a body up to `limit` bytes, and stops at once above it: a chunked body has no Content-Length to check. */
-export async function readBounded(request: Request, limit: number): Promise<Uint8Array | 'too-large'> {
+export async function readBounded(request: Request | Response, limit: number): Promise<Uint8Array | 'too-large'> {
   const chunks: Uint8Array[] = []
   let size = 0
   if (request.body) {

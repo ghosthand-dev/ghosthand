@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand photo delete"
 sidebarTitle: "photo delete"
-description: "Delete photos from the iPhone's Photos library by file name (from photo list), over USB"
+description: "Delete items from Photos by file name (from photo list)"
 ---
 
 ## Usage
@@ -15,10 +15,10 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Uses ImageCaptureCore, like Image Capture.app, so Photos forgets the photo too.
-Permanent: it skips Recently Deleted.
 Only delete photos you made (e.g. screenshots); ask the user before deleting theirs.
 The iPhone must be unlocked.
+- Cloud iPhones: confirm deletion on the phone and check `photo list` before retrying.
+- USB iPhones: ImageCaptureCore deletes permanently, skipping Recently Deleted.
 - iCloud Photos on: iOS refuses every USB delete (permission-denied). Delete the photo
   in the Photos app on the iPhone instead, or tell the user it is left over.
 

@@ -24,9 +24,8 @@ the upload does not touch the iPhone. Then open the link in Safari (examples abo
 - Text with emoji or other scripts (`type` has no key for them): write it to a .txt
   file (UTF-8, up to 1 MB) and upload it. The page shows the text and a Copy button.
   Tap Copy (it turns into Copied), open the app, tap the field, then `key cmd+v`.
-- Needs this Mac signed in to ghosthand.dev (like acquire). The link works on any
-  iPhone, also one plugged into another Mac.
-- At most 2 GB. The link expires after 1 day; anyone with it can download the file.
+- Sign in to ghosthand.dev. The link works on any iPhone. Anyone with it can
+  download the file for 1 day. Limit: 2 GB on a local Mac, 100 MB remotely.
 - The file name keeps its extension, which tells iOS the type (clip.mp4, a.jpg).
 - MCP: send data (base64, up to about 3 MB) and name (e.g. clip.mp4), never a Mac path.
 - Offline, or bigger files: `file push` into VLC, see https://ghosthand.dev/docs/send-media

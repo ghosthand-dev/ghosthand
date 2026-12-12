@@ -32,6 +32,10 @@ const PROBLEMS: Partial<Record<ProblemCode, [status: number, title: string]>> = 
   'no-device': [404, 'No iPhone connected'],
   'multiple-devices': [409, 'Several iPhones connected'],
   'device-locked': [409, 'iPhone locked'],
+  'permission-denied': [403, 'Permission required'],
+  'recording-active': [409, 'Recording already running'],
+  'no-recording': [404, 'No recording'],
+  'recording-failed': [500, 'Recording failed'],
   'text-not-found': [404, 'Text not on screen'],
   'wait-text-timeout': [504, 'Expected text did not appear'],
   'lease-invalid': [403, 'Lease not valid'],
@@ -92,14 +96,23 @@ export function templateInfo(key: string): Template {
   return template
 }
 
+/** All current cloud panels have three native pixels per point. Round each axis like the daemon. */
+export function screenSpace(screen: { width: number; height: number }, scale?: number) {
+  const factor = scale === undefined ? 1 : scale * 3
+  const width = Math.max(1, Math.round(screen.width * factor))
+  const height = Math.max(1, Math.round(screen.height * factor))
+  return { width, height, sx: width / screen.width, sy: height / screen.height }
+}
+
 /** A phone's text blocks (box centers in points) as daemon lines (top-left corners, rounded), top
  *  to bottom, then left to right. Daemon: `OCR.textLines`; daemon-parity.json checks both. */
-export function ocrScreen({ blocks, screen }: { blocks: TextBlock[]; screen: { width: number; height: number } }): ScreenText {
+export function ocrScreen({ blocks, screen, scale }: { blocks: TextBlock[]; screen: { width: number; height: number }; scale?: number }): ScreenText {
+  const { width, height, sx, sy } = screenSpace(screen, scale)
   const lines = blocks.map((b) => ({
-    text: b.text, x: Math.round(b.x - b.width / 2), y: Math.round(b.y - b.height / 2),
-    width: Math.round(b.width), height: Math.round(b.height), confidence: b.confidence,
+    text: b.text, x: Math.round((b.x - b.width / 2) * sx), y: Math.round((b.y - b.height / 2) * sy),
+    width: Math.round(b.width * sx), height: Math.round(b.height * sy), confidence: b.confidence,
   })).sort((a, b) => a.y - b.y || a.x - b.x)
-  return { width: screen.width, height: screen.height, lines }
+  return { width, height, lines }
 }
 
 export type WaitText = { text: string; timeoutMs: number }

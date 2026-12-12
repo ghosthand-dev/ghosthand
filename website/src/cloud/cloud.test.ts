@@ -16,7 +16,6 @@ let host: Awaited<ReturnType<typeof fakeHost>>
 /** API key of a user in CLOUD_ADMINS, for the operator routes. */
 let adminKey: string
 beforeAll(async () => {
-  if (!process.env.AI_GATEWAY_API_KEY) throw new Error('AI_GATEWAY_API_KEY is missing: run `sigillo run -- pnpm test`')
   runtime = await startTestRuntime()
   host = await fakeHost('fake', { slots: 2 })
   // The operator route scripts/cloud-host.ts calls, with an API key of a user in CLOUD_ADMINS.
@@ -110,6 +109,14 @@ test('every MCP tool is answered for cloud iPhones, supported or not', async () 
 
 test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B cannot reach it', async () => {
   const a = await renter('Cloud iPhone 1')
+  const caption = 'Cloud caption 🎥'
+  const shared = await a.tool('upload', { mac: 'cloud', name: 'caption.txt', data: Buffer.from(caption).toString('base64') })
+  expect(shared.isError).toBe(false)
+  const page = new URL(shared.content[0]!.split('\n')[0]!).pathname
+  expect(await (await runtime.worker.fetch(`${page}/file`)).text()).toBe(caption)
+  const posted = await a.api('/uploads?name=caption.txt', { method: 'POST', body: caption })
+  expect(posted.status).toBe(201)
+  expect(await posted.json()).toMatchObject({ name: 'caption.txt', size: Buffer.byteLength(caption) })
   const macs = await (await runtime.worker.fetch('/macs', { headers: { authorization: `Bearer ${a.token}` } })).json()
   expect(macs).toEqual({ macs: [{ slug: 'cloud', name: 'Cloud', online: true }] })
   const { devices } = await (await a.api('/devices')).json() as { devices: object[] }
@@ -158,7 +165,19 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     }
   `)
   // The screen is read first, then the tap is sent with the screen settled on the host in the same call.
-  expect(host.lines).toEqual(tapByTextLines({ x: 80, y: 110 }))
+  expect(host.lines).toEqual(tapByTextLines({ x: 80, y: 110 }).map((line) => ({
+    ...line, lease: Number(lease.split(':')[1]), expires: expect.any(Number),
+  })))
+  // The same control in native pixels must land at the original point. Reject bad scales before input.
+  const nativeText = await (await a.api(`/leases/${lease}/text?scale=1`)).json()
+  expect(nativeText).toMatchObject({ width: 1179, height: 2556, lines: expect.arrayContaining([expect.objectContaining({ text: 'Settings', x: 60, y: 300 })]) })
+  expect(await a.tool('tap', { lease, x: 240, y: 330, scale: 1 })).toEqual({ content: ['tapped 240,330'], isError: false })
+  expect(host.lines.at(-1)).toMatchObject({ params: host.lines[1]!.params })
+  // An older host may still return a points-sized frame. Do not mix it with native OCR boxes.
+  expect((await a.api(`/leases/${lease}/screenshot?scale=1&screentext=true`)).status).toBe(409)
+  const beforeInvalidScale = host.lines.length
+  expect((await a.api(`/leases/${lease}/tap?scale=0`, { method: 'POST', body: JSON.stringify({ x: 1, y: 1 }) })).status).toBe(400)
+  expect(host.lines).toHaveLength(beforeInvalidScale)
   expect(await (await a.api(`/leases/${lease}/text`)).json()).toMatchInlineSnapshot(`
     {
       "height": 852,
@@ -192,15 +211,10 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     }
   `)
 
-  expect(await a.tool('list', {})).toMatchInlineSnapshot(`
-    {
-      "content": [
-        "mac cloud (Cloud):
-    cph_00000000000000000000000002  Cloud iPhone 1  iPhone 16 (iPhone17,3) iOS 27.0.1  (running)  [leased by "ses_a" for "cloud test": acquired 0s ago, last command screentext 0s ago, ends after 10m0s idle]",
-      ],
-      "isError": false,
-    }
-  `)
+  expect(await a.tool('list', {})).toEqual({
+    content: [`mac cloud (Cloud):\n${a.phoneId}  Cloud iPhone 1  iPhone 16 (iPhone17,3) iOS 27.0.1  (running)  [leased by "ses_a" for "cloud test": acquired 0s ago, last command screentext 0s ago, ends after 10m0s idle]`],
+    isError: false,
+  })
   expect(await a.tool('tap', { lease, text: 'General', screenshot: true, screentext: true })).toMatchInlineSnapshot(`
     {
       "content": [
@@ -222,20 +236,20 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
       "isError": false,
     }
   `)
-  expect(await a.tool('info', { lease })).toMatchInlineSnapshot(`
-    {
-      "content": [
-        "name: Cloud iPhone 1
-    udid: cph_00000000000000000000000002
-    model: iPhone 16 (iPhone17,3)
-    iOS: 27.0.1 (24A446)",
-      ],
-      "isError": false,
-    }
-  `)
+  expect(await a.tool('info', { lease })).toEqual({
+    content: [`name: Cloud iPhone 1\nudid: ${a.phoneId}\nmodel: iPhone 16 (iPhone17,3)\niOS: 27.0.1 (24A446)`],
+    isError: false,
+  })
   for (const args of [{ path: '/../report' }, { path: '/.hidden' }, { path: '/a\\b' }, { path: '/a', app: 'example' }, { path: '/a', data: '!!' }]) {
     const result = await a.tool('file-push', { lease, data: 'AA==', ...args })
     expect(result.content[0]).toMatch(/^error invalid-request:/)
+  }
+  const photo = 'IMG_0001-0123456789abcdef0123456789abcdef.png'
+  expect((await a.api(`/leases/${lease}/photos?limit=10001`)).status).toBe(400)
+  expect((await a.tool('photo-pull', { lease, last: 0 })).content[0]).toMatch(/^error invalid-request:/)
+  expect((await a.tool('file-pull', { lease, path: `/DCIM/../${photo}` })).content[0]).toMatch(/^error invalid-request:/)
+  for (const names of [[], [photo, photo], [photo, `/DCIM/${photo}`]]) {
+    expect((await a.tool('photo-delete', { lease, names })).content[0]).toMatch(/^error invalid-request:/)
   }
   const nested = await a.api(`/leases/${lease}/files/content?path=%2Fa%2Fb`, { method: 'PUT', body: 'test' })
   expect(nested.status).toBe(400)
@@ -251,14 +265,13 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
     const invalid = await a.api(`/leases/${lease}/files/content?path=/clip.mp4`, { method: 'PUT', headers, body: 'test' })
     expect(invalid.status).toBe(400)
   }
-  expect(await a.tool('file-list', { lease, path: '/' })).toMatchInlineSnapshot(`
-    {
-      "content": [
-        "error unsupported-in-mode: cloud iPhones support file push only. Open Files to browse or delete files.",
-      ],
-      "isError": true,
-    }
-  `)
+  for (const [tool, path] of [['file-list', '/Documents'], ['file-pull', '/../secret'], ['file-remove', '/'], ['file-remove', '/a/b']] as const) {
+    expect((await a.tool(tool, { lease, path })).content[0]).toMatch(/^error invalid-request:/)
+  }
+  for (const [route, method] of [['files', 'GET'], ['files', 'DELETE'], ['files/content', 'GET']] as const) {
+    const response = await a.api(`/leases/${lease}/${route}?app=example&path=/DCIM/a.jpg`, { method })
+    expect(response.status).toBe(400)
+  }
 
   // An off screen still shows its last frame on the host, so it gives no screenshot or text
   // until a wake, like a locked USB iPhone.
@@ -285,6 +298,11 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   const b = await renter('Cloud iPhone B')
   const leaseRow = () => runtime.sql('SELECT last_used_at, last_command FROM cloud_lease WHERE cloud_lease_id = 1')
   const before = await leaseRow()
+  expect((await b.api(`/leases/${lease}/photos`)).status).toBe(403)
+  expect((await b.api(`/leases/${lease}/files/content?path=/DCIM/${photo}`)).status).toBe(403)
+  expect((await b.tool('photo-delete', { lease, names: [photo] })).content[0]).toMatch(/^error lease-invalid:/)
+  expect((await b.api(`/leases/${lease}/recording/stop`, { method: 'POST' })).status).toBe(403)
+  expect((await b.tool('record-start', { lease })).content[0]).toContain('lease-invalid')
   expect((await b.api(`/leases/${lease}/files/content?path=/report.pdf`, { method: 'PUT', body: 'test' })).status).toBe(403)
   const stolen = await b.api(`/leases/${lease}/tap`, { method: 'POST', body: JSON.stringify({ x: 10, y: 10 }) })
   expect([stolen.status, (await stolen.json() as { code: string }).code]).toEqual([403, 'lease-invalid'])
@@ -328,6 +346,7 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
 }, 60_000)
 
 test('a phone task drives a cloud iPhone through the hub', async () => {
+  if (!process.env.AI_GATEWAY_API_KEY) throw new Error('AI_GATEWAY_API_KEY is missing: run `sigillo run -- pnpm test`')
   const c = await renter('Morse iPhone')
   const { body } = await c.acquire({ reason: 'task test' })
   const response = await c.api(`/leases/${body.id}/task`, {
@@ -515,6 +534,30 @@ test('a host runs as many phones as the slots it reports, and the admin view sho
   trio.slots = 4
   await cron()
   expect((await renters[3]!.acquire({ reason: 'room now' })).status).toBe(201)
+}, 60_000)
+
+test('restart keeps the pinned phone and lease; shutdown ends it before another acquire', async () => {
+  const a = await renter('Power iPhone')
+  host.slots += 1
+  await setHost(host, 'draining')
+  await runtime.sql(`UPDATE cloud_phone SET host_slug = $1 WHERE cloud_phone_id = $2`, [host.name, a.phoneId])
+  const { body } = await a.acquire({ reason: 'restart' })
+  const other = await renter('Other iPhone')
+  expect((await other.tool('shutdown', { lease: body.id })).isError).toBe(true)
+  const power = (action: string) => a.api(`/leases/${body.id}/power`, { method: 'POST', body: JSON.stringify({ action }) })
+  expect((await power('invalid')).status).toBe(400)
+  expect((await power('restart')).status).toBe(200)
+  expect(host.calls.slice(-2)).toEqual([`stop ${a.phoneId}`, `start ${a.phoneId}`])
+  expect((await a.api(`/leases/${body.id}/info`)).status).toBe(200)
+  const beforeShutdown = host.calls.length
+  const next = await a.acquire({ reason: 'power off', force: true })
+  expect((await power('shutdown')).status).toBe(403)
+  expect((await a.tool('shutdown', { lease: next.body.id })).isError).toBe(false)
+  expect((await a.api(`/leases/${next.body.id}/info`)).status).toBe(403)
+  const again = await a.acquire({ reason: 'start after shutdown' })
+  expect(again.status).toBe(201)
+  expect(host.calls.slice(beforeShutdown)).toEqual([`stop ${a.phoneId}`, `start ${a.phoneId}`])
+  expect((await a.api(`/leases/${again.body.id}/info`)).status).toBe(200)
 }, 60_000)
 
 // A malformed path is an invalid request, not a crash (the daemon reads it as an empty lease, 403).

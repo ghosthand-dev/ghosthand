@@ -6,14 +6,14 @@
 //   MCP tools for cloud:<n> (mcp.ts) ─────────────────────┘   │
 //   task tools (task.ts, slug `cloud`) ───────────────────────┘   └──> fleet.ts hostAt().phone() ──> the phone
 //
-// Coordinates are screen points on both sides (the phone's inputs and the daemon's default
-// scale). The website is the only tenant gate: only the routes below exist, never a raw host call.
+// Phone inputs are always in screen points. Convert client coordinates at the requested scale.
+// The website is the only tenant gate: only the routes below exist, never a raw host call.
 // Types come from the daemon's OpenAPI (src/generated/daemon-api.ts): ROUTES must name every
 // daemon route, as a handler or an unsupported reason. Pure logic shared with the daemon is in core.ts.
 // A host failure never reaches a tenant as it is (hostProblem): its detail goes to Strada.
 
 import { Buffer } from 'node:buffer'
-import { type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
+import { photoName, type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
 import { waitUntil } from 'cloudflare:workers'
 import { generateId, type UIMessage } from 'ai'
 import * as orm from 'drizzle-orm'
@@ -21,14 +21,15 @@ import * as schema from 'db/schema'
 import { z } from 'zod'
 import { getDb } from '../db.ts'
 import { readBounded } from '../lib/read-bounded.ts'
+import { REQUEST_BODY_MAX_BYTES, shareCloudFile } from '../uploads.ts'
 import type { components, paths } from '../generated/daemon-api.ts'
 import { getTask } from '../task.ts'
 import type { TaskPhone } from '../task-agent.ts'
 import { captureException, startSpan } from '../telemetry.ts'
-import { acquire as acquireLease, hostAt, listPhones, release as releaseLease, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
+import { acquire as acquireLease, hostAt, listPhones, release as releaseLease, requestPower, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
 import { ensurePhoneStore } from './phone-store.ts'
-import { CloudProblem, checkWaitText, finishTask, hasText, ocrScreen, pickText, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
+import { CloudProblem, checkWaitText, finishTask, hasText, ocrScreen, pickText, screenSpace, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
 
 type Schemas = components['schemas']
 export type Device = Schemas['Device']
@@ -41,7 +42,7 @@ const FILE_PART_BYTES = 8 * 1024 * 1024
 const MAX_FILE_BYTES = 2_000_000_000
 const MAX_MCP_BASE64_CHARS = 4 * 1024 * 1024 // 3 MiB decoded
 const MAX_FILENAME_BYTES = 240
-export const NO_FILE_ACCESS = 'cloud iPhones support file push only. Open Files to browse or delete files.'
+const MAX_SAVED_FILENAME_BYTES = 255 // Files can add a number to a duplicate upload.
 const OCR_POLL_MS = 150
 const DEFAULT_HOLD_MS = 1_000
 const DEFAULT_DRAG_MS = 1_000
@@ -55,7 +56,7 @@ const MAX_NAME_LENGTH = 100
 /** The phone takes points up to, not at, its far edges. */
 const EDGE_INSET = 0.5
 
-export type Ctx = { orgId: string; signal: AbortSignal }
+export type Ctx = { orgId: string; signal: AbortSignal; scale?: number }
 
 /** One of the org's cloud iPhones, with its model from the template. */
 export type CloudDevice = FleetPhone & { model: string; modelName: string; iosVersion: string }
@@ -64,7 +65,7 @@ export type CloudDevice = FleetPhone & { model: string; modelName: string; iosVe
 export type After = { waitText?: string; timeoutMs?: number; screenshot?: 'png' | 'jpeg'; screentext?: boolean; language?: string; fast?: boolean }
 
 /** The phone of a live lease: its operations, and the command they run for. */
-type Phone = LeaseTarget & { n: number; command: string; device: PhoneDriver; signal: AbortSignal }
+type Phone = LeaseTarget & { n: number; command: string; device: PhoneDriver; signal: AbortSignal; scale?: number }
 /** The last input of a command, sent with the screen request; what ran before it is done. */
 type FinalInput = { input: PhoneInput; message: string; logs?: string[] }
 
@@ -116,6 +117,19 @@ export async function release(ctx: Ctx, lease: string): Promise<string | CloudPr
   return await releaseLease({ orgId: ctx.orgId, n }) ? 'lease released' : 'lease was already ended (expired, released, or taken with --force)'
 }
 
+export async function power(ctx: Ctx, { lease, action }: { lease: string } & Schemas['PowerRequest']): Promise<string | CloudProblem> {
+  const n = parseLease(lease)
+  if (n instanceof Error) return n
+  const result = await requestPower({ ...ctx, n, action })
+  switch (result) {
+    case 'invalid': return new CloudProblem('lease-invalid', `lease ${leaseId(n)} is not active on a running cloud iPhone. Check list before acquiring it again.`)
+    case 'lost': return new CloudProblem('no-device', 'this cloud iPhone is no longer available. Contact support.')
+    case 'pending': return new CloudProblem('no-device', 'restart requested but not yet confirmed. Check list before sending more commands.')
+    case 'stopping': return 'shutdown requested; lease ended. Acquire the cloud iPhone to start it again.'
+    case 'running': return 'cloud iPhone restarted'
+  }
+}
+
 export function leaseId(n: number): string {
   return `${CLOUD_SLUG}:${n}`
 }
@@ -130,11 +144,12 @@ export function parseLease(lease: string): number | CloudProblem {
 }
 
 async function openLease(ctx: Ctx, { lease, command }: { lease: string; command: string }): Promise<Phone | CloudProblem> {
+  if (ctx.scale !== undefined && !(ctx.scale > 0 && ctx.scale <= 1)) return new CloudProblem('invalid-request', 'scale must be greater than 0 and at most 1 (1 = native pixels)')
   const n = parseLease(lease)
   if (n instanceof Error) return n
   const target = await useLease({ orgId: ctx.orgId, n, command })
   if (!target) return new CloudProblem('lease-invalid', `lease ${leaseId(n)} is unknown, expired or released. Acquire the cloud iPhone again.`)
-  return { ...target, n, command, device: hostAt(target.address).phone(target.phoneId), signal: ctx.signal }
+  return { ...target, n, command, device: hostAt(target.address).phone(target.phoneId, { n, expiresAt: target.expiresAt }), signal: ctx.signal, scale: ctx.scale }
 }
 
 /** A host failure as the tenant reads it. The error names hosts, paths and host methods, so it
@@ -173,21 +188,82 @@ function screenAttributes(screen: Screen): Attributes {
 
 // ── screen ──
 
-export type Screenshot = { data: string; width: number; height: number; screen?: ScreenText }
+export type Screenshot = { data: string; width: number; height: number; format: 'png' | 'jpeg'; screen?: ScreenText }
 
 /** An off screen keeps its last lit frame in the host's capture: an image or its text would
  *  show a screen that is not there. Like a locked USB iPhone, it gives none. */
 const NO_SPEAKER = 'cloud iPhones have no speaker, so their sound cannot be turned on: it plays nowhere'
 const SCREEN_OFF = 'the cloud iPhone\'s screen is off, so it has no screen to show. Wake it first (wake), then read the screen.'
 
-export async function screenshot(ctx: Ctx, { lease, settle, screentext, language }: { lease: string; settle?: boolean; screentext?: boolean; language?: string }): Promise<Screenshot | CloudProblem> {
+export async function screenshot(ctx: Ctx, { lease, settle, screentext, language, format }: { lease: string; settle?: boolean; screentext?: boolean; language?: string; format?: 'png' | 'jpeg' }): Promise<Screenshot | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'screenshot' })
   if (phone instanceof Error) return phone
-  const shot = await captureScreen(phone, { settle: settle ?? false })
+  const shot = await captureScreen(phone, { settle: settle ?? false, format })
   if (shot instanceof Error || !screentext) return shot
   const screen = await readScreen(phone, { language })
   if (screen instanceof Error) return screen
   return { ...shot, screen }
+}
+
+const MAX_RECORDING_FPS = 30
+const MAX_RECORDING_SECONDS = 300
+const INLINE_RECORDING_BYTES = 8 * 1024 * 1024
+const recordingErrors = {
+  'device-locked': SCREEN_OFF,
+  'recording-active': 'a recording is already running. Stop it first.',
+  'no-recording': 'no recording is waiting for this lease. Start a recording first.',
+  'recording-failed': 'could not finish the video. Try a shorter recording.',
+}
+
+export async function startRecording(ctx: Ctx, { lease, fps = MAX_RECORDING_FPS, maxDurationSeconds = MAX_RECORDING_SECONDS, audio }: {
+  lease: string; fps?: number; maxDurationSeconds?: number; audio?: boolean
+}): Promise<Schemas['Recording'] | CloudProblem> {
+  if (audio) return new CloudProblem('unsupported-in-mode', 'cloud recordings are silent. Set audio to false.')
+  if (!(fps >= 1 && fps <= MAX_RECORDING_FPS && maxDurationSeconds >= 1 && maxDurationSeconds <= MAX_RECORDING_SECONDS)) {
+    return new CloudProblem('invalid-request', `cloud recordings support 1...${MAX_RECORDING_FPS} fps and 1...${MAX_RECORDING_SECONDS} seconds`)
+  }
+  const phone = await openLease(ctx, { lease, command: 'record start' })
+  if (phone instanceof Error) return phone
+  const result = await ask({ phone, op: 'record-start', run: () => phone.device.startRecording({ fps, duration: maxDurationSeconds, signal: phone.signal }) })
+  if (result instanceof Error) return result
+  if (typeof result === 'string') return new CloudProblem(result, recordingErrors[result])
+  return { path: 'recording.mp4', audio: false, fps, startedAt: iso(result.started * 1_000), stopsAt: iso((result.started + maxDurationSeconds) * 1_000) }
+}
+
+export async function stopRecording(ctx: Ctx, { lease, inline = false }: { lease: string; inline?: boolean }): Promise<(Schemas['RecordingResult'] & { data?: string }) | CloudProblem> {
+  const phone = await openLease(ctx, { lease, command: 'record stop' })
+  if (phone instanceof Error) return phone
+  const result = await ask({ phone, op: 'record-stop', run: () => phone.device.stopRecording({ signal: phone.signal }) })
+  if (result instanceof Error) return result
+  if (typeof result === 'string') return new CloudProblem(result, recordingErrors[result])
+  const { id, ...summary } = result
+  // A fixed length lets R2 stream the file without buffering the whole movie in the Worker.
+  const stream = new FixedLengthStream(summary.bytes)
+  const writer = stream.writable.getWriter()
+  const send = async () => {
+    let offset = 0
+    while (offset < summary.bytes) {
+      const part = await phone.device.readRecording({ id, offset, signal: phone.signal })
+      if (part instanceof Error) throw part
+      const bytes = Buffer.from(part.data, 'base64')
+      await writer.write(bytes)
+      offset += bytes.length
+    }
+    await writer.close()
+  }
+  const receive = inline && summary.bytes <= INLINE_RECORDING_BYTES
+    ? new Response(stream.readable).arrayBuffer().then((bytes) => ({ path: 'recording.mp4', data: Buffer.from(bytes).toString('base64') }))
+    : shareCloudFile({ body: stream.readable, orgId: ctx.orgId, name: 'recording.mp4' }).then(({ url }) => ({ path: `${url}/file` }))
+  try {
+    const [delivery] = await Promise.all([receive, send()])
+    const consumed = await ask({ phone, op: 'record-consume', run: () => phone.device.consumeRecording({ id, signal: phone.signal }) })
+    if (consumed instanceof Error) return consumed
+    return { ...summary, audio: false, ...delivery }
+  } catch (error) {
+    await writer.abort(error).catch(() => undefined)
+    if (!phone.signal.aborted) captureException(error, { tags: { handler: 'cloud.recording' } })
+    return new CloudProblem('recording-failed', 'video delivery failed. Retry record stop while the lease is active.')
+  }
 }
 
 export async function screenText(ctx: Ctx, { lease, settle, language, waitText, timeoutMs }: { lease: string; settle?: boolean; language?: string; waitText?: string; timeoutMs?: number }): Promise<ScreenText | CloudProblem> {
@@ -206,16 +282,24 @@ export async function screenText(ctx: Ctx, { lease, settle, language, waitText, 
   return readScreen(phone, { language })
 }
 
-async function captureScreen(phone: Phone, { settle }: { settle: boolean }): Promise<Screenshot | CloudProblem> {
-  const reply = await ask({ phone, op: 'screenshot', run: () => phone.device.screenshot({ settle, signal: phone.signal }), describe: screenAttributes })
+async function captureScreen(phone: Phone, { settle, format }: { settle: boolean; format?: 'png' | 'jpeg' }): Promise<Screenshot | CloudProblem> {
+  const reply = await ask({ phone, op: 'screenshot', run: () => phone.device.screenshot({ settle, scale: phone.scale, format, signal: phone.signal }), describe: screenAttributes })
   if (reply instanceof Error) return reply
-  return screenshotOf(reply)
+  return screenshotOf(phone, reply)
 }
 
-function screenshotOf(screen: Screen): Screenshot | CloudProblem {
+function screenshotOf(phone: Phone, screen: Screen): Screenshot | CloudProblem {
   if (screen.screenOff) return new CloudProblem('device-locked', SCREEN_OFF)
-  const size = screen.image ? jpegSize(base64Bytes(screen.image)) : null
-  return size ? { data: screen.image!, ...size } : new CloudProblem('internal-error', 'the cloud iPhone sent no screen image')
+  if (!screen.image) return new CloudProblem('internal-error', 'the cloud iPhone sent no screen image')
+  const bytes = Buffer.from(screen.image, 'base64')
+  const png = bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71
+  const size = png ? { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) } : jpegSize(bytes)
+  if (!size) return new CloudProblem('internal-error', 'the cloud iPhone sent an unreadable screen image')
+  if (phone.scale !== undefined) {
+    const expected = screenSpace(templateInfo(phone.template).screen, phone.scale)
+    if (size.width !== expected.width || size.height !== expected.height) return new CloudProblem('unsupported-in-mode', 'the screen size does not match the requested scale. Omit scale and read the screen again.')
+  }
+  return { data: screen.image, format: png ? 'png' : 'jpeg', ...size }
 }
 
 async function readScreen(phone: Phone, { language }: { language?: string }): Promise<ScreenText | CloudProblem> {
@@ -223,7 +307,7 @@ async function readScreen(phone: Phone, { language }: { language?: string }): Pr
   const read = await ask({ phone, op: 'ocr', run: () => phone.device.ocr({ languages, signal: phone.signal }), describe: (r) => ({ 'cloud.screen_off': r.screenOff, 'ocr.blocks': r.blocks.length }) })
   if (read instanceof Error) return read
   if (read.screenOff) return new CloudProblem('device-locked', SCREEN_OFF)
-  return ocrScreen({ blocks: read.blocks, screen: templateInfo(phone.template).screen })
+  return ocrScreen({ blocks: read.blocks, screen: templateInfo(phone.template).screen, scale: phone.scale })
 }
 
 async function waitForText(ctx: Ctx, phone: Phone, { wait, language }: { wait: WaitText; language?: string }): Promise<ScreenText | CloudProblem> {
@@ -256,7 +340,7 @@ async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: stri
   if (final instanceof Error) return final
   // The host settles best on the input itself: it saw the screen before the input.
   const settle = !!after.screenshot && !wait
-  const reply = await ask({ phone, op: 'send', run: () => phone.device.send({ input: final.input, settle, fast: after.fast ?? false, signal: phone.signal }), describe: screenAttributes })
+  const reply = await ask({ phone, op: 'send', run: () => phone.device.send({ input: final.input, settle, scale: phone.scale, format: after.screenshot, fast: after.fast ?? false, signal: phone.signal }), describe: screenAttributes })
   if (reply instanceof Error) return reply
   // The input happened; only its screen is missing. Not the tenant's to read, but Strada's.
   if (reply.screenError) captureException(new Error(`no settled screen after ${command}: ${reply.screenError}`), { tags: { handler: 'cloud.phone', command } })
@@ -267,9 +351,9 @@ async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: stri
     if (found instanceof Error) return sent(found)
   }
   if (after.screenshot) {
-    const shot = wait ? await captureScreen(phone, { settle: true }) : screenshotOf(reply)
+    const shot = wait ? await captureScreen(phone, { settle: true, format: after.screenshot }) : screenshotOf(phone, reply)
     if (shot instanceof Error) return sent(shot)
-    result.screenshot = { format: 'jpeg', width: shot.width, height: shot.height, data: shot.data }
+    result.screenshot = shot
   }
   if (after.screentext) {
     const screen = await readScreen(phone, { language: after.language })
@@ -283,11 +367,12 @@ async function input(ctx: Ctx, { lease, command, after, prepare }: { lease: stri
  *  daemon's message. The far edges (x = width, y = height) are on the screen for the daemon but
  *  not for the phone, so they move just inside. */
 function screenPoint(phone: Phone, point: Point): Point | CloudProblem {
-  const { width, height } = templateInfo(phone.template).screen
+  const screen = templateInfo(phone.template).screen
+  const { width, height, sx, sy } = screenSpace(screen, phone.scale)
   if (!(point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height)) {
     return new CloudProblem('invalid-request', `point ${point.x},${point.y} is outside the ${width}x${height} screen`)
   }
-  return { x: Math.min(point.x, width - EDGE_INSET), y: Math.min(point.y, height - EDGE_INSET) }
+  return { x: Math.min(point.x / sx, screen.width - EDGE_INSET), y: Math.min(point.y / sy, screen.height - EDGE_INSET) }
 }
 
 export type TapInput = ({ x: number; y: number } | { text: string; index?: number }) & { clicks?: 1 | 2 | 3; holdMs?: number }
@@ -351,7 +436,7 @@ export async function scroll(ctx: Ctx, { lease, direction, ticks, at: point, aft
     lease, command: 'scroll', after,
     prepare: async (phone) => {
       const screen = templateInfo(phone.template).screen
-      const center = screenPoint(phone, point ?? { x: screen.width / 2, y: screen.height / 2 })
+      const center = point ? screenPoint(phone, point) : { x: screen.width / 2, y: screen.height / 2 }
       if (center instanceof Error) return center
       const swipes = scrollStrokes({ direction, ticks, center, screen })
         .map((s): PhoneInput => ({ kind: 'swipe', from: s.from, to: s.to, ms: s.durationMs }))
@@ -432,18 +517,138 @@ export async function listApps(ctx: Ctx, { lease, system }: { lease: string; sys
   }
 }
 
-export async function pushFile(ctx: Ctx, { lease, path, app, data }: { lease: string; path: string; app?: string; data: Request | string }): Promise<string | CloudProblem> {
+type FileArgs = { lease: string; path: string; app?: string }
+
+function dropName({ path, app, maxBytes = MAX_SAVED_FILENAME_BYTES }: { path: string; app?: string; maxBytes?: number }) {
   const name = path.slice(1)
   if (app !== undefined || !path.startsWith('/') || !name || name.startsWith('.') || name !== name.trim() ||
-      /[/\\:\p{Cc}\p{Cf}\p{Cs}]/u.test(name) || Buffer.byteLength(name) > MAX_FILENAME_BYTES) {
-    return new CloudProblem('invalid-request', 'use a single visible filename such as /report.pdf (up to 240 bytes), without folders or --app')
+      /[/\\:\p{Cc}\p{Cf}\p{Cs}]/u.test(name) || Buffer.byteLength(name) > maxBytes) {
+    return new CloudProblem('invalid-request', `use a single visible filename such as /report.pdf (up to ${maxBytes} bytes), without folders or --app`)
   }
+  return name
+}
+
+export async function listFiles(ctx: Ctx, { lease, path, app }: FileArgs): Promise<Schemas['FileList'] | CloudProblem> {
+  if (app !== undefined || path !== '/') return new CloudProblem('invalid-request', 'list / without --app for the cloud iPhone’s Files drop folder')
+  const phone = await openLease(ctx, { lease, command: 'file list' })
+  if (phone instanceof Error) return phone
+  const files = await ask({ phone, op: 'file-list', run: () => phone.device.listFiles({ signal: phone.signal }) })
+  if (files instanceof Error) return files
+  return { entries: files.sort((a, b) => a.name.localeCompare(b.name)).map(({ name, size, modified }) =>
+    ({ path: `/${name}`, type: 'file', size, modified: modified.toISOString() })) }
+}
+
+export async function removeFile(ctx: Ctx, args: FileArgs) {
+  const name = dropName(args)
+  if (name instanceof Error) return name
+  const phone = await openLease(ctx, { lease: args.lease, command: 'file remove' })
+  if (phone instanceof Error) return phone
+  const result = await ask({ phone, op: 'file-remove', run: () => phone.device.removeFile({ name, signal: phone.signal }) })
+  return result instanceof Error ? result : `removed ${args.path}`
+}
+
+export async function pullFile(ctx: Ctx, { lease, path, app }: FileArgs): Promise<Response | CloudProblem> {
+  if (app === undefined && path.startsWith(PHOTO_DIRECTORY)) return pullPhoto(ctx, { lease, path })
+  const name = dropName({ path, app })
+  if (name instanceof Error) return name
+  return downloadFile(ctx, { lease, name, kind: 'file' })
+}
+
+const MAX_PHOTOS = 10_000
+const DEFAULT_PHOTO_LIMIT = 20
+const PHOTO_DIRECTORY = '/DCIM/'
+
+export async function listPhotos(ctx: Ctx, { lease, limit = DEFAULT_PHOTO_LIMIT }: { lease: string; limit?: number }): Promise<Schemas['FileList'] | CloudProblem> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PHOTOS) return new CloudProblem('invalid-request', 'photo limit must be an integer from 1 to 10000')
+  const phone = await openLease(ctx, { lease, command: 'photo list' })
+  if (phone instanceof Error) return phone
+  const photos = await ask({ phone, op: 'photo-list', run: () => phone.device.listPhotos({ limit, signal: phone.signal }) })
+  if (photos instanceof Error) return photos
+  return { entries: photos.map(({ name, size, modified }) => ({ path: PHOTO_DIRECTORY + name, type: 'file', size, modified })) }
+}
+
+export async function deletePhotos(ctx: Ctx, { lease, names }: { lease: string; names: string[] }): Promise<string | CloudProblem> {
+  if (!names.length || names.length > MAX_PHOTOS || names.some((name) => !photoName.test(name)) || new Set(names).size !== names.length) {
+    return new CloudProblem('invalid-request', 'use distinct filenames from photo list, without /DCIM/')
+  }
+  const phone = await openLease(ctx, { lease, command: 'photo delete' })
+  if (phone instanceof Error) return phone
+  const result = await ask({ phone, op: 'photo-delete', run: () => phone.device.deletePhotos({ names, signal: phone.signal }) })
+  if (result instanceof Error) return result
+  if (result.pending) return new CloudProblem('permission-denied', 'deletion not confirmed. Review the Delete prompt on the iPhone, then run photo list to verify. Do not repeat photo delete.')
+  return `deleted ${names.length} ${names.length === 1 ? 'item' : 'items'} from Photos`
+}
+
+async function pullPhoto(ctx: Ctx, { lease, path }: { lease: string; path: string }): Promise<Response | CloudProblem> {
+  const name = path.slice(PHOTO_DIRECTORY.length)
+  if (!photoName.test(name)) return new CloudProblem('invalid-request', 'use the exact /DCIM/ path from photo list')
+  return downloadFile(ctx, { lease, name, kind: 'photo' })
+}
+
+async function downloadFile(ctx: Ctx, { lease, name, kind }: { lease: string; name: string; kind: 'file' | 'photo' }) {
+  const readPart = async (offset: number, version?: string) => {
+    const phone = await openLease(ctx, { lease, command: `${kind} pull` })
+    if (phone instanceof Error) return phone
+    if (kind === 'photo') return ask({ phone, op: 'photo-pull', run: () => phone.device.readPhoto({ name, offset, version, signal: phone.signal }) })
+    return ask({ phone, op: 'file-pull', run: () => phone.device.readFile({ name, offset, signal: phone.signal }) })
+  }
+  const first = await readPart(0)
+  if (first instanceof Error) return first
+  const { size, version } = first
+  let offset = first.bytes.length
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (offset) controller.enqueue(first.bytes)
+      if (offset === size) controller.close()
+    },
+    async pull(controller) {
+      const part = await readPart(offset, version)
+      if (part instanceof Error) return controller.error(part)
+      if (part.version !== version || part.size !== size) return controller.error(new CloudProblem('invalid-request', 'file changed. Restart file pull.'))
+      controller.enqueue(part.bytes)
+      offset += part.bytes.length
+      if (offset === size) controller.close()
+    },
+  }, { highWaterMark: 0 })
+  return new Response(body, { headers: {
+    'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(name),
+    'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',
+  } })
+}
+
+function decodeFile(data: string) {
+  if (data.length > MAX_MCP_BASE64_CHARS) return new CloudProblem('invalid-request', 'send up to 3 MiB over MCP. Use the CLI for larger files.')
+  const bytes = Buffer.from(data, 'base64')
+  if (bytes.toString('base64') !== data) return new CloudProblem('invalid-request', 'send data as standard base64')
+  return bytes
+}
+
+export async function upload(ctx: Ctx, { name, data }: { name: string; data: Request | string }): Promise<Schemas['Upload'] | CloudProblem> {
+  const file = dropName({ path: `/${name}` })
+  if (file instanceof Error) return new CloudProblem('invalid-request', 'send a single filename such as clip.mp4 without a folder')
+  const body = typeof data === 'string' ? decodeFile(data) : data.body
+  if (body instanceof Error) return body
+  const size = typeof data === 'string' ? data.length : Number(data.headers.get('content-length'))
+  if (!body || !Number.isSafeInteger(size) || size <= 0 || size > REQUEST_BODY_MAX_BYTES) {
+    return new CloudProblem('invalid-request', 'send a nonempty file with Content-Length, up to 100 MB')
+  }
+  try {
+    return await shareCloudFile({ body, orgId: ctx.orgId, name: file })
+  } catch (error) {
+    if (!ctx.signal.aborted) captureException(error, { tags: { handler: 'cloud.upload' } })
+    return new CloudProblem('internal-error', 'could not create the share link. Try again.')
+  }
+}
+
+export async function pushFile(ctx: Ctx, { lease, path, app, data }: FileArgs & { data: Request | string }): Promise<string | CloudProblem> {
+  const name = dropName({ path, app, maxBytes: MAX_FILENAME_BYTES })
+  if (name instanceof Error) return name
   const tooLarge = new CloudProblem('invalid-request', 'use the latest ghosthand CLI to send files up to 2 GB in parts of at most 8 MiB')
   let part: { id: string; offset: number; end: number; total: number } | undefined
   let encoded: string
   if (typeof data === 'string') {
-    if (data.length > MAX_MCP_BASE64_CHARS) return new CloudProblem('invalid-request', 'file-push accepts up to 3 MiB over MCP. Use the CLI for larger files.')
-    if (Buffer.from(data, 'base64').toString('base64') !== data) return new CloudProblem('invalid-request', 'send data as standard base64')
+    const bytes = decodeFile(data)
+    if (bytes instanceof Error) return bytes
     encoded = data
   } else {
     if (Number(data.headers.get('content-length')) > FILE_PART_BYTES) return tooLarge
@@ -555,6 +760,8 @@ const holdSchema = z.union([
   z.object({ text: z.string().min(1), index: z.number().int().min(1).optional(), durationMs: z.number().min(MIN_HOLD_MS).max(MAX_GESTURE_MS).optional() }).strict(),
 ])
 const BODIES = {
+  deletePhotos: z.object({ names: z.array(z.string()).min(1).max(MAX_PHOTOS) }).strict(),
+  recording: z.object({ path: z.string().optional(), fps: z.number().optional(), maxDurationSeconds: z.number().optional(), audio: z.boolean().optional() }).strict(),
   acquire: z.object({
     reason: z.string().min(1), device: z.string().min(1).optional(), mac: z.string().optional(), label: z.string().optional(),
     idleTimeoutSeconds: z.number().min(1).max(86_400).optional(), force: z.boolean().optional(), waitSeconds: z.number().min(1).max(3600).optional(),
@@ -567,6 +774,7 @@ const BODIES = {
   unlock: z.object({ passcode: z.string().min(1) }).strict(),
   mute: z.object({ muted: z.boolean() }).strict(),
   name: z.object({ name: z.string().min(1) }).strict(),
+  power: z.object({ action: z.enum(['restart', 'shutdown']) }).strict(),
   task: z.object({ prompt: z.string().min(1).optional(), task: z.string().optional() }).strict(),
 }
 
@@ -583,8 +791,6 @@ type RouteInput<R> = { ctx: Ctx; request: Request; query: URLSearchParams; param
 type Route<R> = ((input: RouteInput<R>) => Promise<Response | CloudProblem | object>) | { unsupported: string }
 
 const NO_MAC = 'cloud iPhones have no Mac: this route belongs to a Mac\'s daemon'
-const NO_PHOTOS = 'photos are not available on cloud iPhones yet'
-export const NO_NATIVE_SCREENSHOT = 'cloud iPhones have no native screenshot: their screen capture already shows system dialogs'
 
 /** Every daemon route: a missing or unknown one fails tsc, so a new daemon route needs a decision here. */
 const ROUTES: { [R in DaemonRoute]: Route<R> } = {
@@ -604,19 +810,29 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
   },
   'DELETE /v1/leases/{lease}': async ({ ctx, params }) => messageBody(await release(ctx, params.lease)),
   'GET /v1/leases/{lease}/screenshot': async ({ ctx, query, params, after }) => {
-    if (boolParam(query.get('native'))) return new CloudProblem('unsupported-in-mode', NO_NATIVE_SCREENSHOT)
-    const shot = await screenshot(ctx, { lease: params.lease, settle: boolParam(query.get('settle')), screentext: boolParam(query.get('screentext')), language: after.language })
+    // The cloud display already includes system dialogs. Native needs no Photos round trip.
+    const format = query.get('format') ?? 'png'
+    if (format !== 'png' && format !== 'jpeg') return new CloudProblem('invalid-request', 'format must be png or jpeg')
+    const shot = await screenshot(ctx, { lease: params.lease, settle: boolParam(query.get('settle')), screentext: boolParam(query.get('screentext')), language: after.language, format })
     if (shot instanceof Error) return shot
     // The size headers are required in every 200 of this route, also the JSON one.
     const size = { 'x-image-width': String(shot.width), 'x-image-height': String(shot.height) }
     if (shot.screen) {
-      const body = { screenshot: { format: 'jpeg', width: shot.width, height: shot.height, data: shot.data }, screen: shot.screen } satisfies Schemas['ScreenshotText']
+      const { screen, ...screenshot } = shot
+      const body = { screenshot, screen } satisfies Schemas['ScreenshotText']
       return Response.json(body, { headers: size })
     }
-    const headers: Record<string, string> = { 'content-type': 'image/jpeg', ...size }
-    if (query.get('format') === 'png') headers['x-note'] = 'cloud iPhones send JPEG screenshots'
+    const headers: Record<string, string> = { 'content-type': `image/${shot.format}`, ...size }
+    if (format === 'png' && shot.format !== 'png') headers['x-note'] = 'this cloud iPhone sends JPEG screenshots'
     return new Response(base64Bytes(shot.data), { headers })
   },
+  'POST /v1/leases/{lease}/recording/start': async ({ ctx, request, params }) => {
+    const body = await parseBody(request, BODIES.recording)
+    if (body instanceof Error) return body
+    const result = await startRecording(ctx, { lease: params.lease, ...body })
+    return result instanceof Error ? result : Response.json(result, { status: 201 })
+  },
+  'POST /v1/leases/{lease}/recording/stop': ({ ctx, params }) => stopRecording(ctx, { lease: params.lease }),
   'GET /v1/leases/{lease}/text': ({ ctx, query, params, after }) =>
     screenText(ctx, { lease: params.lease, settle: boolParam(query.get('settle')), language: after.language, waitText: after.waitText, timeoutMs: after.timeoutMs }),
   'POST /v1/leases/{lease}/tap': ({ ctx, request, params, after }) =>
@@ -666,25 +882,38 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     // Closing the stream stops the turn (stopOnCancel), like the daemon.
     return new Response(turn.stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'ghosthand-task': turn.taskId } })
   },
-  'POST /v1/leases/{lease}/recording/start': { unsupported: 'cloud iPhones cannot record video yet; take screenshots instead' },
-  'POST /v1/leases/{lease}/recording/stop': { unsupported: 'cloud iPhones cannot record video yet' },
   'GET /v1/leases/{lease}/assistive-touch': { unsupported: 'cloud iPhones take touches directly; there is no AssistiveTouch pointer' },
   'PUT /v1/leases/{lease}/assistive-touch': { unsupported: 'cloud iPhones take touches directly; there is no AssistiveTouch pointer' },
   'GET /v1/leases/{lease}/control': { unsupported: 'cloud iPhones have one control mode' },
   'PUT /v1/leases/{lease}/control': { unsupported: 'cloud iPhones have one control mode' },
   'DELETE /v1/leases/{lease}/bluetooth': { unsupported: 'cloud iPhones have no Bluetooth bond' },
-  'GET /v1/leases/{lease}/files': { unsupported: NO_FILE_ACCESS },
-  'DELETE /v1/leases/{lease}/files': { unsupported: NO_FILE_ACCESS },
-  'GET /v1/leases/{lease}/files/content': { unsupported: NO_FILE_ACCESS },
+  'GET /v1/leases/{lease}/files': ({ ctx, params, query }) =>
+    listFiles(ctx, { lease: params.lease, path: query.get('path') ?? '', app: query.get('app') ?? undefined }),
+  'DELETE /v1/leases/{lease}/files': async ({ ctx, params, query }) =>
+    messageBody(await removeFile(ctx, { lease: params.lease, path: query.get('path') ?? '', app: query.get('app') ?? undefined })),
+  'GET /v1/leases/{lease}/files/content': ({ ctx, params, query }) =>
+    pullFile(ctx, { lease: params.lease, path: query.get('path') ?? '', app: query.get('app') ?? undefined }),
   'PUT /v1/leases/{lease}/files/content': async ({ ctx, params, query, request }) =>
     messageBody(await pushFile(ctx, { lease: params.lease, path: query.get('path') ?? '', app: query.get('app') ?? undefined, data: request })),
-  'GET /v1/leases/{lease}/photos': { unsupported: NO_PHOTOS },
-  'POST /v1/leases/{lease}/photos/delete': { unsupported: NO_PHOTOS },
+  'GET /v1/leases/{lease}/photos': ({ ctx, params, query }) =>
+    listPhotos(ctx, { lease: params.lease, limit: query.has('limit') ? Number(query.get('limit')) : undefined }),
+  'POST /v1/leases/{lease}/photos/delete': async ({ ctx, request, params }) => {
+    const body = await parseBody(request, BODIES.deletePhotos)
+    if (body instanceof Error) return body
+    return messageBody(await deletePhotos(ctx, { lease: params.lease, names: body.names }))
+  },
   'GET /v1/leases/{lease}/logs': { unsupported: 'the system log is not available on cloud iPhones' },
-  'POST /v1/leases/{lease}/power': { unsupported: 'restarting or shutting down cloud iPhones is not supported; release the lease when finished, which does not stop the phone' },
+  'POST /v1/leases/{lease}/power': async ({ ctx, request, params }) => {
+    const body = await parseBody(request, BODIES.power)
+    if (body instanceof Error) return body
+    return messageBody(await power(ctx, { lease: params.lease, action: body.action }))
+  },
   'POST /v1/leases/{lease}/random': { unsupported: 'random values are saved on a Mac; cloud iPhones have none' },
   'GET /v1/random': { unsupported: 'random values are saved on a Mac; cloud iPhones have none' },
-  'POST /v1/uploads': { unsupported: 'upload runs on a Mac; cloud iPhones have none' },
+  'POST /v1/uploads': async ({ ctx, query, request }) => {
+    const result = await upload(ctx, { name: query.get('name') ?? '', data: request })
+    return result instanceof Error ? result : Response.json(result, { status: 201 })
+  },
   'GET /v1/phones': { unsupported: NO_MAC },
   'GET /v1/phones/{phone}/preview': { unsupported: NO_MAC },
   'PUT /v1/phones/{phone}/control': { unsupported: NO_MAC },
@@ -738,7 +967,7 @@ async function route({ ctx, request, url }: { ctx: Ctx; request: Request; url: U
     break
   }
   if (!found) return new CloudProblem('unsupported-in-mode', `${request.method} ${pathname} is not available for cloud iPhones`)
-  if (found.template.startsWith('/v1/leases/{lease}/') && query.has('scale')) return new CloudProblem('unsupported-in-mode', 'cloud iPhones use screen points only: omit scale')
+  if (query.has('scale')) ctx = { ...ctx, scale: Number(query.get('scale')) }
   const after: After = {
     waitText: query.get('waitText') ?? undefined,
     timeoutMs: numberParam(query.get('timeoutMs')),

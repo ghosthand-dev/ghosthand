@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand record start"
 sidebarTitle: "record start"
-description: "Start recording the iPhone screen and sound to a new .mov or .mp4 file. Stops by itself after 5 minutes; stop earlier with record stop"
+description: "Record the iPhone screen. Stop with record stop or let it stop after 5 minutes"
 ---
 
 ## Usage
@@ -23,8 +23,11 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Returns at once; the recording runs in the daemon while you send input. Use any
-other command meanwhile: screenshots, screentext and taps keep working.
+Returns at once. Screenshots, screentext and taps keep working.
+- Cloud iPhones: use a new .mp4 file. Video only, up to 30 fps and 300 seconds.
+  Run `record stop` on this computer before releasing the lease to download it.
+  Anyone with the download link can read it for one day. Keep the link private.
+USB iPhones:
 - Local CLI and Unix-socket HTTP: the file is written on this Mac. The CLI makes a
   relative path absolute against its own folder. The folder must exist and the file
   must not: a recording never overwrites a file. Remote HTTP cannot choose a Mac path.

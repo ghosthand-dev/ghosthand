@@ -161,13 +161,8 @@ test('the CLI signs in without the Mac app and drives a cloud iPhone', async () 
   `)
 
   // What cloud iPhones cannot do, and a lease without its Mac: clear errors.
-  expect(await run('file', 'pull', '-l', 'cloud:1', '/DCIM')).toMatchInlineSnapshot(`
-    {
-      "code": 1,
-      "stderr": "error: GET /v1/leases/{lease}/files/content is not available for cloud iPhones: cloud iPhones support file push only. Open Files to browse or delete files.",
-      "stdout": "",
-    }
-  `)
+  const outside = await run('file', 'pull', '-l', 'cloud:1', '/Documents/a.txt')
+  expect([outside.code, outside.stderr]).toEqual([1, expect.stringContaining('single visible filename')])
   expect(await run('tap', '-l', '1', '10', '10')).toMatchInlineSnapshot(`
     {
       "code": 1,

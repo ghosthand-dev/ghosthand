@@ -27,6 +27,10 @@ const CLOUD_PART_BYTES = 8 * 1024 * 1024
 const CLOUD_PUSH_MAX_BYTES = 2_000_000_000
 const CLOUD_FILE_ID_HEADER = 'x-ghosthand-file-id'
 const CLOUD_LEASE = /^cloud:\d+$/
+// Never use a server-supplied path to choose a local destination.
+function recordingDestination(lease: string) {
+  return path.join(os.homedir(), '.ghosthand', `recording-${lease.slice('cloud:'.length)}.txt`)
+}
 /** The upload page offers Save Video or Save Image by type, and a Copy button for text. */
 const UPLOAD_TYPES = new Map([
   ['.mp4', 'video/mp4'], ['.m4v', 'video/x-m4v'], ['.mov', 'video/quicktime'],
@@ -224,7 +228,7 @@ cli.section('Screen')
 
 cli
   .command('screenshot', dedent`
-    Save the current iPhone screen as PNG (or JPG) over USB, in about 0.3s
+    Save the current iPhone screen as PNG or JPG
 
     The image is in screen points (375x667 on an iPhone 6s, 414x896 on an XR): small
     enough for LLM vision, and the same coordinates \`tap\` and \`swipe\` take.
@@ -242,7 +246,9 @@ cli
       the result after you submit (next screen or error).
     - Expected a dialog but the image has none? Take another normal screenshot first:
       permission alerts can appear 1-2 s after the tap, after the action's screenshot.
-    - --native is a last resort: only when a second normal screenshot still misses a
+    - Cloud iPhones already show system dialogs. --native uses the same capture without
+      saving a photo. For native pixels use --scale 1 on the screenshot and on each input.
+    - On USB, --native is a last resort: only when a second normal screenshot still misses a
       dialog you expect (often the screen is dimmed, but not always). A few system dialogs
       are hidden from USB capture (seen: App Store Install sheet, cellular data and
       location prompts); a real iOS screenshot shows them, at the same coordinates \`tap\`
@@ -788,10 +794,13 @@ cli.section('iPhone')
 
 cli
   .command('record start <file>', dedent`
-    Start recording the iPhone screen and sound to a new .mov or .mp4 file. Stops by itself after 5 minutes; stop earlier with record stop
+    Record the iPhone screen. Stop with record stop or let it stop after 5 minutes
 
-    Returns at once; the recording runs in the daemon while you send input. Use any
-    other command meanwhile: screenshots, screentext and taps keep working.
+    Returns at once. Screenshots, screentext and taps keep working.
+    - Cloud iPhones: use a new .mp4 file. Video only, up to 30 fps and 300 seconds.
+      Run \`record stop\` on this computer before releasing the lease to download it.
+      Anyone with the download link can read it for one day. Keep the link private.
+    USB iPhones:
     - Local CLI and Unix-socket HTTP: the file is written on this Mac. The CLI makes a
       relative path absolute against its own folder. The folder must exist and the file
       must not: a recording never overwrites a file. Remote HTTP cannot choose a Mac path.
@@ -824,15 +833,26 @@ cli
   .example('ghosthand record start -l 42 /tmp/demo.mov')
   .example('ghosthand record start -l 42 /tmp/demo.mp4 --fps 30 --max-duration 60')
   .action(async (file, options, { console }) => {
-    if (!isLocal()) throw new UserError('record start writes the video on the Mac of the iPhone, so it runs only there. From this computer use the remote MCP (record-start, then record-stop returns the video)')
     const { client, lease } = await leaseClient()
+    const cloud = CLOUD_LEASE.test(lease)
+    if (!cloud && !isLocal()) throw new UserError('For a remote Mac use MCP record-start, then record-stop to receive the video.')
+    const output = path.resolve(file)
+    if (cloud) {
+      if (!output.toLowerCase().endsWith('.mp4') || fs.existsSync(output)) throw new UserError('Choose a new .mp4 file for the cloud recording.')
+      fs.accessSync(path.dirname(output), fs.constants.W_OK)
+      fs.mkdirSync(path.dirname(recordingDestination(lease)), { recursive: true, mode: 0o700 })
+    }
     const body: T.RecordingStartRequest = {
-      path: path.resolve(file), fps: number({ raw: options.fps, flag: 'fps' }),
-      maxDurationSeconds: number({ raw: options.maxDuration, flag: 'max-duration' }) ?? DEFAULT_RECORDING_S, audio: !options.noAudio,
+      path: cloud ? '/recording.mp4' : output, fps: number({ raw: options.fps, flag: 'fps' }),
+      maxDurationSeconds: number({ raw: options.maxDuration, flag: 'max-duration' }) ?? DEFAULT_RECORDING_S, audio: !cloud && !options.noAudio,
     }
     const r = await ok(api.startRecording({ client, path: { lease }, body }))
+    if (cloud) {
+      fs.writeFileSync(recordingDestination(lease), output, { mode: 0o600 })
+      console.log('Cloud recording is silent. Stop on this computer to save the MP4. The download link expires after one day.')
+    }
     const length = durationLabel((Date.parse(r.stopsAt) - Date.parse(r.startedAt)) / 1_000)
-    console.log(`recording to ${r.path}${r.audio ? ' with sound' : ''}${r.fps ? ` at up to ${Math.trunc(r.fps)} fps` : ''}; stops by itself after ${length}. Stop it with \`ghosthand record stop -l ${lease}\``)
+    console.log(`recording to ${cloud ? output : r.path}${r.audio ? ' with sound' : ''}${r.fps ? ` at up to ${Math.trunc(r.fps)} fps` : ''}; stops by itself after ${length}. Stop it with \`ghosthand record stop -l ${lease}\``)
   })
 
 cli
@@ -840,6 +860,10 @@ cli
     Stop the screen recording and wait until the file is complete. Prints path, duration, size, resolution and fps
 
     After an automatic stop (max duration) it prints that recording once.
+    Cloud iPhones: collect the silent MP4 before the lease ends. The CLI downloads it
+    to the file you chose at start. MCP returns up to 8 MiB directly, otherwise a
+    download link that anyone with the link can use for one day.
+    USB iPhones:
     MCP returns bytes up to 16 MiB, or a 1-day download link up to 2 GB, not a Mac path.
     Failed delivery keeps the recording for retry while its lease is active. Files above
     2 GB cannot be delivered remotely: run this command locally on the Mac to keep the file.
@@ -851,7 +875,24 @@ cli
   .example('ghosthand record stop -l 42')
   .action(async (options, { console }) => {
     const { client, lease } = await leaseClient()
-    console.log(recordingSummary(await ok(api.stopRecording({ client, path: { lease } }))))
+    const result = await ok(api.stopRecording({ client, path: { lease } }))
+    if (CLOUD_LEASE.test(lease) && fs.existsSync(recordingDestination(lease))) {
+      const output = fs.readFileSync(recordingDestination(lease), 'utf8')
+      const url = new URL(result.path)
+      if (!/^\/u\/[a-zA-Z0-9]{12}\/file$/.test(url.pathname)) throw new UserError('Invalid recording link.')
+      try {
+        const response = await serverFetch({ path: url.pathname, auth: false })
+        const video = Buffer.from(await response.arrayBuffer())
+        if (video.length !== result.bytes || video.toString('ascii', 4, 8) !== 'ftyp') throw new UserError('Incomplete MP4.')
+        fs.writeFileSync(output, video, { flag: 'wx', mode: 0o600 })
+      } catch (error) {
+        throw new UserError(`Could not save ${output}: ${error}. Download within one day: ${result.path}`)
+      } finally {
+        fs.unlinkSync(recordingDestination(lease))
+      }
+      result.path = output
+    }
+    console.log(recordingSummary(result))
   })
 
 cli
@@ -1037,11 +1078,11 @@ cli
 
 cli
   .command('restart', dedent`
-    Restart the iPhone over USB. Afterwards a person must type the passcode once
+    Restart the iPhone
 
-    Ask the user first. After a restart iOS ignores the Bluetooth keyboard until a person
-        unlocks the iPhone by hand once, so \`unlock\` cannot do it. The USB screen and lease
-        come back by themselves in about a minute.
+    Ask the user first. On a cloud iPhone, wait for the restart to finish before sending input.
+    On USB, iOS ignores the Bluetooth keyboard until a person unlocks the iPhone by hand
+    once, so \`unlock\` cannot do it. The USB screen and lease return in about a minute.
   `)
   .example('ghosthand restart -l 42')
   .action(async (options, { console }) => {
@@ -1051,9 +1092,10 @@ cli
 
 cli
   .command('shutdown', dedent`
-    Turn the iPhone off over USB. Only a person can turn it on again
+    Turn the iPhone off
 
-    Ask the user first: only a press of the side button turns it on again.
+    Ask the user first. On a cloud iPhone, shutdown ends the lease. Acquire it again to
+    start it. On USB, only a press of the side button turns the phone on again.
   `)
   .example('ghosthand shutdown -l 42')
   .action(async (options, { console }) => {
@@ -1065,9 +1107,11 @@ cli.section('File')
 
 cli
   .command('file list <path>', dedent`
-    List a folder on the iPhone over USB (AFC): /DCIM, /Downloads, or an app's /Documents with --app
+    List a folder on the iPhone
 
     Each line: size, modified time (this Mac's time zone), path; folders end with /.
+    Cloud iPhones: list / for files in the Files drop folder. Use \`photo list\` for Photos.
+    USB iPhones:
     ${FILE_DETAILS}
   `)
   .option('--recursive', 'Also list everything in subfolders')
@@ -1084,13 +1128,15 @@ cli
 
 cli
   .command('file pull <remote> [local]', dedent`
-    Copy a file or folder from the iPhone to this Mac over USB
+    Copy a file from the iPhone to this computer, or a folder over USB
 
+    Cloud iPhones: use the exact path from \`file list /\` or \`photo list\`. No folders or --app.
     A file goes to [local path] (default: its name in this folder). A folder is unpacked
     inside [local path] (default: this folder), keeping its name.
     For the newest photos use \`photo pull\`; it finds them for you.
     MCP takes only the iPhone path: it returns original bytes as an embedded resource blob
     (folders as .zip), up to 16 MiB. There is no Mac destination argument.
+    USB iPhones:
     ${FILE_DETAILS}
   `)
   .usage('file pull <iphone path> [local path]')
@@ -1136,8 +1182,10 @@ cli
 
 cli
   .command('file remove <path>', dedent`
-    Remove a file, or a folder with everything in it, on the iPhone over USB
+    Remove a file from the iPhone, or a folder and its contents over USB
 
+    Cloud iPhones: use /<file name> from \`file list /\`. No folders or --app.
+    USB iPhones:
     Refuses /DCIM: a Camera Roll file removed over USB stays in Photos as a broken photo
     (tested on iOS 18.6). Use \`photo delete\`.
     ${FILE_DETAILS}
@@ -1156,7 +1204,10 @@ cli
   .command('photo list', dedent`
     List the newest Camera Roll files (photos, videos, screenshots) on the iPhone, newest first
 
-    Reads /DCIM over USB. Names are like IMG_0004.PNG (screenshots are PNG, camera photos
+    Cloud iPhones: unlock first. The phone's App Store app needs Photos access to list,
+    pull or delete items. If prompted, choose whether to grant access, then repeat the command.
+    Use the names and paths exactly as listed, even for files you uploaded yourself.
+    USB iPhones: reads /DCIM. Names are like IMG_0004.PNG (screenshots are PNG, camera photos
     HEIC or JPG, videos MOV). Pass a name to photo delete, or a path to file pull.
     - With iCloud Photos "Optimize iPhone Storage", older originals may not be on the phone.
   `)
@@ -1171,9 +1222,9 @@ cli
 
 cli
   .command('photo pull', dedent`
-    Copy the newest Camera Roll files (photos, videos, screenshots) from the iPhone to this Mac
+    Copy the newest photos, videos or screenshots from the iPhone to this computer
 
-    Prints each saved path. Files keep their iPhone names (IMG_0004.PNG).
+    Prints each saved path. Files use the names from \`photo list\`.
     MCP returns original bytes as embedded resource blobs, up to 16 MiB total; there is no out argument.
   `)
   .option('--last <n>', 'How many of the newest files (default: 1)')
@@ -1194,12 +1245,12 @@ cli
 
 cli
   .command('photo delete [...names]', dedent`
-    Delete photos from the iPhone's Photos library by file name (from photo list), over USB
+    Delete items from Photos by file name (from photo list)
 
-    Uses ImageCaptureCore, like Image Capture.app, so Photos forgets the photo too.
-    Permanent: it skips Recently Deleted.
     Only delete photos you made (e.g. screenshots); ask the user before deleting theirs.
     The iPhone must be unlocked.
+    - Cloud iPhones: confirm deletion on the phone and check \`photo list\` before retrying.
+    - USB iPhones: ImageCaptureCore deletes permanently, skipping Recently Deleted.
     - iCloud Photos on: iOS refuses every USB delete (permission-denied). Delete the photo
       in the Photos app on the iPhone instead, or tell the user it is left over.
   `)
@@ -1224,9 +1275,8 @@ cli
     - Text with emoji or other scripts (\`type\` has no key for them): write it to a .txt
       file (UTF-8, up to 1 MB) and upload it. The page shows the text and a Copy button.
       Tap Copy (it turns into Copied), open the app, tap the field, then \`key cmd+v\`.
-    - Needs this Mac signed in to ghosthand.dev (like acquire). The link works on any
-      iPhone, also one plugged into another Mac.
-    - At most 2 GB. The link expires after 1 day; anyone with it can download the file.
+    - Sign in to ghosthand.dev. The link works on any iPhone. Anyone with it can
+      download the file for 1 day. Limit: 2 GB on a local Mac, 100 MB remotely.
     - The file name keeps its extension, which tells iOS the type (clip.mp4, a.jpg).
     - MCP: send data (base64, up to about 3 MB) and name (e.g. clip.mp4), never a Mac path.
     - Offline, or bigger files: \`file push\` into VLC, see https://ghosthand.dev/docs/send-media

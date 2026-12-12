@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand file list"
 sidebarTitle: "file list"
-description: "List a folder on the iPhone over USB (AFC): /DCIM, /Downloads, or an app's /Documents with --app"
+description: "List a folder on the iPhone"
 ---
 
 ## Usage
@@ -24,6 +24,8 @@ Also takes the [global options](/docs/cli/overview#global-options).
 ## Details
 
 Each line: size, modified time (this Mac's time zone), path; folders end with /.
+Cloud iPhones: list / for files in the Files drop folder. Use `photo list` for Photos.
+USB iPhones:
 Files go over USB (AFC), no Developer Mode. Paths start with /. The default root is the
 iPhone's media folder (/var/mobile/Media):
   /DCIM        Camera Roll: photos, videos, screenshots (IMG_0001.PNG ...). Use the photo commands

@@ -220,6 +220,11 @@ host Mac ──> the phone
   host's error and its settle timings.
 - **The Worker is the only tenant gate.** Every call checks the org owns the lease and the
   phone's subscription allows it. Tenants never see hosts or any key.
+- **Cloud command parity:** `file list /` shows the Files drop folder. `photo list` supplies
+  the names for `photo delete` and paths for `file pull`. Keep add-only media imports separate
+  from library access. Collect a silent cloud MP4 with `record stop` before releasing the lease.
+  `restart` keeps a live lease; `shutdown` ends it. Screen scale applies to images, OCR and input
+  coordinates together. The default is screen points; `--scale 1` is native pixels.
 - **Host Macs are set up and updated in one idempotent step:** `bun cloud/scripts/setup-fleet-hosts.ts`
   (private). It also puts the current phone template on every host. Never set up a host by hand;
   read `cloud/cloud/AGENTS.md` first.

@@ -26,7 +26,7 @@ import { trackEvent } from './telemetry.ts'
 
 export const UPLOAD_MAX_BYTES = 2_000_000_000
 /** The Worker request body limit of the Free and Pro plans; Cloudflare answers 413 above it. */
-const REQUEST_BODY_MAX_BYTES = 100_000_000
+export const REQUEST_BODY_MAX_BYTES = 100_000_000
 /** R2 needs every part but the last at the same size, at least 5 MiB. */
 const PART_BYTES = 64 * 1024 * 1024
 const MAX_PARTS = Math.ceil(UPLOAD_MAX_BYTES / PART_BYTES)
@@ -49,6 +49,23 @@ function uploadId(): string {
 }
 
 const UPLOAD_ID = /^[0-9A-Za-z]{12}$/
+
+/** Cloud recordings and Safari links use the same expiring download route. */
+export async function shareCloudFile({ body, orgId, name }: { body: ReadableStream<Uint8Array> | Uint8Array; orgId: string; name: string }) {
+  const id = uploadId()
+  const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS).toISOString()
+  const object = await env.UPLOADS.put(id, body, {
+    httpMetadata: { contentType: CLOUD_TYPES.get(name.slice(name.lastIndexOf('.')).toLowerCase()) ?? 'application/octet-stream' },
+    customMetadata: { name, orgId, expiresAt },
+  })
+  return { url: new URL(`/u/${id}`, getBaseUrl()).href, name, size: object.size, expiresAt }
+}
+
+const CLOUD_TYPES = new Map([
+  ['.mp4', 'video/mp4'], ['.m4v', 'video/x-m4v'], ['.mov', 'video/quicktime'],
+  ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.png', 'image/png'], ['.heic', 'image/heic'], ['.gif', 'image/gif'], ['.webp', 'image/webp'],
+  ['.txt', 'text/plain'], ['.md', 'text/markdown'],
+])
 
 export function parseUploadId(id: string): string {
   if (!UPLOAD_ID.test(id)) throw json({ message: 'invalid upload id' }, { status: 400 })

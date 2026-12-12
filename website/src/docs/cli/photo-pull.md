@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand photo pull"
 sidebarTitle: "photo pull"
-description: "Copy the newest Camera Roll files (photos, videos, screenshots) from the iPhone to this Mac"
+description: "Copy the newest photos, videos or screenshots from the iPhone to this computer"
 ---
 
 ## Usage
@@ -22,7 +22,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Prints each saved path. Files keep their iPhone names (IMG_0004.PNG).
+Prints each saved path. Files use the names from `photo list`.
 MCP returns original bytes as embedded resource blobs, up to 16 MiB total; there is no out argument.
 
 ## Examples

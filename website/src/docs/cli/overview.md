@@ -58,7 +58,7 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 
 | Command | What it does |
 | --- | --- |
-| [`screenshot`](/docs/cli/screenshot) | Save the current iPhone screen as PNG (or JPG) over USB, in about 0.3s |
+| [`screenshot`](/docs/cli/screenshot) | Save the current iPhone screen as PNG or JPG |
 | [`screentext`](/docs/cli/screentext) | Read the text on the iPhone screen with on-device OCR. One line per text: `x,y wxh text` in screenshot coordinates (same space as tap) |
 
 ### Input
@@ -96,27 +96,27 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | [`control`](/docs/cli/control) | Show or switch how input reaches the iPhone: Bluetooth mouse and keyboard (default) or XCTest (WebDriverAgent). Switch only when the user asks |
 | [`info`](/docs/cli/info) | Show battery, storage, iOS build, serial number, language, time zone and SIM over USB (works while locked) |
 | [`logs`](/docs/cli/logs) | Read the iPhone system log over USB for a few seconds, filtered by process or text |
-| [`restart`](/docs/cli/restart) | Restart the iPhone over USB. Afterwards a person must type the passcode once |
-| [`shutdown`](/docs/cli/shutdown) | Turn the iPhone off over USB. Only a person can turn it on again |
+| [`restart`](/docs/cli/restart) | Restart the iPhone |
+| [`shutdown`](/docs/cli/shutdown) | Turn the iPhone off |
 
 ### Recording
 
 | Command | What it does |
 | --- | --- |
-| [`record start`](/docs/cli/record-start) | Start recording the iPhone screen and sound to a new .mov or .mp4 file. Stops by itself after 5 minutes; stop earlier with record stop |
+| [`record start`](/docs/cli/record-start) | Record the iPhone screen. Stop with record stop or let it stop after 5 minutes |
 | [`record stop`](/docs/cli/record-stop) | Stop the screen recording and wait until the file is complete. Prints path, duration, size, resolution and fps |
 
 ### Files, photos and apps
 
 | Command | What it does |
 | --- | --- |
-| [`file list`](/docs/cli/file-list) | List a folder on the iPhone over USB (AFC): /DCIM, /Downloads, or an app's /Documents with --app |
-| [`file pull`](/docs/cli/file-pull) | Copy a file or folder from the iPhone to this Mac over USB |
+| [`file list`](/docs/cli/file-list) | List a folder on the iPhone |
+| [`file pull`](/docs/cli/file-pull) | Copy a file from the iPhone to this computer, or a folder over USB |
 | [`file push`](/docs/cli/file-push) | Copy a file from this Mac to the iPhone over USB, or to a cloud iPhone's Photos or Files app |
-| [`file remove`](/docs/cli/file-remove) | Remove a file, or a folder with everything in it, on the iPhone over USB |
+| [`file remove`](/docs/cli/file-remove) | Remove a file from the iPhone, or a folder and its contents over USB |
 | [`photo list`](/docs/cli/photo-list) | List the newest Camera Roll files (photos, videos, screenshots) on the iPhone, newest first |
-| [`photo pull`](/docs/cli/photo-pull) | Copy the newest Camera Roll files (photos, videos, screenshots) from the iPhone to this Mac |
-| [`photo delete`](/docs/cli/photo-delete) | Delete photos from the iPhone's Photos library by file name (from photo list), over USB |
+| [`photo pull`](/docs/cli/photo-pull) | Copy the newest photos, videos or screenshots from the iPhone to this computer |
+| [`photo delete`](/docs/cli/photo-delete) | Delete items from Photos by file name (from photo list) |
 | [`upload`](/docs/cli/upload) | Upload a file to a 1-day link for Safari on the iPhone: Save puts a photo or video in Photos, Copy puts the text of a .txt on the clipboard |
 | [`app list`](/docs/cli/app-list) | List installed apps over USB, with where each icon is on the Home Screen |
 | [`app uninstall`](/docs/cli/app-uninstall) | Uninstall an app and its data over USB, like Remove App &gt; Delete App |

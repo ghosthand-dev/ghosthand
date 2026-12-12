@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand screenshot"
 sidebarTitle: "screenshot"
-description: "Save the current iPhone screen as PNG (or JPG) over USB, in about 0.3s"
+description: "Save the current iPhone screen as PNG or JPG"
 ---
 
 ## Usage
@@ -42,7 +42,9 @@ enough for LLM vision, and the same coordinates `tap` and `swipe` take.
   the result after you submit (next screen or error).
 - Expected a dialog but the image has none? Take another normal screenshot first:
   permission alerts can appear 1-2 s after the tap, after the action's screenshot.
-- --native is a last resort: only when a second normal screenshot still misses a
+- Cloud iPhones already show system dialogs. --native uses the same capture without
+  saving a photo. For native pixels use --scale 1 on the screenshot and on each input.
+- On USB, --native is a last resort: only when a second normal screenshot still misses a
   dialog you expect (often the screen is dimmed, but not always). A few system dialogs
   are hidden from USB capture (seen: App Store Install sheet, cellular data and
   location prompts); a real iOS screenshot shows them, at the same coordinates `tap`

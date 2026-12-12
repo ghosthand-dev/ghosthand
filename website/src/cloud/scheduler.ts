@@ -22,6 +22,8 @@
 //   6. Only a host report moves a phone out of a transition. A failed or timed-out call proves
 //      nothing (the host may have done it): the next reconcile sends it again.
 //   7. The row is the wanted state: a stopped phone whose VM still runs is stopped.
+//   8. Restart keeps the lease through the stop. While leased the phone keeps its slot
+//      and starts again on its host. Shutdown ends the lease when it requests the stop.
 
 import type { HostPhone } from '@ghosthand/cloud'
 
@@ -114,7 +116,7 @@ const BUSY = new Set<HostPhone['state']>(['starting', 'stopping'])
 /** Rules 5 and 6: one phone pinned to a host that answered, and that host's report of it.
  *  `ran`: first_run_at is set, so the VM must exist on the host. */
 export function reconcile({ phone, report }: {
-  phone: { state: PhoneState; ran: boolean }
+  phone: { state: PhoneState; ran: boolean; leased?: boolean }
   report: HostPhone | undefined
 }): Step {
   if (!report) {
@@ -136,7 +138,7 @@ export function reconcile({ phone, report }: {
       // The VM stopped by itself (crash, host restart): its lease ends.
       return { state: 'stopped', endLeases: true }
     case 'stopping':
-      if (report.state === 'stopped') return { state: 'stopped' }
+      if (report.state === 'stopped') return phone.leased ? { state: 'starting', call: 'start' } : { state: 'stopped' }
       if (busy) return {}
       return { call: 'stop' }
     case 'stopped':

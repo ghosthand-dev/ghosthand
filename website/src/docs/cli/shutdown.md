@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand shutdown"
 sidebarTitle: "shutdown"
-description: "Turn the iPhone off over USB. Only a person can turn it on again"
+description: "Turn the iPhone off"
 ---
 
 ## Usage
@@ -15,7 +15,8 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Ask the user first: only a press of the side button turns it on again.
+Ask the user first. On a cloud iPhone, shutdown ends the lease. Acquire it again to
+start it. On USB, only a press of the side button turns the phone on again.
 
 ## Examples
 

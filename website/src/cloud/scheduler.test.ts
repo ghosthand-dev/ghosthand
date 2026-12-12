@@ -85,6 +85,9 @@ test('a host report moves a phone through start, stop and crash, and a lost VM i
     show('stopping, in flight', at('stopping'), report('stopping')),
     show('stopping, still running (call lost)', at('stopping'), report('running')),
     show('stopping, done', at('stopping'), report('stopped')),
+    show('restart, still running', { ...at('stopping'), leased: true }, report('running')),
+    show('restart, stopped with lease', { ...at('stopping'), leased: true }, report('stopped')),
+    show('restart, lost phone', { ...at('stopping'), leased: true }, undefined),
     show('stopped, on its host', at('stopped'), report('stopped')),
     show('stopped, never ran, host never saw it', at('stopped', false), undefined),
     show('stopped, host lost it', at('stopped'), undefined),
@@ -104,6 +107,9 @@ test('a host report moves a phone through start, stop and crash, and a lost VM i
     stopping, in flight: nothing
     stopping, still running (call lost): call stop
     stopping, done: -> stopped
+    restart, still running: call stop
+    restart, stopped with lease: -> starting, call start
+    restart, lost phone: -> stopped, end leases, LOST
     stopped, on its host: nothing
     stopped, never ran, host never saw it: nothing
     stopped, host lost it: LOST

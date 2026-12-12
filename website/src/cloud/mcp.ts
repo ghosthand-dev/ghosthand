@@ -5,13 +5,18 @@
 // Tools and arguments are typed from the daemon (src/generated/mcp-tools.ts, pnpm generate-docs):
 // tsc fails until every tool is in HANDLERS or UNSUPPORTED_TOOLS and every argument is decided.
 
+import { Buffer } from 'node:buffer'
 import manual from '../../mcp-tools.json'
+import { readBounded } from '../lib/read-bounded.ts'
 import type { McpToolArgs, McpToolName } from '../generated/mcp-tools.ts'
 import {
   CLOUD_NAME,
   CLOUD_SLUG,
-  NO_NATIVE_SCREENSHOT,
-  NO_FILE_ACCESS,
+  deletePhotos,
+  listPhotos,
+  listFiles,
+  pullFile,
+  removeFile,
   acquire,
   deviceInfo,
   key,
@@ -19,11 +24,15 @@ import {
   listDevices,
   lock,
   mute,
+  power,
   pushFile,
+  upload,
   release,
   rename,
   screenText,
   screenshot,
+  startRecording,
+  stopRecording,
   scroll,
   startTask,
   swipe,
@@ -42,29 +51,20 @@ import { CloudProblem, finishTask } from './core.ts'
 import type { LeaseInfo } from './fleet.ts'
 
 export type McpContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
+  | { type: 'resource'; resource: { uri: string; mimeType: string; blob: string } }
 export type McpToolResult = { content: McpContent[]; isError: boolean }
 
 const DEFAULT_WAIT_S = 600
 const SECOND_MS = 1_000
+const MAX_INLINE_FILE_BYTES = 16 * 1024 * 1024
 
 /** Tools a cloud iPhone cannot do, with the one-line reason the agent reads. */
 export const UNSUPPORTED_TOOLS = {
-  'record-start': 'cloud iPhones cannot record video yet; take screenshots instead',
-  'record-stop': 'cloud iPhones cannot record video yet',
   assistivetouch: 'cloud iPhones take touches directly; there is no AssistiveTouch pointer',
   control: 'cloud iPhones have one control mode',
   forget: 'cloud iPhones have no Bluetooth bond',
   random: 'random values are saved on a Mac; cloud iPhones have none',
-  'file-list': NO_FILE_ACCESS,
-  'file-pull': NO_FILE_ACCESS,
-  'file-remove': NO_FILE_ACCESS,
-  'photo-list': 'photos are not available on cloud iPhones yet',
-  'photo-pull': 'photos are not available on cloud iPhones yet',
-  'photo-delete': 'photos are not available on cloud iPhones yet',
-  upload: 'upload runs on a Mac; cloud iPhones have none',
   logs: 'the system log is not available on cloud iPhones',
-  restart: 'restarting cloud iPhones is not supported; release the lease when finished, which does not stop the phone',
-  shutdown: 'shutting down cloud iPhones is not supported; release the lease when finished, which does not stop the phone',
   setup: 'cloud iPhones need no setup: call list, then acquire one',
   account: 'the account runs on a Mac; see https://ghosthand.dev/dashboard for cloud iPhones',
 } satisfies Partial<Record<McpToolName, string>>
@@ -81,17 +81,71 @@ type Tool<T extends McpToolName> = {
 
 /** Read by the hub, which routes the call by it; never by a tool. */
 const MAC = 'the hub routes by it'
-/** Checked for every tool in callCloudTool. */
-const SCALE = 'callCloudTool refuses it: cloud iPhones use screen points only'
 /** The arguments of every input tool (the daemon's AfterInput). */
 const AFTER = {
-  waitText: true, timeoutMs: true, screenshot: true, screentext: true, language: true, scale: SCALE, mac: MAC,
+  waitText: true, timeoutMs: true, screenshot: true, screentext: true, language: true, scale: true, mac: MAC,
   fast: true,
 } as const
 const TAP_ARGS = { lease: true, x: true, y: true, text: true, index: true, ...AFTER } as const
 
+async function inlineFiles(ctx: Ctx, { lease, paths, app }: { lease: string; paths: string[]; app?: string }): Promise<McpContent[] | CloudProblem> {
+  const content: McpContent[] = []
+  let remaining = MAX_INLINE_FILE_BYTES
+  for (const path of paths) {
+    const response = await pullFile(ctx, { lease, path, app })
+    if (response instanceof Error) return response
+    const bytes = await readBounded(response, remaining).catch(() => new CloudProblem('internal-error', 'download interrupted. Repeat file pull.'))
+    if (bytes instanceof Error) return bytes
+    if (bytes === 'too-large') return new CloudProblem('invalid-request', 'MCP downloads are limited to 16 MiB per call. Use the CLI for larger files.')
+    remaining -= bytes.length
+    const uri = `ghosthand:///files/${encodeURIComponent(path.split('/').at(-1)!)}`
+    const blob = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
+    content.push(text(`${path} (${bytes.length} bytes)`), { type: 'resource', resource: { uri, mimeType: 'application/octet-stream', blob } })
+  }
+  return content
+}
+
+function fileLines(files: Awaited<ReturnType<typeof listFiles>>) {
+  if (files instanceof Error) return files
+  return [text(files.entries.map(({ path, size, modified }) => `${size} bytes  ${modified}  ${path}`).join('\n') || 'no files')]
+}
+
 const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
+  'photo-list': {
+    args: { lease: true, limit: true, mac: MAC },
+    run: async (ctx, args) => fileLines(await listPhotos(ctx, args)),
+  },
+  'photo-pull': {
+    args: { lease: true, last: true, mac: MAC },
+    run: async (ctx, { lease, last = 1 }) => {
+      const photos = await listPhotos(ctx, { lease, limit: last })
+      if (photos instanceof Error) return photos
+      if (!photos.entries.length) return [text('no accessible photos on the iPhone')]
+      if (photos.entries.reduce((total, entry) => total + entry.size, 0) > MAX_INLINE_FILE_BYTES) {
+        return new CloudProblem('invalid-request', 'MCP downloads are limited to 16 MiB per call. Use the CLI for larger files.')
+      }
+      return inlineFiles(ctx, { lease, paths: photos.entries.map((entry) => entry.path) })
+    },
+  },
+  'photo-delete': { args: { lease: true, names: true, mac: MAC }, run: async (ctx, args) => message(await deletePhotos(ctx, args)) },
+  'file-list': {
+    args: { lease: true, path: true, app: true, recursive: 'the drop folder is flat', mac: MAC },
+    run: async (ctx, args) => fileLines(await listFiles(ctx, args)),
+  },
+  'file-pull': {
+    args: { lease: true, path: true, app: true, mac: MAC },
+    run: (ctx, { lease, path, app }) => inlineFiles(ctx, { lease, paths: [path], app }),
+  },
+  'file-remove': { args: { lease: true, path: true, app: true, mac: MAC }, run: async (ctx, args) => message(await removeFile(ctx, args)) },
   'file-push': { args: { lease: true, path: true, data: true, app: true, mac: MAC }, run: async (ctx, args) => message(await pushFile(ctx, args)) },
+  upload: {
+    args: { name: true, data: true, mac: MAC },
+    run: async (ctx, args) => {
+      const result = await upload(ctx, args)
+      if (result instanceof Error) return result
+      return [text(`${result.url}\n${result.name} (${result.size} bytes). Anyone with the link can download it until ${result.expiresAt}.`)]
+    },
+  },
   list: { args: { mac: MAC }, run: async (ctx) => [text(listLines(await listDevices(ctx)))] },
   acquire: {
     args: { reason: true, device: true, label: true, idleTimeoutSeconds: true, force: true, mac: MAC },
@@ -102,17 +156,36 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
     run: (ctx, { reason, device, label, idleTimeoutSeconds, timeout }) => acquireTool(ctx, { reason, device, label, idleTimeoutSeconds, waitSeconds: timeout ?? DEFAULT_WAIT_S }),
   },
   release: { args: { lease: true, mac: MAC }, run: async (ctx, args) => message(await release(ctx, args.lease)) },
+  restart: { args: { lease: true, mac: MAC }, run: async (ctx, { lease }) => message(await power(ctx, { lease, action: 'restart' })) },
+  shutdown: { args: { lease: true, mac: MAC }, run: async (ctx, { lease }) => message(await power(ctx, { lease, action: 'shutdown' })) },
   screenshot: {
-    args: { lease: true, settle: true, screentext: true, language: true, native: true, scale: SCALE, mac: MAC },
+    args: { lease: true, settle: true, screentext: true, language: true, native: 'the cloud display already shows system dialogs', scale: true, mac: MAC },
     run: async (ctx, args) => {
-      if (args.native) return new CloudProblem('unsupported-in-mode', NO_NATIVE_SCREENSHOT)
       const shot = await screenshot(ctx, args)
       if (shot instanceof Error) return shot
       return [text(`${shot.width}x${shot.height}${shot.screen ? `\n${screenLines(shot.screen)}` : ''}`), image(shot.data)]
     },
   },
+  'record-start': {
+    args: { lease: true, fps: true, maxDurationSeconds: true, audio: true, mac: MAC },
+    run: async (ctx, args) => {
+      const result = await startRecording(ctx, args)
+      if (result instanceof Error) return result
+      return [text(`Recording without sound until ${result.stopsAt}. Call record-stop to receive the MP4.`)]
+    },
+  },
+  'record-stop': {
+    args: { lease: true, mac: MAC },
+    run: async (ctx, { lease }) => {
+      const result = await stopRecording(ctx, { lease, inline: true })
+      if (result instanceof Error) return result
+      const summary = `${result.width}x${result.height}, ${result.durationSeconds.toFixed(1)}s, ${result.bytes} bytes, no sound, stopped by ${result.stoppedBy}`
+      if (!result.data) return [text(`${summary}\nDownload (expires in 1 day): ${result.path}`)]
+      return [text(summary), { type: 'resource', resource: { uri: 'ghosthand:///recording.mp4', mimeType: 'video/mp4', blob: result.data } }]
+    },
+  },
   screentext: {
-    args: { lease: true, settle: true, language: true, waitText: true, timeoutMs: true, scale: SCALE, mac: MAC },
+    args: { lease: true, settle: true, language: true, waitText: true, timeoutMs: true, scale: true, mac: MAC },
     run: async (ctx, args) => {
       const screen = await screenText(ctx, args)
       return screen instanceof Error ? screen : [text(screenLines(screen))]
@@ -221,7 +294,7 @@ function isSupported(name: string): name is SupportedTool {
 async function runSupported<T extends SupportedTool>({ ctx, name, args }: { ctx: Ctx; name: T; args: Record<string, unknown> }): Promise<McpContent[] | CloudProblem> {
   const checked = checkArgs({ name, args })
   if (checked instanceof Error) return checked
-  if ('scale' in checked) return new CloudProblem('unsupported-in-mode', 'cloud iPhones use screen points only: omit scale')
+  if ('scale' in checked && typeof checked.scale === 'number') ctx = { ...ctx, scale: checked.scale }
   const tool: Tool<T> = HANDLERS[name]
   return tool.run(ctx, checked)
 }

@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "Privacy policy"
 sidebarTitle: "Privacy"
-description: "What ghosthand.dev stores about your account, and what stays on your Mac: screenshots, typed text and phone data never reach our servers."
+description: "What Ghosthand stores about your account, connected iPhones, cloud iPhones and recordings."
 icon: "lucide:shield"
 prompt: |
   Privacy policy from @/website/src/db.ts, @/db/src/schema.ts, @/website/src/cli-api.ts
@@ -23,16 +23,28 @@ user id you entered, and GitHub receives an invite for that account.
 
 ## What stays on your Mac
 
-**Screenshots, screen text, typed text, passcodes and phone data are never stored on
-our servers.** The ghosthand daemon on your Mac sends your session token to ghosthand.dev,
+When you use **local commands on a USB iPhone**, screenshots, screen text, typed text and
+passcodes stay between your Mac and your iPhone. The daemon sends your session token to ghosthand.dev
 to check your plan when an agent takes a lease on an iPhone (with the hashed iPhone and Mac
 ids and their names), and usage telemetry (below).
 
-The exception is the remote MCP server (`https://ghosthand.dev/mcp`). While your Mac is
+Remote commands pass through ghosthand.dev. While your Mac is
 signed in, the daemon keeps a connection to ghosthand.dev, and MCP calls and their results,
 including screenshots, pass through it without being stored. We keep only each Mac's name,
 the tool list (so MCP clients can connect while the Mac is offline), and which MCP clients
 you allowed.
+
+## Cloud iPhones, uploads and recordings
+
+**Cloud iPhones** keep their apps, files and Photos library on our infrastructure. Ending a
+lease or shutting down the phone does not erase them. Commands and results, including screen
+images and files you transfer, pass through ghosthand.dev.
+
+`file push` sends files directly to a cloud iPhone without a share link. `upload` creates a
+share link. Cloud recordings use a download link when you collect them through the CLI or
+HTTP API, or when they are too large to return directly through MCP.
+**Anyone with the link can download the file for 24 hours.** The storage service deletes
+expired files on its cleanup schedule.
 
 ## Telemetry
 

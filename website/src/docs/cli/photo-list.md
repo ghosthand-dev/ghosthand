@@ -22,7 +22,10 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Reads /DCIM over USB. Names are like IMG_0004.PNG (screenshots are PNG, camera photos
+Cloud iPhones: unlock first. The phone's App Store app needs Photos access to list,
+pull or delete items. If prompted, choose whether to grant access, then repeat the command.
+Use the names and paths exactly as listed, even for files you uploaded yourself.
+USB iPhones: reads /DCIM. Names are like IMG_0004.PNG (screenshots are PNG, camera photos
 HEIC or JPG, videos MOV). Pass a name to photo delete, or a path to file pull.
 - With iCloud Photos "Optimize iPhone Storage", older originals may not be on the phone.
 

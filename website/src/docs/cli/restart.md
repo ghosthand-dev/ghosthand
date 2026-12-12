@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand restart"
 sidebarTitle: "restart"
-description: "Restart the iPhone over USB. Afterwards a person must type the passcode once"
+description: "Restart the iPhone"
 ---
 
 ## Usage
@@ -15,9 +15,9 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Ask the user first. After a restart iOS ignores the Bluetooth keyboard until a person
-    unlocks the iPhone by hand once, so `unlock` cannot do it. The USB screen and lease
-    come back by themselves in about a minute.
+Ask the user first. On a cloud iPhone, wait for the restart to finish before sending input.
+On USB, iOS ignores the Bluetooth keyboard until a person unlocks the iPhone by hand
+once, so `unlock` cannot do it. The USB screen and lease return in about a minute.
 
 ## Examples
 

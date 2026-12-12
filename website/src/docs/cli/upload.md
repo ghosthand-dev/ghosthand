@@ -15,9 +15,9 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-The way to get a photo or video into Photos, so apps like TikTok and Instagram can
-upload it. Prints a short link to a page with a Save button. No lease: the upload
-does not touch the iPhone. Then open the link in Safari (examples above):
+The way to get a photo or video into Photos on a USB iPhone, so apps like TikTok and
+Instagram can upload it. Prints a short link to a page with a Save button. No lease:
+the upload does not touch the iPhone. Then open the link in Safari (examples above):
 - The page shows Loading... until the file is downloaded, then Save. Tap Save only
   when it says Save. The iOS share sheet opens: tap Save Video (Save Image for photos).
 - Direct file links download the file. Use this page to save it through iOS's share sheet.
@@ -30,6 +30,8 @@ does not touch the iPhone. Then open the link in Safari (examples above):
 - The file name keeps its extension, which tells iOS the type (clip.mp4, a.jpg).
 - MCP: send data (base64, up to about 3 MB) and name (e.g. clip.mp4), never a Mac path.
 - Offline, or bigger files: `file push` into VLC, see https://ghosthand.dev/docs/send-media
+- Cloud iPhones: `file push -l cloud:42 clip.mp4 /clip.mp4` puts a photo or video in
+  Photos directly, with no link (up to 2 GB, iPhone unlocked). See `file push --help`.
 
 ## Examples
 

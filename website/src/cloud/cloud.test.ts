@@ -233,10 +233,28 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
       "isError": false,
     }
   `)
+  for (const args of [{ path: '/../report' }, { path: '/.hidden' }, { path: '/a\\b' }, { path: '/a', app: 'example' }, { path: '/a', data: '!!' }]) {
+    const result = await a.tool('file-push', { lease, data: 'AA==', ...args })
+    expect(result.content[0]).toMatch(/^error invalid-request:/)
+  }
+  const nested = await a.api(`/leases/${lease}/files/content?path=%2Fa%2Fb`, { method: 'PUT', body: 'test' })
+  expect(nested.status).toBe(400)
+  const fileId = crypto.randomUUID()
+  const invalidParts: Record<string, string>[] = [
+    { 'content-range': 'bytes 0-3/4' },
+    { 'x-ghosthand-file-id': fileId },
+    { 'x-ghosthand-file-id': fileId, 'content-range': 'bytes 0-7/8' },
+    { 'x-ghosthand-file-id': fileId, 'content-range': 'bytes 0-3/2000000001' },
+    { 'x-ghosthand-file-id': fileId, 'content-range': 'bytes 1-4/4' },
+  ]
+  for (const headers of invalidParts) {
+    const invalid = await a.api(`/leases/${lease}/files/content?path=/clip.mp4`, { method: 'PUT', headers, body: 'test' })
+    expect(invalid.status).toBe(400)
+  }
   expect(await a.tool('file-list', { lease, path: '/' })).toMatchInlineSnapshot(`
     {
       "content": [
-        "error unsupported-in-mode: files are not available on cloud iPhones yet",
+        "error unsupported-in-mode: cloud iPhones support file push only. Open Files to browse or delete files.",
       ],
       "isError": true,
     }
@@ -267,6 +285,7 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   const b = await renter('Cloud iPhone B')
   const leaseRow = () => runtime.sql('SELECT last_used_at, last_command FROM cloud_lease WHERE cloud_lease_id = 1')
   const before = await leaseRow()
+  expect((await b.api(`/leases/${lease}/files/content?path=/report.pdf`, { method: 'PUT', body: 'test' })).status).toBe(403)
   const stolen = await b.api(`/leases/${lease}/tap`, { method: 'POST', body: JSON.stringify({ x: 10, y: 10 }) })
   expect([stolen.status, (await stolen.json() as { code: string }).code]).toEqual([403, 'lease-invalid'])
   expect(await b.tool('screenshot', { lease })).toMatchInlineSnapshot(`

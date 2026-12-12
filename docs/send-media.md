@@ -5,7 +5,28 @@ description: How to get a photo or video from the Mac into the iPhone's Photos l
 
 # Send photos and videos for upload in apps
 
-**Apps like TikTok and Instagram upload only from Photos.** A file from the Mac must get into the Photos library first. `ghosthand upload` does that for photos and videos:
+TikTok and Instagram normally show the **Photos** library when you select media. A file in the Files app won't appear in that picker.
+
+## Cloud iPhone: send directly to Photos
+
+Unlock the cloud iPhone. Use the lease from `ghosthand acquire`:
+
+```bash
+ghosthand file push -l cloud:42 clip.mp4 /clip.mp4
+ghosthand file push -l cloud:42 cover.jpg /cover.jpg
+```
+
+If prompted, allow the phone's App Store to **add photos**, then repeat the command.
+The first request only asks for permission. It doesn't read your library.
+Wait for `saved … to Photos`, then open the app's picker. If the app has limited Photos access,
+include the new items in its selection.
+
+Keep the extension in the destination name. JPG, JPEG, PNG, HEIC, HEIF, GIF, WebP, MP4, MOV and M4V
+go to Photos. Other files go to Files. The CLI accepts up to 2 GB and creates no public link.
+
+## Physical iPhone: send a link
+
+Use `ghosthand upload`, then save the photo or video in Safari:
 
 ```
 ghosthand upload clip.mp4 ──daemon──> ghosthand.dev (R2, 1 day) ──> https://ghosthand.dev/u/<id>

@@ -12,6 +12,7 @@
 // daemon route, as a handler or an unsupported reason. Pure logic shared with the daemon is in core.ts.
 // A host failure never reaches a tenant as it is (hostProblem): its detail goes to Strada.
 
+import { Buffer } from 'node:buffer'
 import { type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
 import { waitUntil } from 'cloudflare:workers'
 import { generateId, type UIMessage } from 'ai'
@@ -19,6 +20,7 @@ import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import { z } from 'zod'
 import { getDb } from '../db.ts'
+import { readBounded } from '../lib/read-bounded.ts'
 import type { components, paths } from '../generated/daemon-api.ts'
 import { getTask } from '../task.ts'
 import type { TaskPhone } from '../task-agent.ts'
@@ -35,6 +37,11 @@ export type ActionResult = Schemas['ActionResult']
 
 export const CLOUD_SLUG = 'cloud'
 export const CLOUD_NAME = 'Cloud'
+const FILE_PART_BYTES = 8 * 1024 * 1024
+const MAX_FILE_BYTES = 2_000_000_000
+const MAX_MCP_BASE64_CHARS = 4 * 1024 * 1024 // 3 MiB decoded
+const MAX_FILENAME_BYTES = 240
+export const NO_FILE_ACCESS = 'cloud iPhones support file push only. Open Files to browse or delete files.'
 const OCR_POLL_MS = 150
 const DEFAULT_HOLD_MS = 1_000
 const DEFAULT_DRAG_MS = 1_000
@@ -145,6 +152,9 @@ async function ask<T>({ phone, op, run, describe }: { phone: Phone; op: string; 
     const answer = await run()
     if (answer instanceof Error) {
       span.setAttribute('cloud.error', answer.message)
+      if (op === 'file-push' && answer.status === 409 && answer.reason) {
+        return new CloudProblem('invalid-request', answer.reason)
+      }
       return hostProblem({ phone, error: answer })
     }
     for (const [key, value] of Object.entries(describe?.(answer) ?? {})) if (value !== undefined) span.setAttribute(key, value)
@@ -422,6 +432,56 @@ export async function listApps(ctx: Ctx, { lease, system }: { lease: string; sys
   }
 }
 
+export async function pushFile(ctx: Ctx, { lease, path, app, data }: { lease: string; path: string; app?: string; data: Request | string }): Promise<string | CloudProblem> {
+  const name = path.slice(1)
+  if (app !== undefined || !path.startsWith('/') || !name || name.startsWith('.') || name !== name.trim() ||
+      /[/\\:\p{Cc}\p{Cf}\p{Cs}]/u.test(name) || Buffer.byteLength(name) > MAX_FILENAME_BYTES) {
+    return new CloudProblem('invalid-request', 'use a single visible filename such as /report.pdf (up to 240 bytes), without folders or --app')
+  }
+  const tooLarge = new CloudProblem('invalid-request', 'use the latest ghosthand CLI to send files up to 2 GB in parts of at most 8 MiB')
+  let part: { id: string; offset: number; end: number; total: number } | undefined
+  let encoded: string
+  if (typeof data === 'string') {
+    if (data.length > MAX_MCP_BASE64_CHARS) return new CloudProblem('invalid-request', 'file-push accepts up to 3 MiB over MCP. Use the CLI for larger files.')
+    if (Buffer.from(data, 'base64').toString('base64') !== data) return new CloudProblem('invalid-request', 'send data as standard base64')
+    encoded = data
+  } else {
+    if (Number(data.headers.get('content-length')) > FILE_PART_BYTES) return tooLarge
+    const bytes = await readBounded(data, FILE_PART_BYTES)
+    if (bytes === 'too-large') return tooLarge
+    const range = data.headers.get('content-range')
+    const id = data.headers.get('x-ghosthand-file-id')
+    if (range !== null || id !== null) {
+      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range ?? '')
+      if (!id || !z.uuid().safeParse(id).success || !match) {
+        return new CloudProblem('invalid-request', 'send X-Ghosthand-File-Id (UUID) and Content-Range: bytes start-end/total together')
+      }
+      const offset = Number(match[1])
+      const end = Number(match[2])
+      const total = Number(match[3])
+      if (total > MAX_FILE_BYTES) return tooLarge
+      if (!bytes.length || end >= total || offset + bytes.length !== end + 1) {
+        return new CloudProblem('invalid-request', 'Content-Range must match the part length and file size')
+      }
+      part = { id, offset, end, total }
+    }
+    encoded = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
+  }
+  // A slow upload can outlive its lease. Check ownership just before sending the file.
+  const phone = await openLease(ctx, { lease, command: 'file push' })
+  if (phone instanceof Error) return phone
+  const chunk = part && { transfer: `${phone.n}:${part.id}`, offset: part.offset, total: part.total }
+  const saved = await ask({ phone, op: 'file-push', run: () => phone.device.saveFile({ name, data: encoded, part: chunk, signal: phone.signal }) })
+  if (saved instanceof Error) return saved
+  if (part && part.end + 1 < part.total) {
+    if (saved.received !== part.end + 1) return new CloudProblem('internal-error', 'unexpected file offset. Restart the upload.')
+    return `received ${saved.received} of ${part.total} bytes`
+  }
+  if (saved.received !== undefined) return new CloudProblem('internal-error', 'the file was not saved. Restart the upload.')
+  if (saved.photos) return `saved ${saved.name} to Photos`
+  return `saved to Files > Browse > On My iPhone > ${saved.folder} > ${saved.name}`
+}
+
 export async function uninstallApp(ctx: Ctx, { lease, bundleId }: { lease: string; bundleId: string }): Promise<string | CloudProblem> {
   const phone = await openLease(ctx, { lease, command: 'app uninstall' })
   if (phone instanceof Error) return phone
@@ -523,7 +583,6 @@ type RouteInput<R> = { ctx: Ctx; request: Request; query: URLSearchParams; param
 type Route<R> = ((input: RouteInput<R>) => Promise<Response | CloudProblem | object>) | { unsupported: string }
 
 const NO_MAC = 'cloud iPhones have no Mac: this route belongs to a Mac\'s daemon'
-const NO_FILES = 'files are not available on cloud iPhones yet'
 const NO_PHOTOS = 'photos are not available on cloud iPhones yet'
 export const NO_NATIVE_SCREENSHOT = 'cloud iPhones have no native screenshot: their screen capture already shows system dialogs'
 
@@ -614,10 +673,11 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
   'GET /v1/leases/{lease}/control': { unsupported: 'cloud iPhones have one control mode' },
   'PUT /v1/leases/{lease}/control': { unsupported: 'cloud iPhones have one control mode' },
   'DELETE /v1/leases/{lease}/bluetooth': { unsupported: 'cloud iPhones have no Bluetooth bond' },
-  'GET /v1/leases/{lease}/files': { unsupported: NO_FILES },
-  'DELETE /v1/leases/{lease}/files': { unsupported: NO_FILES },
-  'GET /v1/leases/{lease}/files/content': { unsupported: NO_FILES },
-  'PUT /v1/leases/{lease}/files/content': { unsupported: NO_FILES },
+  'GET /v1/leases/{lease}/files': { unsupported: NO_FILE_ACCESS },
+  'DELETE /v1/leases/{lease}/files': { unsupported: NO_FILE_ACCESS },
+  'GET /v1/leases/{lease}/files/content': { unsupported: NO_FILE_ACCESS },
+  'PUT /v1/leases/{lease}/files/content': async ({ ctx, params, query, request }) =>
+    messageBody(await pushFile(ctx, { lease: params.lease, path: query.get('path') ?? '', app: query.get('app') ?? undefined, data: request })),
   'GET /v1/leases/{lease}/photos': { unsupported: NO_PHOTOS },
   'POST /v1/leases/{lease}/photos/delete': { unsupported: NO_PHOTOS },
   'GET /v1/leases/{lease}/logs': { unsupported: 'the system log is not available on cloud iPhones' },

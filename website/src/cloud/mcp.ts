@@ -11,6 +11,7 @@ import {
   CLOUD_NAME,
   CLOUD_SLUG,
   NO_NATIVE_SCREENSHOT,
+  NO_FILE_ACCESS,
   acquire,
   deviceInfo,
   key,
@@ -18,6 +19,7 @@ import {
   listDevices,
   lock,
   mute,
+  pushFile,
   release,
   rename,
   screenText,
@@ -53,10 +55,9 @@ export const UNSUPPORTED_TOOLS = {
   control: 'cloud iPhones have one control mode',
   forget: 'cloud iPhones have no Bluetooth bond',
   random: 'random values are saved on a Mac; cloud iPhones have none',
-  'file-list': 'files are not available on cloud iPhones yet',
-  'file-pull': 'files are not available on cloud iPhones yet',
-  'file-push': 'files are not available on cloud iPhones yet',
-  'file-remove': 'files are not available on cloud iPhones yet',
+  'file-list': NO_FILE_ACCESS,
+  'file-pull': NO_FILE_ACCESS,
+  'file-remove': NO_FILE_ACCESS,
   'photo-list': 'photos are not available on cloud iPhones yet',
   'photo-pull': 'photos are not available on cloud iPhones yet',
   'photo-delete': 'photos are not available on cloud iPhones yet',
@@ -90,6 +91,7 @@ const AFTER = {
 const TAP_ARGS = { lease: true, x: true, y: true, text: true, index: true, ...AFTER } as const
 
 const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
+  'file-push': { args: { lease: true, path: true, data: true, app: true, mac: MAC }, run: async (ctx, args) => message(await pushFile(ctx, args)) },
   list: { args: { mac: MAC }, run: async (ctx) => [text(listLines(await listDevices(ctx)))] },
   acquire: {
     args: { reason: true, device: true, label: true, idleTimeoutSeconds: true, force: true, mac: MAC },

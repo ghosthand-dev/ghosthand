@@ -75,7 +75,9 @@ export const AGENT_LOOP = indent(dedent`
         item that needs a long press first (Home Screen icons): \`hold-drag --hold 2500\`.
       - Files, photos, apps, battery and logs go over USB without the screen: file list,
         file pull, file push, photo list, photo pull, app list, info, logs (see each --help).
-        To add a photo or video to Photos: \`ghosthand upload <file>\`, then Safari (\`upload --help\`).
+        To add media to Photos over USB, use \`ghosthand upload <file>\`, then Safari (\`upload --help\`).
+        On a cloud iPhone, use \`ghosthand file push -l cloud:42 clip.mp4 /clip.mp4\` instead.
+        Unlock it first. If prompted, allow the phone's App Store to add photos, then retry.
       - Dialog not responding or invisible to capture: try \`lock\`, then \`unlock\` once
         to dismiss it without accepting an option (tested on an XR, iOS 18.7).
         First obtain a user-confirmed passcode and pipe it to \`unlock --stdin\`.

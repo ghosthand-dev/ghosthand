@@ -47,6 +47,7 @@ import {
   type MacReply,
 } from './lib/mcp-routing.ts'
 import { reportErrors, setSpanAttributes } from './telemetry.ts'
+import { readBounded } from './lib/read-bounded.ts'
 import { cloudApi } from './cloud/api.ts'
 import { callCloudTool } from './cloud/mcp.ts'
 
@@ -640,32 +641,6 @@ function close({ socket, code, reason }: { socket: WebSocket; code: number; reas
   try {
     socket.close(code, reason)
   } catch {}
-}
-
-/** Reads a body up to `limit` bytes, and stops at once above it: a chunked body has no Content-Length to check. */
-async function readBounded(request: Request, limit: number): Promise<Uint8Array | 'too-large'> {
-  const chunks: Uint8Array[] = []
-  let size = 0
-  if (request.body) {
-    const reader = request.body.getReader()
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      size += value.byteLength
-      if (size > limit) {
-        await reader.cancel()
-        return 'too-large'
-      }
-      chunks.push(value)
-    }
-  }
-  const body = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) {
-    body.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return body
 }
 
 function toBase64(bytes: Uint8Array): string {

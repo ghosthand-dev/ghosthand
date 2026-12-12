@@ -22,6 +22,11 @@ const DEFAULT_PHOTOS = 1
 const BYTES_PER_MB = 1_000_000
 /** One request to ghosthand.dev carries at most this (website/src/uploads.ts); the daemon sends bigger files in parts. */
 const REMOTE_UPLOAD_MAX_BYTES = 100 * BYTES_PER_MB
+/** `file push` to a cloud iPhone: one request body at most (website/src/cloud/api.ts), bigger files go in parts of this size. */
+const CLOUD_PART_BYTES = 8 * 1024 * 1024
+const CLOUD_PUSH_MAX_BYTES = 2_000_000_000
+const CLOUD_FILE_ID_HEADER = 'x-ghosthand-file-id'
+const CLOUD_LEASE = /^cloud:\d+$/
 /** The upload page offers Save Video or Save Image by type, and a Copy button for text. */
 const UPLOAD_TYPES = new Map([
   ['.mp4', 'video/mp4'], ['.m4v', 'video/x-m4v'], ['.mov', 'video/quicktime'],
@@ -141,6 +146,41 @@ function fourPoints(values: string[]) {
 async function fileBody({ file, type }: { file: string; type?: string }): Promise<Blob> {
   if (!fs.existsSync(file)) throw new UserError(`no such file: ${file}`)
   return fs.openAsBlob(file, { type })
+}
+
+/** One `file push` PUT; `part` adds the headers of one part of a cloud upload. */
+async function putFile({ client, lease, remote, app, body, part }: {
+  client: Client; lease: string; remote: string; app?: string; body: Blob
+  part?: { id: string; start: number; total: number }
+}): Promise<string> {
+  const headers = {
+    'Content-Type': 'application/octet-stream',
+    ...part && { 'Content-Range': `bytes ${part.start}-${part.start + body.size - 1}/${part.total}`, [CLOUD_FILE_ID_HEADER]: part.id },
+  }
+  // The spec types binary bodies as string (OpenAPI 3.1 contentEncoding), so this route is called on the client with a Blob.
+  const call = client.put<T.PushFileResponses, T.PushFileErrors>({
+    url: '/v1/leases/{lease}/files/content', path: { lease }, query: { path: remote, app }, body, bodySerializer: null, headers,
+  })
+  return (await ok(call)).message
+}
+
+/** Cloud iPhones take a file over 8 MiB as 8 MiB parts of one upload (same id, Content-Range); the last answer says where it went. */
+async function pushCloudFile({ client, lease, remote, app, body }: { client: Client; lease: string; remote: string; app?: string; body: Blob }): Promise<string> {
+  if (body.size <= CLOUD_PART_BYTES) return putFile({ client, lease, remote, app, body })
+  if (body.size > CLOUD_PUSH_MAX_BYTES) {
+    const bytes = (n: number) => n.toLocaleString('en-US')
+    throw new UserError(`the file is ${bytes(body.size)} bytes; a cloud iPhone takes at most ${bytes(CLOUD_PUSH_MAX_BYTES)} bytes (2 GB). Nothing was sent`)
+  }
+  const id = crypto.randomUUID()
+  const total = body.size
+  const parts = Math.ceil(total / CLOUD_PART_BYTES)
+  let message = ''
+  for (let n = 0; n < parts; n++) {
+    const start = n * CLOUD_PART_BYTES
+    message = await putFile({ client, lease, remote, app, body: body.slice(start, start + CLOUD_PART_BYTES), part: { id, start, total } })
+    stderrLog(`sent part ${n + 1} of ${parts}`)
+  }
+  return message
 }
 
 /** Writes a response body to disk as it arrives (videos are gigabytes). A failed download leaves only `<file>.part`. */
@@ -1064,24 +1104,34 @@ cli
 
 cli
   .command('file push <local> <remote>', dedent`
-    Copy a file from this Mac to the iPhone over USB, replacing it and making missing folders
+    Copy a file from this Mac to the iPhone over USB, or to a cloud iPhone's Photos or Files app
 
-    <iphone path> is the full path of the new file, with its name.
+    USB iPhones: <iphone path> is the full path of the new file, with its name. It replaces
+    a file with that name and makes missing folders. See "USB iPhones only" below.
+    Cloud iPhones (lease cloud:<n>): <iphone path> is /<file name> only, at most 2 GB.
+    Files over 8 MiB go in 8 MiB parts (progress on stderr). No folders and no --app.
+    - The extension of <iphone path> picks the place. Images (.jpg .jpeg .png .heic .heif
+      .gif .webp) and videos (.mp4 .mov .m4v) go to Photos, where app pickers (TikTok,
+      Instagram) find them. No upload link is needed.
+    - Photos needs the iPhone unlocked. On the first push to Photos, iOS shows its normal
+      add-only prompt for the phone's App Store app. Allow access, then repeat file push.
+    - Other files go to Files > Browse > On My iPhone. A name that is taken there gets a
+      number. The printed line says where the file is.
     MCP: send data (base64, up to about 3 MB) and path (the iPhone destination), never source.
+    Cloud iPhones take the same /<file name> path.
+    USB iPhones only:
     ${FILE_DETAILS}
   `)
   .usage('file push <local file> <iphone path>')
   .option('--app <bundle id>', OPTION_HELP.app)
   .example('ghosthand file push -l 42 report.pdf /Downloads/report.pdf')
   .example('ghosthand file push -l 42 movie.mp4 /Documents/movie.mp4 --app org.videolan.vlc-ios')
+  .example('ghosthand file push -l cloud:42 clip.mp4 /clip.mp4')
+  .example('ghosthand file push -l cloud:42 report.pdf /report.pdf')
   .action(async (local, remote, options, { console }) => {
     const { client, lease } = await leaseClient()
-    // The spec types binary bodies as string (OpenAPI 3.1 contentEncoding), so this route is called on the client with a Blob.
-    const call = client.put<T.PushFileResponses, T.PushFileErrors>({
-      url: '/v1/leases/{lease}/files/content', path: { lease }, query: { path: remote, app: options.app },
-      body: await fileBody({ file: local }), bodySerializer: null, headers: { 'Content-Type': 'application/octet-stream' },
-    })
-    console.log((await ok(call)).message)
+    const file = { client, lease, remote, app: options.app, body: await fileBody({ file: local }) }
+    console.log(CLOUD_LEASE.test(lease) ? await pushCloudFile(file) : await putFile(file))
   })
 
 cli
@@ -1165,9 +1215,9 @@ cli
   .command('upload <file>', dedent`
     Upload a file to a 1-day link for Safari on the iPhone: Save puts a photo or video in Photos, Copy puts the text of a .txt on the clipboard
 
-    The way to get a photo or video into Photos, so apps like TikTok and Instagram can
-    upload it. Prints a short link to a page with a Save button. No lease: the upload
-    does not touch the iPhone. Then open the link in Safari (examples above):
+    The way to get a photo or video into Photos on a USB iPhone, so apps like TikTok and
+    Instagram can upload it. Prints a short link to a page with a Save button. No lease:
+    the upload does not touch the iPhone. Then open the link in Safari (examples above):
     - The page shows Loading... until the file is downloaded, then Save. Tap Save only
       when it says Save. The iOS share sheet opens: tap Save Video (Save Image for photos).
     - Direct file links download the file. Use this page to save it through iOS's share sheet.
@@ -1180,6 +1230,8 @@ cli
     - The file name keeps its extension, which tells iOS the type (clip.mp4, a.jpg).
     - MCP: send data (base64, up to about 3 MB) and name (e.g. clip.mp4), never a Mac path.
     - Offline, or bigger files: \`file push\` into VLC, see https://ghosthand.dev/docs/send-media
+    - Cloud iPhones: \`file push -l cloud:42 clip.mp4 /clip.mp4\` puts a photo or video in
+      Photos directly, with no link (up to 2 GB, iPhone unlocked). See \`file push --help\`.
   `)
   .example('ghosthand upload clip.mp4')
   .example('ghosthand key -l 42 cmd+space')

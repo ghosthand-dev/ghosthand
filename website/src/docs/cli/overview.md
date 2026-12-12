@@ -112,7 +112,7 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | --- | --- |
 | [`file list`](/docs/cli/file-list) | List a folder on the iPhone over USB (AFC): /DCIM, /Downloads, or an app's /Documents with --app |
 | [`file pull`](/docs/cli/file-pull) | Copy a file or folder from the iPhone to this Mac over USB |
-| [`file push`](/docs/cli/file-push) | Copy a file from this Mac to the iPhone over USB, replacing it and making missing folders |
+| [`file push`](/docs/cli/file-push) | Copy a file from this Mac to the iPhone over USB, or to a cloud iPhone's Photos or Files app |
 | [`file remove`](/docs/cli/file-remove) | Remove a file, or a folder with everything in it, on the iPhone over USB |
 | [`photo list`](/docs/cli/photo-list) | List the newest Camera Roll files (photos, videos, screenshots) on the iPhone, newest first |
 | [`photo pull`](/docs/cli/photo-pull) | Copy the newest Camera Roll files (photos, videos, screenshots) from the iPhone to this Mac |
@@ -214,7 +214,9 @@ The rules every agent gets with `ghosthand --help`, and as the MCP server instru
   item that needs a long press first (Home Screen icons): `hold-drag --hold 2500`.
 - Files, photos, apps, battery and logs go over USB without the screen: file list,
   file pull, file push, photo list, photo pull, app list, info, logs (see each --help).
-  To add a photo or video to Photos: `ghosthand upload <file>`, then Safari (`upload --help`).
+  To add media to Photos over USB, use `ghosthand upload <file>`, then Safari (`upload --help`).
+  On a cloud iPhone, use `ghosthand file push -l cloud:42 clip.mp4 /clip.mp4` instead.
+  Unlock it first. If prompted, allow the phone's App Store to add photos, then retry.
 - Dialog not responding or invisible to capture: try `lock`, then `unlock` once
   to dismiss it without accepting an option (tested on an XR, iOS 18.7).
   First obtain a user-confirmed passcode and pipe it to `unlock --stdin`.

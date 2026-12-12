@@ -164,7 +164,7 @@ test('the CLI signs in without the Mac app and drives a cloud iPhone', async () 
   expect(await run('file', 'pull', '-l', 'cloud:1', '/DCIM')).toMatchInlineSnapshot(`
     {
       "code": 1,
-      "stderr": "error: GET /v1/leases/{lease}/files/content is not available for cloud iPhones: files are not available on cloud iPhones yet",
+      "stderr": "error: GET /v1/leases/{lease}/files/content is not available for cloud iPhones: cloud iPhones support file push only. Open Files to browse or delete files.",
       "stdout": "",
     }
   `)
@@ -178,6 +178,8 @@ test('the CLI signs in without the Mac app and drives a cloud iPhone', async () 
 
   // An upload carries the file's type: a .txt gets the page with its text and a Copy button.
   writeFileSync(path.join(config, 'caption.txt'), 'ciao 👋')
+  const nested = await run('file', 'push', '-l', 'cloud:1', 'caption.txt', '/Documents/caption.txt')
+  expect([nested.code, nested.stderr]).toEqual([1, expect.stringContaining('single visible filename')])
   const uploaded = await run('upload', 'caption.txt')
   expect([uploaded.code, uploaded.stderr]).toEqual([0, ''])
   const page = await runtime.worker.fetch(new URL(uploaded.stdout.split('\n')[0]!).pathname)
@@ -190,6 +192,8 @@ test('the CLI signs in without the Mac app and drives a cloud iPhone', async () 
       "stdout": "lease released",
     }
   `)
+  const expired = await run('file', 'push', '-l', 'cloud:1', 'caption.txt', '/caption.txt')
+  expect([expired.code, expired.stderr]).toEqual([1, expect.stringContaining('expired or released')])
   expect(await run('account', 'logout')).toEqual({ code: 0, stderr: '', stdout: `signed out of ${runtime.baseUrl}` })
   const after = await run('list')
   expect([after.code, after.stderr]).toEqual([1, expect.stringContaining('signed out of')])

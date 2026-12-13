@@ -245,6 +245,7 @@ export class PreviewRelay extends DurableObject<Env> {
     if (control instanceof Error) return
     if (control.t === 'state') this.setState(control.state, control.detail)
     if (control.t === 'bye') socket.close(1000, 'bye')
+    if (control.t === 'note') for (const viewer of this.viewers()) sendControl(viewer, control)
     if (control.t === 'done') {
       const pending = this.inputs.get(control.id)
       this.inputs.delete(control.id)

@@ -6,7 +6,8 @@
 // JSON control: `hello` and `credit` from the viewer, `state` from the producer, `bye` from
 // either. A producer sends a frame only while the viewer has credit, so no hop ever queues.
 // Take Control: the viewer sends `input` (points as fractions of the screen) and `release`; the
-// producer answers each input with `done`. A person's input never takes or needs a lease.
+// producer answers each input with `done`, and may send a `note` for the person later (a tap
+// that changed nothing). A person's input never takes or needs a lease.
 // The relay policy below (who gets a frame, when to ask upstream, which size) is pure.
 // The daemon implements the same wire format; daemon-parity.json `preview` checks both.
 
@@ -64,6 +65,7 @@ const controlSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('input'), id: z.number().int().min(1).max(2 ** 31 - 1), input: inputSchema }),
   z.object({ t: z.literal('done'), id: z.number().int().min(1).max(2 ** 31 - 1), error: z.string().max(500).optional() }),
   z.object({ t: z.literal('release') }),
+  z.object({ t: z.literal('note'), detail: z.string().max(500) }),
 ])
 export type Control = z.infer<typeof controlSchema>
 export type Hello = Extract<Control, { t: 'hello' }>

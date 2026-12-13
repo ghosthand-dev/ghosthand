@@ -11,7 +11,7 @@
 //
 // Take Control, like the Mac app: a click is a tap, a drag a swipe, keys type; Esc releases.
 //     ──> input {id, input}    one at a time; typing joins into one `type`
-//     <── done {id, error?}
+//     <── done {id, error?}, note {detail} (a tap that changed nothing, sent after its done)
 // A person's input needs no lease and goes between an agent's commands (relay -> Mac or host).
 'use client'
 
@@ -371,6 +371,7 @@ export function LiveScreen({ source, phone, name, homeButton, blocked }: {
           if (control.reason === RENEW) renew = true
           ws.close(1000)
         }
+        if (control.t === 'note' && controlRef.current.controlling) setInputNote(control.detail)
         if (control.t === 'done') {
           controlRef.current.pending.get(control.id)?.(control.error)
           controlRef.current.pending.delete(control.id)

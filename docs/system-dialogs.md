@@ -66,6 +66,12 @@ ghosthand tap -l 42 <x> <y> --screenshot after.png --screentext
 `--native` is slow (2 to 7 s). With iCloud Photos on, the screenshot stays in the user's Photos,
 because ghosthand cannot delete photos over USB then.
 
+**Seen hidden: an app's location prompt.** On an iPhone SE (iOS 18.6) TikTok's "Allow TikTok to
+use your location?" was missing from USB capture and the live screen, while the screen looked
+normal and undimmed. Every tap did nothing; keys still reached Spotlight behind it. The first
+tap on Don't Allow was ignored, the second closed it. Take Control on the Devices tab says
+when a tap changed nothing on the screen.
+
 **An invisible dialog is not proof that taps are blocked.** Use a position read from a native
 screenshot, not a guess, before you decide a dialog rejects input.
 

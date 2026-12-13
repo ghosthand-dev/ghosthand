@@ -115,6 +115,8 @@ test('a Mac iPhone streams to two viewers through one producer, and only to its 
   await a.until(() => a.controls().some((m) => m.t === 'done'))
   expect(a.controls().find((m) => m.t === 'done')).toEqual({ t: 'done', id: 7, error: 'iPhone locked' })
   expect(b.controls().some((m) => m.t === 'done')).toBe(false)
+  producer.send({ t: 'note', detail: 'The tap changed nothing on the screen.' })
+  await a.until(() => a.controls().some((m) => m.t === 'note'))
   a.send({ t: 'release' })
   await producer.until(() => producer.controls().some((m) => m.t === 'release'))
 

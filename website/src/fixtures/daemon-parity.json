@@ -332,6 +332,7 @@
       { "text": "{\"t\":\"done\",\"id\":6}", "expect": { "t": "done", "id": 6 } },
       { "text": "{\"t\":\"done\",\"id\":7,\"error\":\"iPhone locked\"}", "expect": { "t": "done", "id": 7, "error": "iPhone locked" } },
       { "text": "{\"t\":\"release\"}", "expect": { "t": "release" } },
+      { "text": "{\"t\":\"note\",\"detail\":\"The tap changed nothing\"}", "expect": { "t": "note", "detail": "The tap changed nothing" } },
       { "text": "{\"t\":\"input\",\"id\":1,\"input\":{\"kind\":\"tap\",\"x\":1.5,\"y\":0.2}}", "error": true },
       { "text": "{\"t\":\"input\",\"id\":0,\"input\":{\"kind\":\"key\",\"key\":\"home\"}}", "error": true },
       { "text": "{\"t\":\"input\",\"id\":1,\"input\":{\"kind\":\"fly\"}}", "error": true },

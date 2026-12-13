@@ -38,6 +38,7 @@ ghosthand-dev/ghosthand (public)   website/  db/  npm/  docs/  skills/ghosthand/
 
 # Device access
 
+- **SMS verification:** for an authorized account login, use Ghosthand to read the code on the receiving test iPhone before asking Tommy. Match the destination number against `ghosthand list` and Sigillo environment descriptions, not the phone's display name. Acquire that phone and pipe its Sigillo `IPHONE_PASSCODE` to `unlock --stdin` if needed. Read only the relevant Messages thread, request a fresh code if expired, and enter it only in the login that requested it. Never print codes in chat or save them in docs. Release both leases when done; ask Tommy only if the receiving phone is unavailable or verification needs his action.
 - Unlock only with `IPHONE_PASSCODE` from Sigillo; never print secrets or put them in command arguments.
 - **Test iPhone secrets live in Sigillo:** org `influencers`, project `phones`, one env per iPhone. Each env description has the phone's model, SIM number and UDID: match the UDID from `ghosthand setup status` (`id`) to pick the env. Keys: `IPHONE_PASSCODE` (screen passcode), `PHONE_PIN` (SIM PIN), `PHONE` (number). Find the project id with `sigillo projects`, the envs with `sigillo environments -p <project id>`.
 

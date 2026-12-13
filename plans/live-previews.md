@@ -148,5 +148,10 @@ Progress: skipped; the real relay was built and tested instead. Runs 4 and 5 sti
   10 min view are only start and stop; an agent's settle timings are within the no-viewer
   baseline; the Mac app shows local, remote and cloud phones through one stream path, local at
   30 fps with Take Control and without any internet hop.
+  Partly met on preview, 2026-12-13: a Mac iPhone streams live through the relay; it stops
+  about 1 s after the tab hides. Italy to Italy: 4 fps and about 230 ms per frame with the
+  Worker's us-east placement, 5 to 6 fps and 110 ms without it (frames about 85 KB). Open:
+  serve /api/devices/stream and /tunnel/preview from a Worker without placement, and a cloud
+  iPhone (preview reaches no host).
 
 Decisions: `plans/decisions/live-preview-relay.md`, `plans/decisions/live-preview-view-only.md`

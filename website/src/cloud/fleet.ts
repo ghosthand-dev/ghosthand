@@ -374,8 +374,8 @@ function advance(phoneId: string): Promise<Progress> {
   return work
 }
 
-/** Status of a host; an answer refreshes its last_seen_at and its slots (the host derives them
- *  from its RAM, so it is their only source). */
+/** Status of a host; an answer refreshes its last_seen_at and its slots (the host is their only
+ *  source: 8 per Mac, whatever its RAM). */
 async function pollHost({ db, row, signal }: { db: Db; row: HostRow; signal: AbortSignal }): Promise<HostStatus | HostError> {
   const status = await hostAt(row.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_MS)]) })
   if (status instanceof Error) return status

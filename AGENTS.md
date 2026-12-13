@@ -270,7 +270,7 @@ Where to change what:
 Scripts (in `website/scripts/`):
 
 - `cloud-host.ts`: operator commands: `list`, `add <slug> --address 10.77.0.<n>:7400` (slots
-  come from the host's RAM, copied on every poll), `drain` (no new phones pinned there), `enable`,
+  come from the host, 8 per Mac whatever its RAM, copied on every poll), `drain` (no new phones pinned there), `enable`,
   `remove` (refused while phones are pinned to it), `phones`. Auth is your normal API key
   (`source <(ghosthand tunnel url --new-token)`); the route checks the user id is in
   `CLOUD_ADMINS`. Each site manages only its own environment's hosts (`GHOSTHAND_URL`).

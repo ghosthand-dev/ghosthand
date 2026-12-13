@@ -1,11 +1,11 @@
 // Client pieces of the account pages: buttons with pending states.
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import { createAuthClient } from 'better-auth/react'
 import { oauthProviderClient } from '@better-auth/oauth-provider/client'
-import { ErrorBoundary, router } from 'spiceflow/react'
+import { ErrorBoundary, Link, router, useRouterState } from 'spiceflow/react'
 import { cn } from '../lib/utils.ts'
 import { PRIMARY, SECONDARY } from './button-styles.ts'
 
@@ -70,15 +70,116 @@ export function SignOutButton() {
   )
 }
 
-/** Loads the page again: the admin fleet page asks every host for its status on each load. */
-export function RefreshButton() {
+const SECOND_MS = 1_000
+/** The admin fleet page loads again this often while its tab is visible. */
+const LIVE_REFRESH_MS = 15_000
+/** Data older than this is shown as stale: refreshes are failing or paused. */
+const STALE_MS = 2 * LIVE_REFRESH_MS
+
+/** Keeps the admin fleet page live: router.refresh() every 15 s while the tab is visible and when
+ *  it becomes visible again. Each load asks every host for its status (cloud/admin.ts). */
+export function LiveStatus({ at }: { at: number }) {
+  const [now, setNow] = useState(at)
+  const [paused, setPaused] = useState(false)
+  useEffect(() => {
+    const clock = setInterval(() => setNow(Date.now()), SECOND_MS)
+    return () => clearInterval(clock)
+  }, [])
+  useEffect(() => {
+    if (paused) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') router.refresh()
+    }
+    const timer = setInterval(refresh, LIVE_REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [paused])
+  const age = Math.max(0, now - at)
+  const stale = paused || age > STALE_MS
+  return (
+    <div className='flex items-center gap-3'>
+      <span className='flex items-center gap-1.5 tabular-nums' title={new Date(at).toISOString()}>
+        <span className={cn('size-2 rounded-full', stale ? 'bg-amber-500' : 'animate-pulse bg-emerald-500')} />
+        {paused ? 'Paused' : 'Live'} · updated {Math.round(age / SECOND_MS)}s ago
+      </span>
+      <button
+        type='button'
+        onClick={() => {
+          setPaused(!paused)
+          if (paused) router.refresh()
+        }}
+        className='h-7 cursor-pointer rounded-md border border-border px-2.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'
+      >
+        {paused ? 'Resume' : 'Pause'}
+      </button>
+    </div>
+  )
+}
+
+/** Loads the page again every `intervalMs` while the tab is visible, and when it becomes visible. */
+export function AutoRefresh({ intervalMs }: { intervalMs: number }) {
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') router.refresh()
+    }
+    const timer = setInterval(refresh, intervalMs)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [intervalMs])
+  return null
+}
+
+/** Overview and Devices under the account header. */
+export function AccountTabs() {
+  const { pathname } = useRouterState()
+  const tabs = [
+    { label: 'Overview', href: router.href('/dashboard') },
+    { label: 'Devices', href: router.href('/dashboard/devices') },
+  ]
+  return (
+    <nav className='-mb-px flex gap-6 text-sm'>
+      {tabs.map((tab) => {
+        const active = pathname === tab.href
+        return (
+          <Link
+            key={tab.href}
+            href={tab.href}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'border-b-2 pb-3 transition-colors outline-none focus-visible:text-foreground',
+              active && 'border-foreground text-foreground',
+              !active && 'border-transparent text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {tab.label}
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
+/** A small Copy button next to an id. */
+export function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false)
   return (
     <button
       type='button'
-      onClick={() => router.refresh()}
-      className='h-7 cursor-pointer rounded-md border border-border px-2.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'
+      aria-label={`Copy ${label}`}
+      className='h-6 shrink-0 cursor-pointer rounded-md px-1.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring'
+      onClick={async () => {
+        await navigator.clipboard.writeText(value)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      }}
     >
-      Refresh
+      {copied ? 'Copied' : 'Copy'}
     </button>
   )
 }

@@ -17,9 +17,6 @@ const HOURS_BEFORE_DAYS = 48
 const GIB = 1024 ** 3
 const GB = 1e9
 const TB = 1e12
-/** Slot size and macOS reserve of hosts that do not report them. */
-export const DEFAULT_VM_MEMORY_BYTES = 2 * GIB
-export const DEFAULT_RESERVE_BYTES = 4 * GIB
 const SWAP_WARNING_BYTES = 1 * GIB
 const LOW_DISK_BYTES = 50 * GB
 const CRITICAL_DISK_BYTES = 15 * GB
@@ -304,7 +301,7 @@ export function fleetProblems(view: FleetView, now: number): FleetProblem[] {
     if (machine && (machine.pressure !== 'normal' || swap > SWAP_WARNING_BYTES)) {
       problems.push({
         severity: machine.pressure === 'critical' ? 'critical' : 'warning', code: 'host-memory-pressure', host: host.slug,
-        detail: `${host.slug} is at memory pressure ${machine.pressure} with ${formatGiB(swap)} swap. Add the per-VM overhead constant (decision cloud-vm-memory).`,
+        detail: `${host.slug} is at memory pressure ${machine.pressure} with ${formatGiB(swap)} swap. Its ${host.slots} slots are not sized by RAM: drain it or stop idle phones (decision cloud-host-slots).`,
       })
     }
     if (report.freeDiskBytes < LOW_DISK_BYTES) {

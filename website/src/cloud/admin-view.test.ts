@@ -76,7 +76,7 @@ test('every problem of a fleet in trouble, critical first', () => {
     critical host-offline [mini-3]: mini-3 did not answer now (ProxyError: destination_unavailable) and was last seen by the cron 14m ago. Its disk holds the only copy of 1 phone: they cannot start until it is back.
     critical host-low-disk [mint]: mint has 12 GB of free disk.
     critical phone-lost [studio]: studio no longer reports G (g@example.com), which ran there. Restore the host's disk from its machine backup; until then its user is told the phone is lost.
-    warning host-memory-pressure [mint]: mint is at memory pressure warning with 2.4 GiB swap. Add the per-VM overhead constant (decision cloud-vm-memory).
+    warning host-memory-pressure [mint]: mint is at memory pressure warning with 2.4 GiB swap. Its 2 slots are not sized by RAM: drain it or stop idle phones (decision cloud-host-slots).
     warning bundle-versions-differ: Hosts run different bundle versions: mint 2.18.0, studio 2.17.1.
     warning phone-stuck [mint]: B has been starting on mint for 20m (host says starting).
     warning fleet-full: Every usable host is full (mint 2/2, studio 1/1): a stopped phone starts only after an idle one passes its 10m grace."

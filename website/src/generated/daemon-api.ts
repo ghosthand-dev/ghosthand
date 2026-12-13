@@ -650,7 +650,13 @@ export interface paths {
         put?: never;
         /**
          * Start recording
-         * @description Records the iPhone screen (H.264) and its sound (AAC) from the same USB capture as
+         * @description Cloud iPhones record silently by default, up to 30 fps and 300 seconds. Set `audio: true`
+         *     to request app sound. On `recording-consent`, ask the user to approve Ghosthand Recorder
+         *     on the iPhone. Never approve automatically. Duration starts on approval. Repeat the same
+         *     request to confirm. `recording-denied` means cancelled or expired. `recording-unavailable`
+         *     means this iPhone's software does not support audio recording.
+         *
+         *     USB iPhones record the screen (H.264) and sound (AAC) from the same USB capture as
          *     screenshots, so screenshots and input keep working while it records. The file is
          *     written on the daemon's Mac. It stops by itself after `maxDurationSeconds`, when the
          *     lease ends (release, idle timeout, `force`), or when the daemon stops; the file is
@@ -678,6 +684,8 @@ export interface paths {
          * @description Returns when the file is complete. After an automatic stop (max duration) it returns
          *     that recording's result once. `no-recording` when nothing was recorded since the last
          *     stop. `recording-failed` when the video writer failed (for example a full disk).
+         *     On cloud iPhones, stop before releasing the lease. The returned `path` is an MP4
+         *     download link. Anyone with the link can download the recording for one day.
          */
         post: operations["stopRecording"];
         delete?: never;
@@ -2016,7 +2024,7 @@ export interface components {
         };
         RecordingStartRequest: {
             /**
-             * @description Absolute path of a new .mov or .mp4 file on the daemon's Mac. Its folder must exist; the file must not.
+             * @description Absolute path of a new .mov or .mp4 file on the daemon's Mac. Its folder must exist; the file must not. Use /recording.mp4 for cloud iPhones, which ignore this path.
              * @example /tmp/demo.mp4
              */
             path: string;
@@ -2027,11 +2035,8 @@ export interface components {
              * @default 300
              */
             maxDurationSeconds: number;
-            /**
-             * @description Record the iPhone's sound too.
-             * @default true
-             */
-            audio: boolean;
+            /** @description Record sound. Defaults to false on cloud iPhones and true on USB iPhones. */
+            audio?: boolean;
         };
         Recording: {
             /** @description The video file being written */
@@ -2169,7 +2174,7 @@ export interface components {
              * @description Stable error code. Switch on it; `title` and `detail` are for people.
              * @enum {string}
              */
-            code: "invalid-request" | "unauthorized" | "not-found" | "device-not-found" | "no-device" | "multiple-devices" | "permission-denied" | "bluetooth-unavailable" | "bluetooth-disconnected" | "no-frame" | "device-locked" | "lock-failed" | "pairing-timeout" | "pointer-not-found" | "lock-state-unavailable" | "lockdown-unavailable" | "unlock-failed" | "mute-unconfirmed" | "text-not-found" | "wait-text-timeout" | "cancelled" | "lease-invalid" | "device-leased" | "recording-active" | "no-recording" | "recording-failed" | "daemon-busy" | "tunnel-offline" | "login-required" | "subscription-required" | "unsupported-in-mode" | "xctest-unavailable" | "task-failed" | "internal-error";
+            code: "invalid-request" | "unauthorized" | "not-found" | "device-not-found" | "no-device" | "multiple-devices" | "permission-denied" | "bluetooth-unavailable" | "bluetooth-disconnected" | "no-frame" | "device-locked" | "lock-failed" | "pairing-timeout" | "pointer-not-found" | "lock-state-unavailable" | "lockdown-unavailable" | "unlock-failed" | "mute-unconfirmed" | "text-not-found" | "wait-text-timeout" | "cancelled" | "lease-invalid" | "device-leased" | "recording-active" | "recording-consent" | "recording-unavailable" | "recording-denied" | "no-recording" | "recording-failed" | "daemon-busy" | "tunnel-offline" | "login-required" | "subscription-required" | "unsupported-in-mode" | "xctest-unavailable" | "task-failed" | "internal-error";
             /** @description Short summary of the code, the same for every error with this code */
             title: string;
             /** @description HTTP status of the error. In stream mode the response status stays 200. */

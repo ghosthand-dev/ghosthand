@@ -171,7 +171,7 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
     run: async (ctx, args) => {
       const result = await startRecording(ctx, args)
       if (result instanceof Error) return result
-      return [text(`Recording without sound until ${result.stopsAt}. Call record-stop to receive the MP4.`)]
+      return [text(`Recording ${result.audio ? 'with' : 'without'} sound until ${result.stopsAt}. Call record-stop to receive the MP4.`)]
     },
   },
   'record-stop': {
@@ -179,7 +179,7 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
     run: async (ctx, { lease }) => {
       const result = await stopRecording(ctx, { lease, inline: true })
       if (result instanceof Error) return result
-      const summary = `${result.width}x${result.height}, ${result.durationSeconds.toFixed(1)}s, ${result.bytes} bytes, no sound, stopped by ${result.stoppedBy}`
+      const summary = `${result.width}x${result.height}, ${result.durationSeconds.toFixed(1)}s, ${result.bytes} bytes, ${result.audio ? 'sound' : 'no sound'}, stopped by ${result.stoppedBy}`
       if (!result.data) return [text(`${summary}\nDownload (expires in 1 day): ${result.path}`)]
       return [text(summary), { type: 'resource', resource: { uri: 'ghosthand:///recording.mp4', mimeType: 'video/mp4', blob: result.data } }]
     },

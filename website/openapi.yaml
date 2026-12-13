@@ -1317,7 +1317,13 @@ paths:
       tags: [Recording]
       summary: Start recording
       description: |
-        Records the iPhone screen (H.264) and its sound (AAC) from the same USB capture as
+        Cloud iPhones record silently by default, up to 30 fps and 300 seconds. Set `audio: true`
+        to request app sound. On `recording-consent`, ask the user to approve Ghosthand Recorder
+        on the iPhone. Never approve automatically. Duration starts on approval. Repeat the same
+        request to confirm. `recording-denied` means cancelled or expired. `recording-unavailable`
+        means this iPhone's software does not support audio recording.
+
+        USB iPhones record the screen (H.264) and sound (AAC) from the same USB capture as
         screenshots, so screenshots and input keep working while it records. The file is
         written on the daemon's Mac. It stops by itself after `maxDurationSeconds`, when the
         lease ends (release, idle timeout, `force`), or when the daemon stops; the file is
@@ -1369,6 +1375,8 @@ paths:
         Returns when the file is complete. After an automatic stop (max duration) it returns
         that recording's result once. `no-recording` when nothing was recorded since the last
         stop. `recording-failed` when the video writer failed (for example a full disk).
+        On cloud iPhones, stop before releasing the lease. The returned `path` is an MP4
+        download link. Anyone with the link can download the recording for one day.
       x-holocron:
         href: /api/stop-recording
         metadata:
@@ -3643,7 +3651,7 @@ components:
         path:
           type: string
           pattern: '^/.*\.(mov|mp4)$'
-          description: Absolute path of a new .mov or .mp4 file on the daemon's Mac. Its folder must exist; the file must not.
+          description: Absolute path of a new .mov or .mp4 file on the daemon's Mac. Its folder must exist; the file must not. Use /recording.mp4 for cloud iPhones, which ignore this path.
           examples: [/tmp/demo.mp4]
         fps:
           type: number
@@ -3657,8 +3665,7 @@ components:
           default: 300
         audio:
           type: boolean
-          description: Record the iPhone's sound too.
-          default: true
+          description: Record sound. Defaults to false on cloud iPhones and true on USB iPhones.
     Recording:
       type: object
       required: [path, startedAt, stopsAt, audio]
@@ -3891,6 +3898,9 @@ components:
             - lease-invalid
             - device-leased
             - recording-active
+            - recording-consent
+            - recording-unavailable
+            - recording-denied
             - no-recording
             - recording-failed
             - daemon-busy

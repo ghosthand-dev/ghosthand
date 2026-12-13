@@ -17,6 +17,7 @@ ghosthand record start <path>
 | --- | --- |
 | `--fps <n>` | Frame rate cap, 1 up to the iPhone's rate (usually 60). Default: every frame |
 | `--max-duration <s>` | Stop by itself after this many seconds, 1-3600 (default: 300) |
+| `--audio` | Request app sound on cloud iPhones. USB iPhones include sound by default |
 | `--no-audio` | Record the screen only, no sound |
 
 Also takes the [global options](/docs/cli/overview#global-options).
@@ -24,7 +25,12 @@ Also takes the [global options](/docs/cli/overview#global-options).
 ## Details
 
 Returns at once. Screenshots, screentext and taps keep working.
-- Cloud iPhones: use a new .mp4 file. Video only, up to 30 fps and 300 seconds.
+- Cloud iPhones: use a new .mp4 file. Silent by default, up to 30 fps and 300 seconds.
+  For app sound, pass `--audio` (MCP: `audio: true`). On `recording-consent`, ask the
+  user to approve Ghosthand Recorder on the iPhone. Never approve automatically.
+  Duration starts on approval. Repeat the same start command to confirm.
+  `recording-denied` means cancelled or expired. `recording-unavailable` means
+  the phone's software does not support recording with sound.
   Run `record stop` on this computer before releasing the lease to download it.
   Anyone with the download link can read it for one day. Keep the link private.
 USB iPhones:
@@ -56,6 +62,7 @@ USB iPhones:
 ## Examples
 
 ```bash
+$ ghosthand record start -l cloud:42 demo.mp4 --audio
 $ ghosthand record start -l 42 /tmp/demo.mov
 $ ghosthand record start -l 42 /tmp/demo.mp4 --fps 30 --max-duration 60
 ```

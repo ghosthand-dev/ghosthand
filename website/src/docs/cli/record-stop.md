@@ -16,7 +16,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 ## Details
 
 After an automatic stop (max duration) it prints that recording once.
-Cloud iPhones: collect the silent MP4 before the lease ends. The CLI downloads it
+Cloud iPhones: collect the MP4 before the lease ends. The CLI downloads it
 to the file you chose at start. MCP returns up to 8 MiB directly, otherwise a
 download link that anyone with the link can use for one day.
 USB iPhones:

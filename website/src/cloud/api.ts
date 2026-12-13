@@ -211,6 +211,9 @@ const INLINE_RECORDING_BYTES = 8 * 1024 * 1024
 const recordingErrors = {
   'device-locked': SCREEN_OFF,
   'recording-active': 'a recording is already running. Stop it first.',
+  'recording-consent': 'Ask the user to approve Ghosthand Recorder on the iPhone. Do not approve it automatically. Duration starts on approval. Then repeat the same start request with the same parameters to confirm.',
+  'recording-unavailable': 'This cloud iPhone does not support recording with sound. To record silently, omit audio.',
+  'recording-denied': 'The recording request was cancelled or expired. Ask the user before requesting audio again.',
   'no-recording': 'no recording is waiting for this lease. Start a recording first.',
   'recording-failed': 'could not finish the video. Try a shorter recording.',
 }
@@ -218,16 +221,15 @@ const recordingErrors = {
 export async function startRecording(ctx: Ctx, { lease, fps = MAX_RECORDING_FPS, maxDurationSeconds = MAX_RECORDING_SECONDS, audio }: {
   lease: string; fps?: number; maxDurationSeconds?: number; audio?: boolean
 }): Promise<Schemas['Recording'] | CloudProblem> {
-  if (audio) return new CloudProblem('unsupported-in-mode', 'cloud recordings are silent. Set audio to false.')
   if (!(fps >= 1 && fps <= MAX_RECORDING_FPS && maxDurationSeconds >= 1 && maxDurationSeconds <= MAX_RECORDING_SECONDS)) {
     return new CloudProblem('invalid-request', `cloud recordings support 1...${MAX_RECORDING_FPS} fps and 1...${MAX_RECORDING_SECONDS} seconds`)
   }
   const phone = await openLease(ctx, { lease, command: 'record start' })
   if (phone instanceof Error) return phone
-  const result = await ask({ phone, op: 'record-start', run: () => phone.device.startRecording({ fps, duration: maxDurationSeconds, signal: phone.signal }) })
+  const result = await ask({ phone, op: 'record-start', run: () => phone.device.startRecording({ fps, duration: maxDurationSeconds, audio, signal: phone.signal }) })
   if (result instanceof Error) return result
   if (typeof result === 'string') return new CloudProblem(result, recordingErrors[result])
-  return { path: 'recording.mp4', audio: false, fps, startedAt: iso(result.started * 1_000), stopsAt: iso((result.started + maxDurationSeconds) * 1_000) }
+  return { path: 'recording.mp4', audio: result.audio, fps, startedAt: iso(result.started * 1_000), stopsAt: iso((result.started + maxDurationSeconds) * 1_000) }
 }
 
 export async function stopRecording(ctx: Ctx, { lease, inline = false }: { lease: string; inline?: boolean }): Promise<(Schemas['RecordingResult'] & { data?: string }) | CloudProblem> {
@@ -258,7 +260,7 @@ export async function stopRecording(ctx: Ctx, { lease, inline = false }: { lease
     const [delivery] = await Promise.all([receive, send()])
     const consumed = await ask({ phone, op: 'record-consume', run: () => phone.device.consumeRecording({ id, signal: phone.signal }) })
     if (consumed instanceof Error) return consumed
-    return { ...summary, audio: false, ...delivery }
+    return { ...summary, ...delivery }
   } catch (error) {
     await writer.abort(error).catch(() => undefined)
     if (!phone.signal.aborted) captureException(error, { tags: { handler: 'cloud.recording' } })

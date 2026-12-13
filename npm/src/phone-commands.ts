@@ -797,7 +797,12 @@ cli
     Record the iPhone screen. Stop with record stop or let it stop after 5 minutes
 
     Returns at once. Screenshots, screentext and taps keep working.
-    - Cloud iPhones: use a new .mp4 file. Video only, up to 30 fps and 300 seconds.
+    - Cloud iPhones: use a new .mp4 file. Silent by default, up to 30 fps and 300 seconds.
+      For app sound, pass \`--audio\` (MCP: \`audio: true\`). On \`recording-consent\`, ask the
+      user to approve Ghosthand Recorder on the iPhone. Never approve automatically.
+      Duration starts on approval. Repeat the same start command to confirm.
+      \`recording-denied\` means cancelled or expired. \`recording-unavailable\` means
+      the phone's software does not support recording with sound.
       Run \`record stop\` on this computer before releasing the lease to download it.
       Anyone with the download link can read it for one day. Keep the link private.
     USB iPhones:
@@ -829,10 +834,13 @@ cli
   .usage('record start <path>')
   .option('--fps <n>', 'Frame rate cap, 1 up to the iPhone\'s rate (usually 60). Default: every frame')
   .option('--max-duration <s>', 'Stop by itself after this many seconds, 1-3600 (default: 300)')
+  .option('--audio', 'Request app sound on cloud iPhones. USB iPhones include sound by default')
   .option('--no-audio', 'Record the screen only, no sound')
+  .example('ghosthand record start -l cloud:42 demo.mp4 --audio')
   .example('ghosthand record start -l 42 /tmp/demo.mov')
   .example('ghosthand record start -l 42 /tmp/demo.mp4 --fps 30 --max-duration 60')
   .action(async (file, options, { console }) => {
+    if (options.audio && options.noAudio) throw new UserError('Choose either --audio or --no-audio, not both.')
     const { client, lease } = await leaseClient()
     const cloud = CLOUD_LEASE.test(lease)
     if (!cloud && !isLocal()) throw new UserError('For a remote Mac use MCP record-start, then record-stop to receive the video.')
@@ -844,12 +852,14 @@ cli
     }
     const body: T.RecordingStartRequest = {
       path: cloud ? '/recording.mp4' : output, fps: number({ raw: options.fps, flag: 'fps' }),
-      maxDurationSeconds: number({ raw: options.maxDuration, flag: 'max-duration' }) ?? DEFAULT_RECORDING_S, audio: !cloud && !options.noAudio,
+      maxDurationSeconds: number({ raw: options.maxDuration, flag: 'max-duration' }) ?? DEFAULT_RECORDING_S,
+      audio: cloud ? options.audio === true : !options.noAudio,
     }
     const r = await ok(api.startRecording({ client, path: { lease }, body }))
     if (cloud) {
+      if (body.audio && r.audio !== true) throw new UserError('The server did not confirm sound. Run record stop to collect any silent video.')
       fs.writeFileSync(recordingDestination(lease), output, { mode: 0o600 })
-      console.log('Cloud recording is silent. Stop on this computer to save the MP4. The download link expires after one day.')
+      console.log('Stop on this computer to save the MP4. The download link expires after one day.')
     }
     const length = durationLabel((Date.parse(r.stopsAt) - Date.parse(r.startedAt)) / 1_000)
     console.log(`recording to ${cloud ? output : r.path}${r.audio ? ' with sound' : ''}${r.fps ? ` at up to ${Math.trunc(r.fps)} fps` : ''}; stops by itself after ${length}. Stop it with \`ghosthand record stop -l ${lease}\``)
@@ -860,7 +870,7 @@ cli
     Stop the screen recording and wait until the file is complete. Prints path, duration, size, resolution and fps
 
     After an automatic stop (max duration) it prints that recording once.
-    Cloud iPhones: collect the silent MP4 before the lease ends. The CLI downloads it
+    Cloud iPhones: collect the MP4 before the lease ends. The CLI downloads it
     to the file you chose at start. MCP returns up to 8 MiB directly, otherwise a
     download link that anyone with the link can use for one day.
     USB iPhones:

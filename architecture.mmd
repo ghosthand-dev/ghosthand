@@ -1,0 +1,203 @@
+---
+title: ghosthand architecture
+---
+flowchart TB
+  %% Baseline for archdiff. Change diagrams diff against this file:
+  %% keep node ids stable, never rename them.
+  %% Colors: green people and clients, blue our code, purple third-party services,
+  %% amber persisted state, teal in-memory state, pink API surfaces, red legacy.
+  %% Shapes: ([actor]) [(persisted store)] {{in-memory state}} {decision}.
+  %% Public file: cloud host internals stay in the private cloud/ submodule.
+  %% stat cli commands: rg -o "\.command\(" npm/src | wc -l
+  %% stat daemon operations: rg -c "^    (get|post|put|delete|patch):" website/openapi.yaml
+  %% stat mcp tools: jq '.tools | length' website/mcp-tools.json
+  %% stat state.db tables: rg -c "CREATE TABLE" daemon/Sources/ghosthand/state-db.swift
+  %% stat website routes: rg -o "^\s*\.(get|post|put|delete|patch|route|page|all)\(" website/src --glob '!*.test.ts' | wc -l
+  %% stat cli routes: rg -o "^\s*\.(get|post|put|delete|patch|route|all)\(" website/src/cli-api.ts website/src/uploads.ts | wc -l
+  %% stat postgres tables: rg -c "pgTable\(" db/src/schema.ts
+  %% stat postgres migrations: ls db/drizzle | wc -l
+  %% stat task phone tools: rg -c "^  [a-zA-Z]+: \{ mcp:" website/src/task-agent.ts
+  %% stat crons: rg -m1 -o "\"crons\": \[[^\]]*\]" website/wrangler.jsonc
+
+  agentShell([agent shell · Claude Code, opencode<br/>npx ghosthand]):::green
+  mcpClient([MCP client · Claude, Cursor<br/>remote MCP, OAuth]):::green
+  script([script on any computer<br/>API token ghk_]):::green
+  browserUser([browser user<br/>dashboard, docs, Checkout]):::green
+
+  subgraph mac[User's Mac · macOS]
+    subgraph cliProc[ghosthand CLI · npm package · Node]
+      cli[npm/src · goke<br/>55 commands, help = agent manual]:::pink
+      cliMode{client.ts: macOS?<br/>yes: local daemon.sock<br/>no: ghosthand.dev/macs/mac/v1}:::blue
+    end
+
+    subgraph appProc[Ghosthand.app daemon · Swift · launchd]
+      httpApi[api.swift · /v1 HTTP<br/>62 operations on daemon.sock, tunnel.sock]:::pink
+      leaseRouting[LeaseRoutingMiddleware<br/>studio:42 and cloud:3 go to ghosthand.dev]:::blue
+      mcpServer[mcp.swift · MCPServer<br/>45 tools, JSON-RPC]:::pink
+      controller[controller.swift · Controller<br/>leases, OCR, settledFrame, upkeep tick 2 s]:::blue
+      controlMode{control mode per iPhone<br/>bluetooth: default<br/>xctest: opt-in}:::blue
+      btDriver[bluetooth-driver + bluetooth-hid<br/>HID mouse + keyboard, absolute iOS 18, relative iOS 15]:::blue
+      xcDriver[xctest-driver.swift<br/>WDA HTTP over usbmux :8100]:::blue
+      capture[capture.swift + recording.swift<br/>USB screen capture, H.264 recorder]:::blue
+      frames{{FrameStream · in-memory<br/>latest frame per iPhone}}:::teal
+      lockdown[lockdown + device-management<br/>files, photos, apps, syslog]:::blue
+      account[account.swift<br/>device login, lease-check, uploads]:::blue
+      taskClient[task.swift<br/>starts a turn, passes SSE through]:::blue
+      tunnelClient[tunnel.swift<br/>one WebSocket to the hub, phones on change]:::blue
+      updater[updater.swift<br/>hourly latest.json, installs when no lease]:::blue
+      ui[setup-app, control-plane, chat-panel<br/>SwiftUI windows, poll /v1/phones 1 s]:::blue
+      telemetry[telemetry.swift + strada.swift<br/>errors, events, opt-in traces]:::blue
+    end
+    stateDb[(state.db · SQLite · persisted<br/>8 tables: lease, lease_counter, phone,<br/>account token, lease_check cache, xctest_phone)]:::amber
+  end
+
+  subgraph iphone[iPhone · USB cable + Bluetooth]
+    iosHid[iOS HID host<br/>AssistiveTouch pointer, keyboard]:::purple
+    iosUsb[USB services<br/>screen capture, lockdown, AFC]:::purple
+    wda[WebDriverAgent runner<br/>launchd job, opt-in]:::purple
+    safari[Safari share page<br/>/u/id save to Photos]:::purple
+  end
+
+  subgraph cf[Cloudflare · ghosthand.dev]
+    subgraph worker[Worker ghosthand-website · spiceflow · IAD placement]
+      remoteRoutes[server.tsx, before spiceflow<br/>/mcp, /macs/mac/v1/*, /tunnel/upstream]:::pink
+      cliRoutes[cli-api.ts + uploads.ts · /api/cli/*<br/>19 routes: login, lease-check, tasks, upload]:::pink
+      routes[server.tsx pages, phone Store, admin, holocron docs<br/>48 spiceflow routes in total]:::pink
+      auth[db.ts · better-auth<br/>sessions, device flow, MCP OAuth, API keys]:::blue
+      mcpRouting[lib/mcp-routing.ts · pure<br/>lease prefix, mac arg, list fan-out]:::blue
+      cloudMode{lease prefix cloud:?<br/>yes: Worker drives a cloud iPhone<br/>no: hub forwards to a Mac}:::blue
+      cloudApi[cloud/api.ts + cloud/mcp.ts<br/>daemon routes redone for cloud iPhones]:::blue
+      fleet[cloud/fleet.ts + scheduler.ts · pure rules<br/>acquire transaction, runFleetCron]:::blue
+      cloudPkg["@ghosthand/cloud · private submodule<br/>connectHost, app catalog"]:::blue
+      billing[lib/billing.ts · pure<br/>leaseDecision, taskDecision]:::blue
+      stripeMod[lib/stripe.ts, stripe-webhook, lib/github.ts<br/>Checkout, webhook mirror, source access]:::blue
+      crons[scheduled · 2 crons<br/>every minute: fleet, catalog<br/>04:17: subscriptions, source access]:::blue
+    end
+    subgraph hubDo[Durable Object GhosthandHub · one per org]
+      hub[tunnel.ts · hub<br/>request, chunk, cancel relay over WebSocket]:::blue
+      hubState[(hub storage · DO KV · persisted<br/>macs registry, phones per Mac session)]:::amber
+    end
+    subgraph taskDo[Durable Object GhosthandTask · one per task]
+      taskAgent[task.ts + task-agent.ts<br/>streamText, 9 phone tools + webfetch]:::blue
+      taskState[(task storage · DO SQLite · persisted<br/>meta, message rows, chunk batches,<br/>deleteAll 1 day after last turn)]:::amber
+    end
+    r2Uploads[(R2 ghosthand-uploads · persisted<br/>upload files, 1 day lifecycle)]:::amber
+    r2Releases[(R2 ghosthand-releases · persisted<br/>pkg, zip, latest.json)]:::amber
+    r2Catalog[(R2 ghosthand-catalog · persisted<br/>app catalog records and files)]:::amber
+  end
+
+  subgraph hosts[Cloud host Macs · details in private cloud/ submodule]
+    hostSvc[host service<br/>no keys, reached only through HOSTS]:::blue
+    cloudPhones[cloud iPhones<br/>8 slots per host, pinned forever]:::blue
+  end
+
+  postgres[(Postgres · PlanetScale us-east · persisted<br/>24 tables, 7 migrations: auth, org, subscription,<br/>org_device, task_run, cloud_host, cloud_phone, cloud_lease)]:::amber
+  legacyMacs{other Mac's /v1/devices has no mac?<br/>yes: old daemon, skip its phones<br/>no: join them by slug}:::red
+
+  subgraph release[Release · dev Mac]
+    codegen[generate-manual.ts + generate-docs.ts<br/>CLI help to cli-manual.swift, docs, mcp-tools.json]:::blue
+    contract[daemon openapi.yaml · the contract<br/>Swift server, CLI SDK, daemon-api.ts]:::pink
+    build[npm/scripts/build.ts<br/>universal app, sign, notarize, upload]:::blue
+  end
+
+  subgraph tests[Test harness · vitest, swift test]
+    fakeMac[task.test.ts fake Mac<br/>serves task-*.jpg fixtures]:::blue
+    scriptedHost["@ghosthand/cloud/testing<br/>scripted host"]:::blue
+    parity[parity.json<br/>tap-by-text, waitText, OCR shaping]:::blue
+  end
+
+  google[Google OAuth]:::purple
+  stripe[Stripe]:::purple
+  githubApi[GitHub API<br/>daemon repo collaborators]:::purple
+  aiGateway[Vercel AI Gateway<br/>claude-haiku-5.5, glm-5.3-flash fallback]:::purple
+  strada[Strada · OpenTelemetry<br/>project ghosthand]:::purple
+  npmReg[npm registry<br/>package ghosthand]:::purple
+  apple[Apple notary service<br/>Developer ID]:::purple
+
+  agentShell -->|commands| cli
+  script -->|/macs/mac/v1, Bearer ghk_| remoteRoutes
+  mcpClient -->|POST /mcp| remoteRoutes
+  browserUser -->|HTTPS| routes
+  cli --> cliMode
+  cliMode -->|HTTP over daemon.sock| httpApi
+  cliMode -.->|remote: Linux, Windows| remoteRoutes
+  ui -->|/v1/phones, /v1/leases| httpApi
+  httpApi --> leaseRouting
+  leaseRouting -->|local lease| controller
+  leaseRouting -->|other Mac or cloud lease, session token| remoteRoutes
+  leaseRouting -->|list joins other Macs| legacyMacs
+  mcpServer -->|one call per tool| controller
+  controller --> controlMode
+  controlMode -->|bluetooth| btDriver
+  controlMode -->|xctest| xcDriver
+  btDriver -->|HID reports over L2CAP| iosHid
+  xcDriver -->|HTTP via usbmux| wda
+  iosUsb -->|muxed video + audio| capture
+  capture -->|frames| frames
+  frames -->|screenshots, OCR, settle| controller
+  controller -->|files, apps, photos| lockdown
+  lockdown -->|lockdown services| iosUsb
+  controller -->|leases, modes, random values| stateDb
+  controller -->|acquire| account
+  account -->|lease-check, upload| cliRoutes
+  account -->|token, cached decision| stateDb
+  controller -->|task| taskClient
+  taskClient -->|POST /api/cli/tasks, SSE| cliRoutes
+  tunnelClient -->|WSS /tunnel/upstream| hub
+  tunnelClient -->|/mcp on tunnel.sock| mcpServer
+  tunnelClient -->|/v1 on tunnel.sock| httpApi
+  updater -->|latest.json, zip| routes
+  telemetry -->|anonymous OTLP| strada
+
+  remoteRoutes -->|OAuth, API token, session| auth
+  cliRoutes -->|session token| auth
+  routes -->|browser sessions| auth
+  auth -->|users, sessions, OAuth| postgres
+  auth -->|sign in| google
+  remoteRoutes -->|/mcp, /macs| mcpRouting
+  mcpRouting --> cloudMode
+  cloudMode -->|Mac lease| hub
+  cloudMode -->|cloud lease| cloudApi
+  hub -->|registry, phone lists| hubState
+  hub -->|requests down the WebSocket| tunnelClient
+  cliRoutes -->|tasks| taskAgent
+  taskAgent -->|chunks in batches| taskState
+  taskAgent -->|model stream| aiGateway
+  taskAgent -->|tool calls, Mac lease| hub
+  taskAgent -->|tool calls, cloud lease| cloudApi
+  cliRoutes -->|lease-check, task limit| billing
+  billing -->|org_device, task_run| postgres
+  cloudApi -->|useLease| fleet
+  fleet -->|cloud_host, cloud_phone, cloud_lease| postgres
+  fleet -->|hostAt| cloudPkg
+  cloudPkg -->|Workers VPC HOSTS binding| hostSvc
+  hostSvc --> cloudPhones
+  cloudPhones -->|Store app, phone credential| routes
+  routes -->|Store install| cloudPkg
+  cloudPkg -->|catalog records, files| r2Catalog
+  cliRoutes -->|uploads| r2Uploads
+  safari -->|GET /u/id| routes
+  routes -->|/releases, /download| r2Releases
+  routes -->|Checkout, webhooks| stripeMod
+  stripeMod -->|customers, subscriptions| stripe
+  stripeMod -->|subscription, source_access| postgres
+  stripeMod -->|invite, remove| githubApi
+  crons -->|runFleetCron| fleet
+  crons -->|reconcile, delete unpaid phones| stripeMod
+  crons -->|syncCatalogList| cloudPkg
+  routes -->|captureException, events| strada
+
+  codegen -->|cli-manual.swift| mcpServer
+  codegen -->|docs pages, mcp-tools.json| routes
+  contract -.->|swift-openapi-generator| httpApi
+  contract -.->|Hey API SDK| cli
+  contract -.->|daemon-api.ts, ROUTES| cloudApi
+  build -->|notarize| apple
+  build -->|pkg, zip, latest.json| r2Releases
+  build -->|publish| npmReg
+  npmReg -->|npx ghosthand| agentShell
+
+  fakeMac -.->|stands in for| tunnelClient
+  scriptedHost -.->|stands in for| hostSvc
+  parity -.->|same cases| cloudApi
+  parity -.->|same cases| controller

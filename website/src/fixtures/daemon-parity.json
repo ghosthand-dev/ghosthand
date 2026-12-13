@@ -325,6 +325,16 @@
       { "text": "{\"t\":\"hello\",\"width\":10,\"quality\":0.6,\"fps\":30}", "error": true },
       { "text": "{\"t\":\"credit\",\"n\":0}", "error": true },
       { "text": "{\"t\":\"state\",\"state\":\"dancing\"}", "error": true },
+      { "text": "{\"t\":\"input\",\"id\":3,\"input\":{\"kind\":\"tap\",\"x\":0.5,\"y\":0.25}}", "expect": { "t": "input", "id": 3, "input": { "kind": "tap", "x": 0.5, "y": 0.25 } } },
+      { "text": "{\"t\":\"input\",\"id\":4,\"input\":{\"kind\":\"swipe\",\"from\":{\"x\":0.5,\"y\":0.8},\"to\":{\"x\":0.5,\"y\":0.2},\"ms\":300}}", "expect": { "t": "input", "id": 4, "input": { "kind": "swipe", "from": { "x": 0.5, "y": 0.8 }, "to": { "x": 0.5, "y": 0.2 }, "ms": 300 } } },
+      { "text": "{\"t\":\"input\",\"id\":5,\"input\":{\"kind\":\"key\",\"key\":\"home\"}}", "expect": { "t": "input", "id": 5, "input": { "kind": "key", "key": "home" } } },
+      { "text": "{\"t\":\"input\",\"id\":6,\"input\":{\"kind\":\"type\",\"text\":\"hi\"}}", "expect": { "t": "input", "id": 6, "input": { "kind": "type", "text": "hi" } } },
+      { "text": "{\"t\":\"done\",\"id\":6}", "expect": { "t": "done", "id": 6 } },
+      { "text": "{\"t\":\"done\",\"id\":7,\"error\":\"iPhone locked\"}", "expect": { "t": "done", "id": 7, "error": "iPhone locked" } },
+      { "text": "{\"t\":\"release\"}", "expect": { "t": "release" } },
+      { "text": "{\"t\":\"input\",\"id\":1,\"input\":{\"kind\":\"tap\",\"x\":1.5,\"y\":0.2}}", "error": true },
+      { "text": "{\"t\":\"input\",\"id\":0,\"input\":{\"kind\":\"key\",\"key\":\"home\"}}", "error": true },
+      { "text": "{\"t\":\"input\",\"id\":1,\"input\":{\"kind\":\"fly\"}}", "error": true },
       { "text": "not json", "error": true }
     ]
   }

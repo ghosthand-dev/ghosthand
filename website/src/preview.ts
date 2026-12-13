@@ -6,6 +6,8 @@
 //                                                                                     one per org:source:phone
 //   Mac phone:   relay ── hub.startPreview ──tunnel `preview-start`──> daemon ── WSS /tunnel/preview ──> relay
 //   cloud phone: relay ── one host frame request at a time (no lease, no wake) ──> host
+//   Take Control: viewer `input` ──> relay ──> the Mac's producer socket, or the host's input
+//                 line for a cloud phone; `done` back to that viewer. People's input needs no lease.
 //
 // Every hop speaks lib/preview-protocol.ts. The relay is a producer to its viewers and a viewer
 // to its upstream: it merges their `hello`s, asks upstream for one frame at a time while a viewer
@@ -17,10 +19,11 @@ import { DurableObject, env } from 'cloudflare:workers'
 import { getBaseUrl, getDb, getPersonalOrg, getSessionStrict } from './db.ts'
 import { getHub } from './tunnel.ts'
 import { hostAt, previewTarget, type PreviewTarget } from './cloud/fleet.ts'
+import { templateInfo } from './cloud/core.ts'
 import { CLOUD_SLUG } from './lib/mcp-routing.ts'
 import {
   CODEC_JPEG, MAX_CREDITS, MAX_VIEWERS, decodeFrameHeader, encodeFrame, needsUpstreamCredit, nextTier, parseControl, receivers, upstreamHello,
-  type Control, type Hello, type PreviewState, type Viewer,
+  type Control, type Hello, type PreviewState, type Viewer, type ViewerInput,
 } from './lib/preview-protocol.ts'
 import { captureException, reportErrors, trackEvent } from './telemetry.ts'
 
@@ -49,6 +52,7 @@ const CLOUD_IDLE_MS = 500
 const CLOUD_RETRY_MS = 2_000
 const CLOUD_STOPPED_MS = 5_000
 const CLOUD_FRAME_TIMEOUT_MS = 10_000
+const CLOUD_INPUT_TIMEOUT_MS = 15_000
 
 export function isPreviewPath(pathname: string): boolean {
   return pathname === PREVIEW_VIEWER_PATH || pathname === PREVIEW_PRODUCER_PATH
@@ -139,6 +143,9 @@ export class PreviewRelay extends DurableObject<Env> {
   private producerWait: ReturnType<typeof setTimeout> | null = null
   private cloud: { wake: () => void; running: boolean } | null = null
   private cloudStop = () => {}
+  /** Inputs sent to the Mac by relay id: the viewer socket and its own id, for `done`. */
+  private inputs = new Map<number, { socket: WebSocket; id: number }>()
+  private inputCounter = 0
 
   async fetch(request: Request): Promise<Response> {
     const context: Context = { orgId: request.headers.get(ORG_HEADER)!, source: request.headers.get(SOURCE_HEADER)!, phone: request.headers.get(PHONE_HEADER)! }
@@ -238,13 +245,18 @@ export class PreviewRelay extends DurableObject<Env> {
     if (control instanceof Error) return
     if (control.t === 'state') this.setState(control.state, control.detail)
     if (control.t === 'bye') socket.close(1000, 'bye')
+    if (control.t === 'done') {
+      const pending = this.inputs.get(control.id)
+      this.inputs.delete(control.id)
+      if (pending) sendControl(pending.socket, { t: 'done', id: pending.id, error: control.error })
+    }
   }
 
   /** The newest frame to every viewer that can take it, then maybe one more credit upstream. */
   private deliver(bytes: Uint8Array): void {
     const header = decodeFrameHeader(bytes)
     if (header instanceof Error) return
-    this.outstanding = 0
+    this.outstanding = Math.max(0, this.outstanding - 1)
     const seq = ++this.counter
     this.latest = { seq, bytes: bytes.slice().buffer }
     if (this.state.state !== 'live') this.setState('live')
@@ -260,7 +272,7 @@ export class PreviewRelay extends DurableObject<Env> {
     this.pumpUpstream()
   }
 
-  /** One credit upstream while a viewer can take a frame, and the merged `hello` when it changed. */
+  /** Credits upstream while a viewer can take a frame, and the merged `hello` when it changed. */
   private pumpUpstream(): void {
     const viewers = this.viewerStates()
     const hello = upstreamHello({ viewers, tier: this.tier })
@@ -272,9 +284,9 @@ export class PreviewRelay extends DurableObject<Env> {
       producer.send(text)
       this.sentHello = text
     }
-    if (needsUpstreamCredit({ viewers, outstanding: this.outstanding })) {
+    while (needsUpstreamCredit({ viewers, outstanding: this.outstanding })) {
       sendControl(producer, { t: 'credit', n: 1 })
-      this.outstanding = 1
+      this.outstanding += 1
     }
   }
 
@@ -284,6 +296,12 @@ export class PreviewRelay extends DurableObject<Env> {
     if (control.t === 'hello') {
       socket.serializeAttachment({ ...info, width: control.width, fps: control.fps } satisfies ViewerInfo)
       return this.pumpUpstream()
+    }
+    if (control.t === 'input') return this.input(socket, control.id, control.input)
+    if (control.t === 'release') {
+      const producer = this.producers()[0]
+      if (producer) sendControl(producer, control)
+      return
     }
     if (control.t !== 'credit') return
     const sent = this.sentAt.get(info.id)
@@ -320,13 +338,51 @@ export class PreviewRelay extends DurableObject<Env> {
       this.stopCloud()
       return
     }
-    if (this.producers().some((s) => s !== socket) || !viewers.length) return
+    if (this.producers().some((s) => s !== socket)) return
+    for (const [id, pending] of this.inputs) sendControl(pending.socket, { t: 'done', id: pending.id, error: 'The Mac stopped the live screen before the input ran.' })
+    this.inputs.clear()
+    if (!viewers.length) return
     this.outstanding = 0
     const info = socket.deserializeAttachment() as ProducerInfo
     if (Date.now() - info.connectedAt < MIN_PRODUCER_MS) return this.endViewers('unavailable', 'The Mac stopped the preview. Try again.')
     this.setState('connecting')
     const context = this.ctx.storage.kv.get<Context>('context')
     if (context) this.ctx.waitUntil(reportErrors('PreviewRelay.upstream', () => this.ensureUpstream(context)))
+  }
+
+  // ── Take Control ──
+
+  private input(socket: WebSocket, id: number, input: ViewerInput): void {
+    const context = this.ctx.storage.kv.get<Context>('context')
+    if (context?.source === CLOUD_SLUG) {
+      this.ctx.waitUntil(reportErrors('PreviewRelay.cloudInput', async () => {
+        sendControl(socket, { t: 'done', id, error: await this.cloudInput({ context, input }) })
+      }))
+      return
+    }
+    const producer = this.producers()[0]
+    if (!producer) return sendControl(socket, { t: 'done', id, error: 'The Mac is not sending this screen yet. Try again in a moment.' })
+    const relayId = (this.inputCounter = (this.inputCounter % (2 ** 31 - 1)) + 1)
+    this.inputs.set(relayId, { socket, id })
+    sendControl(producer, { t: 'input', id: relayId, input })
+  }
+
+  /** A person's input on a cloud iPhone, straight to its host: no lease, like the Mac app's. Undefined when it ran. */
+  private async cloudInput({ context, input }: { context: Context; input: ViewerInput }): Promise<string | undefined> {
+    const target = await previewTarget({ orgId: context.orgId, phoneId: context.phone })
+    if (!target?.allowed) return 'The subscription of this cloud iPhone ended.'
+    if (target.state !== 'running') return 'This cloud iPhone is stopped. It starts when an agent acquires it.'
+    if (!target.online || !target.address) return 'The machine of this cloud iPhone is offline.'
+    const { screen } = templateInfo(target.template)
+    const at = (p: { x: number; y: number }) => ({ x: Math.round(p.x * screen.width), y: Math.round(p.y * screen.height) })
+    const line = input.kind === 'tap' ? { kind: 'tap' as const, ...at(input) }
+      : input.kind === 'swipe' ? { kind: 'swipe' as const, from: at(input.from), to: at(input.to), ms: input.ms }
+      : input
+    const result = await hostAt(target.address).phone(context.phone).send({ input: line, settle: false, fast: true, signal: AbortSignal.timeout(CLOUD_INPUT_TIMEOUT_MS) })
+    if (!(result instanceof Error)) return undefined
+    // Host messages name machines: never to a person as they are (AGENTS.md, cloud phones).
+    captureException(result, { tags: { handler: 'preview.cloudInput' } })
+    return result.reason ?? 'The cloud iPhone did not take the input.'
   }
 
   // ── cloud: one host frame at a time ──

@@ -7,7 +7,8 @@ description: Design for live screens of remote Mac iPhones and cloud iPhones in 
 
 A person can watch any iPhone of the account live: USB iPhones on this Mac (today), USB
 iPhones on another Mac of the account, and cloud iPhones. In the Mac app and on a new
-**Devices** tab of ghosthand.dev. Viewing is **view-only** and never touches leases.
+**Devices** tab of ghosthand.dev. Viewing never touches leases. On the website, **Take control**
+taps, swipes and types on a remote Mac's iPhone or a cloud iPhone, like the Mac app.
 
 Plan: `plans/live-previews.md`. Decisions: `plans/decisions/live-preview-relay.md`,
 `plans/decisions/live-preview-view-only.md`.
@@ -106,6 +107,9 @@ Binary WebSocket messages for images, JSON text messages for control. Version 1.
 | `credit` | viewer → producer | frames it can take now (window of 2; local Mac app 1) |
 | `state` | producer → viewer | `live`, `unchanged`, `locked`, `screen-off`, `stopped`, `mac-offline`, `needs-setup`, `needs-update`, `not-allowed`, `ended` |
 | `bye` | any | reason; the receiver closes |
+| `input` | viewer → producer | Take Control: `id`, then `tap` x,y, `swipe` from, to, ms, `key`, or `type` text. Points are 0..1 fractions of the screen |
+| `done` | producer → viewer | `id` of the input, `error` when it failed |
+| `release` | viewer → producer | control ended: AssistiveTouch goes off unless a lease holds the phone |
 
 - **Stale frames drop at every hop.** No hop queues: a viewer without credit gets the newest
   frame when credit comes back. A producer never sends without credit. A credit window of 1
@@ -113,6 +117,12 @@ Binary WebSocket messages for images, JSON text messages for control. Version 1.
 - **Unchanged screens cost nothing.** The producer compares a small thumbnail of each frame with
   the last one sent, and sends nothing while it is the same (a `state` keepalive every 20 s).
 - Capture time lets the viewer show the frame age and measure latency.
+- **Take Control runs one input at a time.** The viewer waits for `done` before the next input
+  (typing joins into one `type`) and asks for 24 fps instead of 10 while in control. The relay
+  passes an input to the Mac's producer socket, which runs it like the control plane's
+  `POST /v1/phones/{id}/tap` (no lease, between an agent's commands), or sends it as the host's
+  input line for a cloud phone (points from the template's screen size). The relay asks the
+  producer for 2 frames at once, so the frame rate is not one frame per round trip.
 
 ### Codecs
 
@@ -177,7 +187,8 @@ larger than 10 ms.
 
 - **Viewers are people.** Only a browser session cookie (website) or a Mac session (daemon)
   opens a stream. API tokens, MCP OAuth tokens and phone-scoped credentials never do: agents
-  read screens with a lease.
+  read screens and send input with a lease. A person's input (Take Control) needs no lease,
+  like in the Mac app: whoever may watch an iPhone of the account may also control it.
 - **Tenant isolation.** The Worker derives the org from the session; the relay name includes it.
   A cloud phone must belong to that org; a Mac slug must be in that org's hub registry. A daemon
   can only publish phones of its own Mac (slug from its session, phone checked locally).

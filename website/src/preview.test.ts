@@ -106,6 +106,18 @@ test('a Mac iPhone streams to two viewers through one producer, and only to its 
   expect(mac.controls().filter((m) => m.type === 'preview-start')).toHaveLength(1)
   expect(a.controls().some((m) => m.t === 'state' && m.state === 'live')).toBe(true)
 
+  // Take Control: the input reaches the Mac under the relay's id, `done` returns to its viewer.
+  a.send({ t: 'input', id: 7, input: { kind: 'tap', x: 0.5, y: 0.25 } })
+  await producer.until(() => producer.controls().some((m) => m.t === 'input'))
+  const input = producer.controls().find((m) => m.t === 'input') as Extract<Control, { t: 'input' }>
+  expect(input.input).toEqual({ kind: 'tap', x: 0.5, y: 0.25 })
+  producer.send({ t: 'done', id: input.id, error: 'iPhone locked' })
+  await a.until(() => a.controls().some((m) => m.t === 'done'))
+  expect(a.controls().find((m) => m.t === 'done')).toEqual({ t: 'done', id: 7, error: 'iPhone locked' })
+  expect(b.controls().some((m) => m.t === 'done')).toBe(false)
+  a.send({ t: 'release' })
+  await producer.until(() => producer.controls().some((m) => m.t === 'release'))
+
   // Locked: a viewer who joins now gets no old screen.
   producer.send({ t: 'state', state: 'locked' })
   const late = await open(path, viewerHeaders(browser.session.token)) as Socket
@@ -169,6 +181,14 @@ test('a cloud iPhone streams without a lease, never starts, and stops with its s
   viewer.send({ t: 'credit', n: 2 })
   await viewer.until(() => viewer.frames().length >= 1)
   expect(host.lines.every((line) => line.t === 'frame')).toBe(true)
+  expect(await runtime.sql('SELECT count(*)::int AS n FROM cloud_lease')).toEqual([{ n: 0 }])
+
+  // Take Control: a tap at a screen fraction is the host's input line in points, with no lease.
+  viewer.send({ t: 'input', id: 3, input: { kind: 'tap', x: 0.5, y: 0.5 } })
+  await viewer.until(() => viewer.controls().some((m) => m.t === 'done'))
+  expect(viewer.controls().find((m) => m.t === 'done')).toEqual({ t: 'done', id: 3 })
+  const tap = host.lines.find((line) => line.t !== 'frame')!
+  expect([tap.method, tap.params, tap.lease]).toEqual(['input.tap', { x: 197, y: 426 }, undefined])
   expect(await runtime.sql('SELECT count(*)::int AS n FROM cloud_lease')).toEqual([{ n: 0 }])
 
   // Subscription ended: closed at the next access check.

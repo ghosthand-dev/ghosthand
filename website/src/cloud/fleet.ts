@@ -102,7 +102,7 @@ export function getCloudPhones(orgId: string) {
 }
 
 /** What a live preview needs: never a lease. Null: not a paid phone of this org. */
-export type PreviewTarget = { allowed: boolean; state: PhoneState; online: boolean; address: string | null }
+export type PreviewTarget = { allowed: boolean; state: PhoneState; online: boolean; address: string | null; template: string }
 
 export async function previewTarget({ orgId, phoneId }: { orgId: string; phoneId: string }): Promise<PreviewTarget | null> {
   const row = await getDb().query.cloudPhone.findFirst({
@@ -111,7 +111,7 @@ export async function previewTarget({ orgId, phoneId }: { orgId: string; phoneId
   })
   if (!row) return null
   const online = !!row.host && row.host.environment === environment() && isOnline(row.host, Date.now())
-  return { allowed: isCloudPhoneAllowed(row.subscription?.status), state: row.state, online, address: row.host?.address ?? null }
+  return { allowed: isCloudPhoneAllowed(row.subscription?.status), state: row.state, online, address: row.host?.address ?? null, template: row.template }
 }
 
 /** The org's paid cloud iPhones (pending ones are not phones yet), oldest first. */

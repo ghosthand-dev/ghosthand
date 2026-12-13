@@ -187,7 +187,7 @@ browser ──WSS /api/devices/stream (session)──> PreviewRelay DO (org:sour
    └─ cloud phone: one host frame at a time (no lease, no wake)
 ```
 
-- **Viewers are people and never touch leases**: sessions only (no API or MCP tokens), no lease, no AssistiveTouch, no start or wake of a cloud phone. Input stays Take Control in the Mac app for USB iPhones on that Mac.
+- **Viewers are people and never touch leases**: sessions only (no API or MCP tokens), no lease, no start or wake of a cloud phone. Take Control on the Devices tab sends `input` on the same socket: the Mac runs it like the control plane's person routes (no lease, AssistiveTouch on), the relay sends a cloud phone's input to its host.
 - **Frames never pass the hub**; it only sends `preview-start` to Macs whose tunnel socket said `Ghosthand-Features: preview`. Nothing runs without a viewer.
 
 # Cloud phones (rented virtual iPhones)

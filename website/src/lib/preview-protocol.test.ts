@@ -30,7 +30,8 @@ test('relay policy: who gets a frame, when to ask upstream, what to ask for', ()
     receivers: receivers({ viewers: [fast, slow, joined], seq: 5 }),
     alreadyHas: receivers({ viewers: [viewer('a', { credits: 1, seen: 5 })], seq: 5 }),
     askWhenFastHasCredit: needsUpstreamCredit({ viewers: [fast, slow], outstanding: 0 }),
-    oneAtATime: needsUpstreamCredit({ viewers: [fast], outstanding: 1 }),
+    secondInFlight: needsUpstreamCredit({ viewers: [fast], outstanding: 1 }),
+    twoAtMost: needsUpstreamCredit({ viewers: [fast], outstanding: 2 }),
     nobodyReady: needsUpstreamCredit({ viewers: [slow], outstanding: 0 }),
     allGone: upstreamHello({ viewers: [], tier: 0 }),
     largestViewerCappedFps: upstreamHello({ viewers: [fast, slow, joined], tier: 0 }),
@@ -43,7 +44,7 @@ test('relay policy: who gets a frame, when to ask upstream, what to ask for', ()
       "askWhenFastHasCredit": true,
       "hugeViewer": true,
       "largestViewerCappedFps": {
-        "fps": 10,
+        "fps": 24,
         "quality": 0.7,
         "t": "hello",
         "width": 780,
@@ -55,18 +56,19 @@ test('relay policy: who gets a frame, when to ask upstream, what to ask for', ()
         "width": 390,
       },
       "nobodyReady": false,
-      "oneAtATime": false,
       "receivers": [
         "fast",
         "joined",
       ],
+      "secondInFlight": true,
+      "twoAtMost": false,
     }
   `)
-  expect(REMOTE_MAX_FPS).toBe(10)
+  expect(REMOTE_MAX_FPS).toBe(24)
 })
 
 test('quality steps down on slow credits and back up after a calm period', () => {
-  const fps = 10
+  const fps = 24
   const slow = nextTier({ tier: 0, ackMs: 250, fps, calmSince: 0, now: 1_000 })
   const bottom = nextTier({ tier: TIERS.length - 1, ackMs: 900, fps, calmSince: 0, now: 1_000 })
   const borderline = nextTier({ tier: 2, ackMs: 150, fps, calmSince: 0, now: 50_000 })

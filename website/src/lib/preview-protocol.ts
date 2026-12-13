@@ -5,6 +5,8 @@
 // Binary WebSocket messages are frames: a 20-byte header, then the image. Text messages are
 // JSON control: `hello` and `credit` from the viewer, `state` from the producer, `bye` from
 // either. A producer sends a frame only while the viewer has credit, so no hop ever queues.
+// Take Control: the viewer sends `input` (points as fractions of the screen) and `release`; the
+// producer answers each input with `done`. A person's input never takes or needs a lease.
 // The relay policy below (who gets a frame, when to ask upstream, which size) is pure.
 // The daemon implements the same wire format; daemon-parity.json `preview` checks both.
 
@@ -43,11 +45,25 @@ export const PREVIEW_STATES = [
 ] as const
 export type PreviewState = (typeof PREVIEW_STATES)[number]
 
+const fraction = z.number().min(0).max(1)
+const point = z.object({ x: fraction, y: fraction })
+/** A person's input. `x`, `y`: fractions of the upright screen, 0 to 1 from the top left. */
+const inputSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('tap'), x: fraction, y: fraction }),
+  z.object({ kind: z.literal('swipe'), from: point, to: point, ms: z.number().int().min(50).max(5000) }),
+  z.object({ kind: z.literal('key'), key: z.string().min(1).max(40) }),
+  z.object({ kind: z.literal('type'), text: z.string().min(1).max(500) }),
+])
+export type ViewerInput = z.infer<typeof inputSchema>
+
 const controlSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('hello'), width: z.number().int().min(60).max(2000), quality: z.number().min(0.1).max(1), fps: z.number().min(1).max(30) }),
   z.object({ t: z.literal('credit'), n: z.number().int().min(1).max(8) }),
   z.object({ t: z.literal('state'), state: z.enum(PREVIEW_STATES), detail: z.string().max(500).optional() }),
   z.object({ t: z.literal('bye'), reason: z.string().max(500) }),
+  z.object({ t: z.literal('input'), id: z.number().int().min(1).max(2 ** 31 - 1), input: inputSchema }),
+  z.object({ t: z.literal('done'), id: z.number().int().min(1).max(2 ** 31 - 1), error: z.string().max(500).optional() }),
+  z.object({ t: z.literal('release') }),
 ])
 export type Control = z.infer<typeof controlSchema>
 export type Hello = Extract<Control, { t: 'hello' }>
@@ -68,8 +84,9 @@ export function parseControl(text: string): Control | Error {
 /** A viewer of the relay: what it asked for, credits it gave, the newest frame it has. */
 export type Viewer = { id: string; width: number; fps: number; credits: number; seen: number }
 
-/** Through the internet: at most this many frames per second, this many pixels wide. */
-export const REMOTE_MAX_FPS = 10
+/** Through the internet: at most this many frames per second, this many pixels wide. Viewers
+ *  ask 10 while watching and 24 while in Take Control. */
+export const REMOTE_MAX_FPS = 24
 export const MAX_WIDTH = 1290
 export const MAX_VIEWERS = 4
 export const MAX_CREDITS = 4
@@ -82,6 +99,12 @@ export const TIERS = [
 ] as const
 /** A step up waits for this long with fast credits. */
 export const CALM_MS = 10_000
+/** Frames asked upstream at once: one more is on its way while the last one travels, so the
+ *  frame rate is not one frame per round trip (110 to 230 ms Mac to browser, preview 2026-12-13). */
+export const UPSTREAM_CREDITS = 2
+/** Credits come back at least this slowly on a fast link (a round trip), so faster asks never
+ *  make frames smaller. */
+const ACK_FLOOR_MS = 100
 
 /** What the relay asks its producer for: the largest viewer, at the current step. Null without viewers. */
 export function upstreamHello({ viewers, tier }: { viewers: Viewer[]; tier: number }): Hello | null {
@@ -96,17 +119,17 @@ export function receivers({ viewers, seq }: { viewers: Viewer[]; seq: number }):
   return viewers.filter((v) => v.credits > 0 && v.seen < seq).map((v) => v.id)
 }
 
-/** One upstream credit at a time, only while some viewer can take a frame: the fastest viewer
- *  sets the pace, slower ones get the newest frame when they are ready. */
+/** Up to UPSTREAM_CREDITS frames asked upstream, only while some viewer can take a frame: the
+ *  fastest viewer sets the pace, slower ones get the newest frame when they are ready. */
 export function needsUpstreamCredit({ viewers, outstanding }: { viewers: Viewer[]; outstanding: number }): boolean {
-  return outstanding === 0 && viewers.some((v) => v.credits > 0)
+  return outstanding < UPSTREAM_CREDITS && viewers.some((v) => v.credits > 0)
 }
 
 /** `ackMs`: how long the fastest viewer took to give credit back for its last frames (median).
  *  Slow credits mean the frames are too big for the link: one step down. Fast credits for
  *  CALM_MS: one step up. */
 export function nextTier({ tier, ackMs, fps, calmSince, now }: { tier: number; ackMs: number; fps: number; calmSince: number; now: number }): { tier: number; calmSince: number } {
-  const interval = 1000 / fps
+  const interval = Math.max(1000 / fps, ACK_FLOOR_MS)
   if (ackMs > 2 * interval) return { tier: Math.min(tier + 1, TIERS.length - 1), calmSince: now }
   if (ackMs > interval) return { tier, calmSince: now }
   if (tier > 0 && now - calmSince >= CALM_MS) return { tier: tier - 1, calmSince: now }

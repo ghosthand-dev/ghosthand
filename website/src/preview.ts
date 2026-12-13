@@ -80,7 +80,7 @@ async function openViewer(request: Request, url: URL): Promise<Response> {
     : (await getHub(org.orgId).devices()).some((mac) => mac.slug === source)
   if (!owned) return problem(404, 'device-not-found', `No iPhone ${phone} on ${source} in this account.`)
   trackEvent('device_preview_opened', { org_id: org.orgId, cloud: source === CLOUD_SLUG })
-  return relay({ orgId: org.orgId, source, phone }).fetch(new Request(request, {
+  return relay({ orgId: org.orgId, source, phone, request }).fetch(new Request(request, {
     headers: trusted(request.headers, { [ROLE_HEADER]: 'viewer', [ORG_HEADER]: org.orgId, [SOURCE_HEADER]: source, [PHONE_HEADER]: phone, [SESSION_HEADER]: session.sessionId }),
   }))
 }
@@ -95,13 +95,22 @@ async function openProducer(request: Request, url: URL): Promise<Response> {
   const org = await getPersonalOrg(session.userId)
   const slug = await getHub(org.orgId).macOfSession(session.sessionId)
   if (!slug) return problem(403, 'permission-denied', 'This Mac is not connected to ghosthand.dev.')
-  return relay({ orgId: org.orgId, source: slug, phone }).fetch(new Request(request, {
+  return relay({ orgId: org.orgId, source: slug, phone, request }).fetch(new Request(request, {
     headers: trusted(request.headers, { [ROLE_HEADER]: 'producer', [ORG_HEADER]: org.orgId, [SOURCE_HEADER]: slug, [PHONE_HEADER]: phone, [SESSION_HEADER]: session.sessionId, [STREAM_HEADER]: stream }),
   }))
 }
 
-function relay({ orgId, source, phone }: { orgId: string; source: string; phone: string }) {
-  return env.PREVIEW_RELAY.get(env.PREVIEW_RELAY.idFromName(`${orgId}:${source}:${phone}`))
+/** The relay is created near the person who opens it first, usually also near the Mac or host.
+ *  Without a hint it starts beside the Worker, which runs in us-east (placement in wrangler.jsonc).
+ *  TODO: the sockets still pass the placed Worker in us-east: a Mac and a browser in Italy saw
+ *  about 230 ms per frame and 4 fps with placement, 110 ms and 5 to 6 fps without (preview,
+ *  2026-12-13). Serve the two preview paths from a Worker without placement. */
+const LOCATION_HINTS: Record<string, DurableObjectLocationHint> = { EU: 'weur', NA: 'enam', SA: 'sam', AS: 'apac', OC: 'oc', AF: 'afr' }
+
+function relay({ orgId, source, phone, request }: { orgId: string; source: string; phone: string; request: Request }) {
+  const continent = (request.cf as { continent?: string } | undefined)?.continent
+  const locationHint = continent ? LOCATION_HINTS[continent] : undefined
+  return env.PREVIEW_RELAY.get(env.PREVIEW_RELAY.idFromName(`${orgId}:${source}:${phone}`), locationHint ? { locationHint } : undefined)
 }
 
 function trusted(source: Headers, values: Record<string, string>): Headers {

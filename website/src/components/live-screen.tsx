@@ -140,7 +140,7 @@ export function LiveScreen({ source, phone, name, homeButton, blocked }: {
         bitmap.close()
         const now = Date.now()
         // Producer clock vs this one: an estimate, clamped at 0.
-        stats.current = { shownAt: now, lagMs: Math.max(0, now - capturedAt), times: [...stats.current.times.filter((t) => now - t < FPS_WINDOW_MS), now] }
+        stats.current = { shownAt: now, lagMs: Math.max(0, Math.round(now - capturedAt)), times: [...stats.current.times.filter((t) => now - t < FPS_WINDOW_MS), now] }
         setHasFrame(true)
         // A frame means live, also before the producer's own `state: live` arrives.
         if (last.state === 'connecting') setState({ state: 'live' })

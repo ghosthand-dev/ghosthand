@@ -9,11 +9,13 @@
 //   /download          Mac installer page (download.mdx)
 //   /download/ghosthand.pkg, /releases/:file   public installers and release manifest (R2)
 //   /login /device /consent /dashboard /subscribe     account pages
+//   /dashboard/devices  every iPhone of the account, the selected one live (devices-page.tsx)
 //   /admin/fleet       cloud fleet for CLOUD_ADMINS (cloud/admin.ts loadFleetView), 404 for others
 //   /cloud-phones/new  Checkout for a cloud iPhone, renew (?phone=) or its portal
 //   /pricing /privacy /terms /support   301 to their /docs/* pages
 //   /mcp               remote MCP, OAuth; routed to the user's Macs (tunnel.ts, before spiceflow)
 //   /tunnel/upstream   each signed-in daemon's WebSocket to its user's hub (tunnel.ts)
+//   /api/devices/stream, /tunnel/preview   live previews: viewers and producers (preview.ts)
 //   everything else    holocron docs, plus /.well-known/agent-skills/* for `npx skills add`
 // First import: Strada is initialized before anything creates a span (telemetry.ts).
 import { captureException, spiceflowTracer, startSpan, trackEvent } from './telemetry.ts'
@@ -24,11 +26,14 @@ import { z } from 'zod'
 import { app as holocronApp } from '@holocron.so/vite/app'
 import skillMd from '../../skills/ghosthand/SKILL.md?raw'
 import { getHub, isHubPath, routeHubRequest } from './tunnel.ts'
+import { isPreviewPath, routePreviewRequest } from './preview.ts'
 import { cliApp } from './cli-api.ts'
 import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
 import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
 import { getCloudPhones, runFleetCron } from './cloud/fleet.ts'
+import { listDevices as listCloudDevices } from './cloud/api.ts'
+import { deviceGroups, selectDevice } from './lib/devices-view.ts'
 import { phoneStoreAppRoutes } from './cloud/phone-store.ts'
 import { syncCatalogList } from '@ghosthand/cloud'
 import { getAuth, getBaseUrl, getDb, getMcpResource, getPersonalOrg, getSession, listMacSessions } from './db.ts'
@@ -38,6 +43,8 @@ import { cloudPhoneCheckoutUrl, cloudPhoneSalesOpen, deleteAbandonedCloudPhones,
 import { approveDevice, consentMcp, denyDevice, removeDevice, removeSourceAccessAction, renameCloudPhone, requestSourceAccessAction, signOutMac } from './actions.tsx'
 // wrangler main is this file, so holocron's auto-import of a root style.css never runs.
 import './globals.css'
+// Landing page styles (components/landing.tsx), scoped to .landing.
+import './landing.css'
 
 // Shown in the skills CLI picker. The full trigger text lives in the SKILL.md frontmatter.
 const SKILL_DESCRIPTION =
@@ -70,8 +77,21 @@ async function accountLayout({ children }: { children?: React.ReactNode }) {
   return <AccountDocument>{children}</AccountDocument>
 }
 
+/** The signed-in pages: the document, then the header with the Overview and Devices tabs. */
+async function dashboardLayout({ request, children }: { request: Request; children?: React.ReactNode }) {
+  const session = await getSession(request)
+  const { AccountDocument, DashboardShell } = await import('./components/account-pages.tsx')
+  return (
+    <AccountDocument>
+      <DashboardShell cloudAdmin={session ? isCloudAdmin(session.userId) : false}>{children}</DashboardShell>
+    </AccountDocument>
+  )
+}
+
 const loginQuery = z.object({ callbackURL: z.string().optional(), response_type: z.string().optional() })
 const deviceQuery = z.object({ user_code: z.string().optional(), status: z.enum(['approved', 'denied']).optional() })
+/** `<source>:<id>`: a Mac slug or `cloud`, then the iPhone UDID or cloud phone id. */
+const devicesQuery = z.object({ phone: z.string().max(120).optional() })
 const cloudPhoneQuery = z.object({ phone: z.string().regex(/^cph_[0-9A-Z]{26}$/).optional() })
 
 const RELEASE_FILE = /^Ghosthand-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.(?:pkg|zip)$/
@@ -153,7 +173,7 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
   .layout('/login', accountLayout)
   .layout('/device', accountLayout)
   .layout('/consent', accountLayout)
-  .layout('/dashboard', accountLayout)
+  .layout('/dashboard/*', dashboardLayout)
   .layout('/admin/fleet', accountLayout)
 
   .page({
@@ -306,7 +326,6 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
       <DashboardPage
         email={session.user.email}
         name={session.user.name}
-        cloudAdmin={isCloudAdmin(session.userId)}
         entitlement={entitlement}
         subscription={subscription}
         cloudPhones={cloudPhones}
@@ -322,6 +341,24 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
         removeSourceAccess={removeSourceAccessAction}
       />
     )
+  })
+
+  // Every iPhone of the account, the selected one live. Reads stored lists only: no Mac is asked.
+  .page({
+    path: '/dashboard/devices',
+    query: devicesQuery,
+    handler: async ({ request, query }) => {
+      const session = await getSession(request)
+      if (!session) throw redirect(router.href('/login', { callbackURL: `/dashboard/devices${request.parsedUrl.search}` }))
+      const org = await getPersonalOrg(session.userId)
+      const [macs, cloud] = await Promise.all([
+        getHub(org.orgId).devices(),
+        org.subscriptions.some((s) => s.kind === 'cloud_phone') ? listCloudDevices({ orgId: org.orgId, signal: request.signal }) : [],
+      ])
+      const groups = deviceGroups({ macs, cloud })
+      const { DevicesPage } = await import('./components/devices-page.tsx')
+      return <DevicesPage groups={groups} selected={selectDevice({ groups, phone: query.phone })} cloudSalesOpen={cloudPhoneSalesOpen(session.userId)} />
+    },
   })
 
   // Operators in CLOUD_ADMINS only. Everyone else, signed in or not, gets a plain 404.
@@ -395,12 +432,14 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
 declare module 'spiceflow/react' {
   interface SpiceflowRegister {
     app: typeof app
-    knownPaths: '/download'
+    // Holocron pages that app components link to.
+    knownPaths: '/download' | '/docs/quickstart' | '/docs/pricing' | '/docs/support'
   }
 }
 
 export { GhosthandHub } from './tunnel.ts'
 export { GhosthandTask } from './task.ts'
+export { PreviewRelay } from './preview.ts'
 
 /** wrangler.jsonc triggers: this one in every environment, the daily one in production only. */
 const FLEET_CRON = '* * * * *'
@@ -410,6 +449,7 @@ const CATALOG_SYNC_TIMEOUT_MS = 50_000
 export default {
   fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url)
+    if (isPreviewPath(pathname)) return startSpan({ name: `${request.method} ${pathname}` }, () => routePreviewRequest(request))
     if (!isHubPath(pathname)) return app.handle(request)
     // Outside Spiceflow: the span records an escaping error for Strada.
     const route = pathname.startsWith('/macs/') ? '/macs/:mac/*' : pathname

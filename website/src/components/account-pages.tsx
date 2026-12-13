@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { Head, Link } from 'spiceflow/react'
 import { CLOUD_PHONE_PRICE, formatDay, PRO_PRICE_PER_MAC, type CloudPhoneStatus, type Entitlement } from '../lib/billing.ts'
 import { cn } from '../lib/utils.ts'
-import { CopyField, QuickStart, RowAction, SignOutButton, SourceAccessForm, SubscribeLink } from './account-client.tsx'
+import { AccountTabs, CopyField, QuickStart, RowAction, SignOutButton, SourceAccessForm, SubscribeLink } from './account-client.tsx'
 import { PRIMARY, SECONDARY } from './button-styles.ts'
 import type { MacSession } from '../db.ts'
 
@@ -20,25 +20,46 @@ function Logo({ className }: { className?: string }) {
   )
 }
 
-// Runs before paint: `.dark` from the OS setting, the same rule as the docs (appearance.strict).
-const SYSTEM_THEME_SCRIPT = `document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches)`
-
 /** Document shell of the account pages. Holocron's wildcard layout only renders a Fragment
- *  around app pages, so without this they have no <html>, no viewport and no theme. */
+ *  around app pages, so without this they have no <html>, no viewport and no theme.
+ *  The site is dark only, like the docs (appearance in docs.jsonc). */
 export function AccountDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang='en' suppressHydrationWarning>
+    <html lang='en' className='dark'>
       <Head>
         <Head.Meta charSet='utf-8' />
         <Head.Meta name='viewport' content='width=device-width, initial-scale=1' />
         <link rel='icon' href='/favicon.svg' />
       </Head>
       <body>
-        {/* Same place as holocron's theme script. Head.Script logs React ordering errors. */}
-        <script dangerouslySetInnerHTML={{ __html: SYSTEM_THEME_SCRIPT }} />
         {children}
       </body>
     </html>
+  )
+}
+
+/** Header of the signed-in pages: logo, links, and the Overview and Devices tabs. */
+export function DashboardShell({ cloudAdmin, children }: { cloudAdmin: boolean; children: ReactNode }) {
+  return (
+    <div className='flex min-h-screen flex-col'>
+      <Head>
+        <Head.Meta name='robots' content='noindex' />
+      </Head>
+      <header className='border-b border-border'>
+        <div className='mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 pt-6'>
+          <div className='flex items-center justify-between'>
+            <Link href='/'><Logo /></Link>
+            <nav className='flex items-center gap-6 text-sm text-muted-foreground'>
+              {cloudAdmin ? <Link href='/admin/fleet' className='hover:text-foreground'>Cloud fleet</Link> : null}
+              <Link href='/' className='hover:text-foreground'>Docs</Link>
+              <SignOutButton />
+            </nav>
+          </div>
+          <AccountTabs />
+        </div>
+      </header>
+      {children}
+    </div>
   )
 }
 
@@ -275,7 +296,6 @@ function SourceAccess({ isPro, access, request, remove }: {
 export function DashboardPage({
   email,
   name,
-  cloudAdmin,
   entitlement,
   subscription,
   cloudPhones,
@@ -292,8 +312,6 @@ export function DashboardPage({
 }: {
   email: string
   name: string
-  /** In CLOUD_ADMINS: links the admin fleet page. */
-  cloudAdmin: boolean
   entitlement: Entitlement
   subscription: Subscription | null
   cloudPhones: DashboardCloudPhone[]
@@ -311,19 +329,10 @@ export function DashboardPage({
   const isPro = entitlement.plan === 'pro'
 
   return (
-    <div className='mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-16 px-6 py-10'>
+    <div className='mx-auto flex w-full max-w-2xl flex-1 flex-col gap-16 px-6 py-10'>
       <Head>
         <Head.Title>Dashboard</Head.Title>
-        <Head.Meta name='robots' content='noindex' />
       </Head>
-      <header className='flex items-center justify-between'>
-        <Link href='/'><Logo /></Link>
-        <nav className='flex items-center gap-6 text-sm text-muted-foreground'>
-          {cloudAdmin ? <Link href='/admin/fleet' className='hover:text-foreground'>Cloud fleet</Link> : null}
-          <Link href='/' className='hover:text-foreground'>Docs</Link>
-          <SignOutButton />
-        </nav>
-      </header>
 
       <div className='flex flex-col gap-2'>
         <h1 className='text-4xl tracking-tight text-pretty text-foreground' style={SERIF}>
@@ -410,6 +419,7 @@ export function DashboardPage({
       <footer className='mt-auto flex gap-6 border-t border-border pt-6 text-sm text-muted-foreground'>
         <Link href='/' className='hover:text-foreground'>Docs</Link>
         <a href='https://github.com/ghosthand-dev/ghosthand' className='hover:text-foreground'>GitHub</a>
+        <a href='https://x.com/ghosthandapp' className='hover:text-foreground'>X</a>
         {/* A holocron page: Link's typed routes only know this app's pages. */}
         <a href='/docs/privacy' className='hover:text-foreground'>Privacy</a>
       </footer>

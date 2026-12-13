@@ -1,0 +1,298 @@
+// Live, view-only screen of one iPhone in an HTML phone frame, for the Devices tab.
+//
+//   WSS /api/devices/stream?source=<mac|cloud>&phone=<id> (preview.ts relay, lib/preview-protocol.ts)
+//     ──> hello {width, quality, fps}, credit 2
+//     <── state {...}          overlays: connecting, locked, screen off, stopped, mac offline, ...
+//     <── frame (binary)       newest frame only: decode with createImageBitmap, draw, credit 1
+//
+// One socket only while the tab is visible and the screen is on screen; closed on hide, unmount
+// and selection change. Reconnects with jittered backoff, at once for a `renew`, never after
+// `not-allowed` or an `ended` the person must act on. No input: viewing never touches a lease.
+'use client'
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { CODEC_JPEG, HEADER_BYTES, decodeFrameHeader, parseControl, type PreviewState } from '../lib/preview-protocol.ts'
+import type { Blocked } from '../lib/devices-view.ts'
+import { cn } from '../lib/utils.ts'
+
+const STREAM_PATH = '/api/devices/stream'
+const HELLO_QUALITY = 0.7
+const HELLO_FPS = 10
+const INITIAL_CREDITS = 2
+const MIN_WIDTH_PX = 60
+const MAX_WIDTH_PX = 2000
+const BACKOFF_START_MS = 500
+const BACKOFF_MAX_MS = 15_000
+const SECOND_MS = 1_000
+const FPS_WINDOW_MS = 2_000
+const RENEW = 'renew'
+/** Screen height / width until the first frame: Face ID about 19.5:9, Home button 16:9. */
+const FACE_ID_ASPECT = 2.165
+const HOME_BUTTON_ASPECT = 16 / 9
+const ASPECT_EPSILON = 0.01
+
+type Overlay = Exclude<PreviewState, 'live'> | 'reconnecting'
+
+const OVERLAY: Record<Overlay, { title: string; detail: string }> = {
+  connecting: { title: 'Connecting', detail: '' },
+  reconnecting: { title: 'Reconnecting', detail: '' },
+  locked: { title: 'Locked', detail: 'Unlock the iPhone to see its screen.' },
+  'screen-off': { title: 'Screen off', detail: 'The screen shows again when the iPhone wakes.' },
+  stopped: { title: 'Stopped', detail: 'Starts when an agent acquires it.' },
+  'mac-offline': { title: 'Mac offline', detail: 'The Mac with this iPhone is offline.' },
+  'needs-setup': { title: 'Needs setup', detail: 'Finish setup in Ghosthand on the Mac.' },
+  'needs-update': { title: 'Needs update', detail: 'Update ghosthand on the Mac with this iPhone.' },
+  'not-allowed': { title: 'Not allowed', detail: 'This account cannot watch this iPhone.' },
+  unavailable: { title: 'Unavailable', detail: 'The screen is not available now. It retries by itself.' },
+  ended: { title: 'Stream ended', detail: '' },
+}
+
+function subscribeVisibility(onChange: () => void) {
+  document.addEventListener('visibilitychange', onChange)
+  return () => document.removeEventListener('visibilitychange', onChange)
+}
+const isVisible = () => document.visibilityState === 'visible'
+const isVisibleOnServer = () => false
+
+/** Ticks every second while `enabled`, for ages and the fps readout. */
+function useNow(enabled: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!enabled) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), SECOND_MS)
+    return () => clearInterval(timer)
+  }, [enabled])
+  return now
+}
+
+function backoff(attempt: number): number {
+  const ms = Math.min(BACKOFF_MAX_MS, BACKOFF_START_MS * 2 ** attempt)
+  return ms / 2 + Math.random() * (ms / 2)
+}
+
+function age(ms: number): string {
+  const s = Math.max(0, Math.round(ms / SECOND_MS))
+  if (s < 60) return `${s}s`
+  return `${Math.round(s / 60)} min`
+}
+
+export function LiveScreen({ source, phone, name, homeButton, blocked }: {
+  source: string
+  phone: string
+  name: string
+  homeButton: boolean
+  /** Known from the device list: no stream opens, this overlay shows instead. */
+  blocked?: Blocked
+}) {
+  const screenRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  // Per frame values live in a ref: no render per frame.
+  const stats = useRef<{ shownAt: number; lagMs: number; times: number[] }>({ shownAt: 0, lagMs: 0, times: [] })
+  const [status, setStatus] = useState<{ state: PreviewState; detail?: string }>({ state: 'connecting' })
+  const [hasFrame, setHasFrame] = useState(false)
+  const [aspect, setAspect] = useState<number | null>(null)
+  const [onScreen, setOnScreen] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const visible = useSyncExternalStore(subscribeVisibility, isVisible, isVisibleOnServer)
+  const active = visible && onScreen && !blocked
+
+  useEffect(() => {
+    const element = screenRef.current
+    if (!element) return
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry?.isIntersecting ?? false))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!active) return
+    const canvas = canvasRef.current
+    const screen = screenRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !screen || !context) return
+    let socket: WebSocket | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let attempt = 0
+    let disposed = false
+    let last: { state: PreviewState; detail?: string } = { state: 'connecting' }
+    let decoding = false
+    let pending: Uint8Array<ArrayBuffer> | null = null
+
+    const send = (message: object) => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+    }
+
+    // Every received frame gives its credit back: after drawing it, or when a newer one replaces it.
+    const draw = async (bytes: Uint8Array<ArrayBuffer>, capturedAt: number) => {
+      decoding = true
+      const bitmap = await createImageBitmap(new Blob([bytes.subarray(HEADER_BYTES)], { type: 'image/jpeg' })).catch(() => null)
+      decoding = false
+      if (disposed) return bitmap?.close()
+      if (bitmap) {
+        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+          canvas.width = bitmap.width
+          canvas.height = bitmap.height
+        }
+        context.drawImage(bitmap, 0, 0)
+        const ratio = bitmap.height / bitmap.width
+        bitmap.close()
+        const now = Date.now()
+        // Producer clock vs this one: an estimate, clamped at 0.
+        stats.current = { shownAt: now, lagMs: Math.max(0, now - capturedAt), times: [...stats.current.times.filter((t) => now - t < FPS_WINDOW_MS), now] }
+        setHasFrame(true)
+        // A frame means live, also before the producer's own `state: live` arrives.
+        if (last.state === 'connecting') setState({ state: 'live' })
+        setAspect((old) => (old !== null && Math.abs(old - ratio) < ASPECT_EPSILON ? old : ratio))
+      }
+      send({ t: 'credit', n: 1 })
+      if (!pending) return
+      const next = pending
+      pending = null
+      const header = decodeFrameHeader(next)
+      void draw(next, header instanceof Error ? 0 : header.capturedAt)
+    }
+
+    const receive = (bytes: Uint8Array<ArrayBuffer>) => {
+      const header = decodeFrameHeader(bytes)
+      if (header instanceof Error || header.codec !== CODEC_JPEG) return send({ t: 'credit', n: 1 })
+      if (decoding) {
+        if (pending) send({ t: 'credit', n: 1 })
+        pending = bytes
+        return
+      }
+      void draw(bytes, header.capturedAt)
+    }
+
+    const setState = (next: { state: PreviewState; detail?: string }) => {
+      last = next
+      setStatus(next)
+    }
+
+    const open = () => {
+      const url = new URL(STREAM_PATH, location.href)
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+      url.searchParams.set('source', source)
+      url.searchParams.set('phone', phone)
+      const ws = new WebSocket(url)
+      ws.binaryType = 'arraybuffer'
+      socket = ws
+      let renew = false
+      ws.onopen = () => {
+        const width = Math.round(screen.clientWidth * devicePixelRatio)
+        send({ t: 'hello', width: Math.min(MAX_WIDTH_PX, Math.max(MIN_WIDTH_PX, width)), quality: HELLO_QUALITY, fps: HELLO_FPS })
+        send({ t: 'credit', n: INITIAL_CREDITS })
+      }
+      ws.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
+        if (typeof event.data !== 'string') {
+          attempt = 0
+          return receive(new Uint8Array(event.data))
+        }
+        const control = parseControl(event.data)
+        if (control instanceof Error) return
+        if (control.t === 'state') {
+          if (control.state === 'ended' && control.detail === RENEW) renew = true
+          else setState({ state: control.state, detail: control.detail })
+        }
+        if (control.t === 'bye') {
+          if (control.reason === RENEW) renew = true
+          ws.close(1000)
+        }
+      }
+      ws.onclose = () => {
+        if (disposed || socket !== ws) return
+        socket = null
+        pending = null
+        if (last.state === 'not-allowed' || last.state === 'ended') return
+        if (renew) return open()
+        if (last.state === 'live') setState({ state: 'connecting' })
+        timer = setTimeout(open, backoff(attempt))
+        attempt += 1
+      }
+    }
+
+    setState({ state: 'connecting' })
+    open()
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      socket?.close(1000)
+      socket = null
+    }
+  }, [active, source, phone, retry])
+
+  const overlay: Overlay | null = blocked
+    ? (blocked.state === 'live' ? null : blocked.state)
+    : status.state === 'live'
+      ? (hasFrame ? null : 'connecting')
+      : status.state === 'connecting' && hasFrame ? 'reconnecting' : status.state
+  const text = overlay && OVERLAY[overlay]
+  const detail = blocked?.detail || status.detail || text?.detail
+  const now = useNow(hovered || overlay === 'reconnecting')
+  const { shownAt, lagMs, times } = stats.current
+  const fps = times.filter((t) => now - t < FPS_WINDOW_MS).length / (FPS_WINDOW_MS / SECOND_MS)
+  const ratio = aspect ?? (homeButton ? HOME_BUTTON_ASPECT : FACE_ID_ASPECT)
+
+  return (
+    <div className='flex w-full flex-col items-center gap-3'>
+      <div className='@container w-full'>
+        <div
+          className={cn(
+            'relative bg-neutral-900 ring-1 ring-white/10',
+            homeButton ? 'rounded-[14.5cqw] px-[5.5cqw] py-[25.5cqw]' : 'rounded-[13.6cqw] p-[3.2cqw]',
+          )}
+        >
+          {homeButton ? <span className='absolute top-[11.6cqw] left-1/2 h-[2.3cqw] w-[17cqw] -translate-x-1/2 rounded-full bg-white/10' aria-hidden /> : null}
+          <div
+            ref={screenRef}
+            className={cn('group relative overflow-hidden bg-black', homeButton ? 'rounded-[1cqw]' : 'rounded-[11.2cqw]')}
+            style={{ aspectRatio: `1 / ${ratio}` }}
+            onPointerEnter={() => setHovered(true)}
+            onPointerLeave={() => setHovered(false)}
+          >
+            <canvas
+              ref={canvasRef}
+              role='img'
+              aria-label={`${name} screen, view only`}
+              className={cn('absolute inset-0 size-full transition-opacity duration-200', (!hasFrame || overlay) && 'opacity-25', !hasFrame && 'opacity-0')}
+            />
+            {text ? (
+              <div className='absolute inset-0 flex flex-col items-center justify-center gap-2 px-[10cqw] text-center'>
+                {overlay === 'connecting' || overlay === 'reconnecting' ? <Spinner /> : null}
+                <span className='text-sm font-medium text-white'>{text.title}</span>
+                {detail ? <span className='text-xs leading-relaxed text-balance text-white/65'>{detail}</span> : null}
+                {overlay === 'reconnecting' && shownAt ? <span className='text-xs tabular-nums text-white/50'>Last frame {age(now - shownAt)} ago</span> : null}
+                {!blocked && (overlay === 'ended' || overlay === 'not-allowed') ? (
+                  <button
+                    type='button'
+                    onClick={() => setRetry((n) => n + 1)}
+                    className='mt-1 h-7 cursor-pointer rounded-md border border-white/20 px-2.5 text-xs font-medium text-white/80 transition-colors outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-ring'
+                  >
+                    Try again
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {hasFrame && !overlay ? (
+              <span className='pointer-events-none absolute top-2 right-2 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-white/80 opacity-0 transition-opacity duration-150 group-hover:opacity-100'>
+                {fps.toFixed(1)} fps · {lagMs} ms
+              </span>
+            ) : null}
+          </div>
+          {homeButton ? <span className='absolute bottom-[4.75cqw] left-1/2 size-[16cqw] -translate-x-1/2 rounded-full ring-1 ring-white/15' aria-hidden /> : null}
+        </div>
+      </div>
+      <span className='text-xs text-muted-foreground'>View only</span>
+    </div>
+  )
+}
+
+function Spinner() {
+  return (
+    <svg viewBox='0 0 16 16' fill='none' className='size-4 animate-spin text-white/70' aria-hidden>
+      <circle cx='8' cy='8' r='6' stroke='currentColor' strokeOpacity={0.25} strokeWidth={2} />
+      <path d='M14 8a6 6 0 0 0-6-6' stroke='currentColor' strokeWidth={2} strokeLinecap='round' />
+    </svg>
+  )
+}

@@ -14,7 +14,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { CODEC_JPEG, HEADER_BYTES, decodeFrameHeader, parseControl, type PreviewState } from '../lib/preview-protocol.ts'
 import type { Blocked } from '../lib/devices-view.ts'
 import { cn } from '../lib/utils.ts'
-import { Icon } from './icon.tsx'
 
 const STREAM_PATH = '/api/devices/stream'
 const HELLO_QUALITY = 0.7
@@ -284,7 +283,7 @@ export function LiveScreen({ source, phone, name, homeButton, blocked }: {
           {homeButton ? <span className='absolute bottom-[4.75cqw] left-1/2 size-[16cqw] -translate-x-1/2 rounded-full ring-1 ring-white/15' aria-hidden /> : null}
         </div>
       </div>
-      <span className='flex items-center gap-1.5 text-xs text-muted-foreground'><Icon name='eye' size={13} strokeWidth={1.75} />View only</span>
+      <span className='text-xs text-muted-foreground'>View only</span>
     </div>
   )
 }

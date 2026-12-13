@@ -11,6 +11,7 @@ description: What to do when an iPhone dialog is hidden from screenshots, a butt
 | -------------------------------------------- | ------------------------------------------- | ----------------------------------------------------- |
 | Taps do nothing, the screenshot looks normal | an alert hidden from USB capture            | [Hidden dialogs](#dialogs-hidden-from-the-screenshot) |
 | The first tap on a button does nothing       | a just-opened alert ignores the first press | [Press again](#a-button-ignores-the-first-press)      |
+| A tap by text does nothing                   | the tap hit a label, not the control        | tap the control's x,y from the screenshot             |
 | Unlock fails with the right passcode         | StandBy on a phone charging on its side     | [Turn off StandBy](#turn-off-standby)                 |
 | A "Share Your Contact" sheet appears         | NameDrop between nearby iPhones             | [Turn off NameDrop](#turn-off-namedrop)               |
 | A dialog came after the screenshot           | the app showed it late                      | take another screenshot                               |
@@ -79,8 +80,10 @@ press it is:
 | `hold --duration 400`          | ignored     | closed the alert |
 | `swipe x y x y --duration 400` | ignored     | closed the alert |
 
-**The first tap after a new lease can also be lost.** The lease turns AssistiveTouch on just
-before it. Read the screen after the tap; if nothing changed, tap once more.
+**A tap on a label can do nothing.** On the Home Screen, tapping an app's name under its icon
+did not open the app; tapping the icon did. `tap --text` aims at the text, so it can hit only
+the label. When the screen does not change, ghosthand prints a tip: tap again at the x,y of the
+control itself, read from the screenshot.
 
 **Never repeat an input after an error that says it was sent.** Take a screenshot first.
 

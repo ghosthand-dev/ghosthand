@@ -377,28 +377,15 @@ export async function leaseRestarting({ orgId, n }: { orgId: string; n: number }
 export async function useLease({ orgId, n, command }: { orgId: string; n: number; command: string }): Promise<LeaseTarget | null> {
   const { rows } = await getDb().execute<{ cloud_phone_id: string; template: string; address: string; expires: string }>(orm.sql`
     update ${lease} set last_used_at = now(), last_command = ${command}
-    from ${leasedPhone}
+    from ${phone}
+    join ${schema.subscription} on ${schema.subscription.subscriptionId} = ${phone.subscriptionId}
     join ${host} on ${host.slug} = ${phone.hostSlug}
-    where ${runningLease({ orgId, n })}
+    where ${lease.cloudLeaseId} = ${n} and ${lease.cloudPhoneId} = ${phone.cloudPhoneId} and ${phone.orgId} = ${orgId}
+      and ${liveLease} and ${phone.state} = 'running' and ${schema.subscription.status} in (${allowedStatuses})
     returning ${phone.cloudPhoneId}, ${phone.template}, ${host.address},
       extract(epoch from ${lease.lastUsedAt}) + ${lease.idleTimeoutS} as expires`)
   const row = rows.at(0)
   return row ? { phoneId: row.cloud_phone_id, template: row.template, address: row.address, expiresAt: Number(row.expires) * SECOND_MS } : null
-}
-
-const leasedPhone = orm.sql`${phone}
-  join ${schema.subscription} on ${schema.subscription.subscriptionId} = ${phone.subscriptionId}`
-
-function runningLease({ orgId, n }: { orgId: string; n: number }) {
-  return orm.sql`${lease.cloudLeaseId} = ${n} and ${lease.cloudPhoneId} = ${phone.cloudPhoneId} and ${phone.orgId} = ${orgId}
-    and ${liveLease} and ${phone.state} = 'running' and ${schema.subscription.status} in (${allowedStatuses})`
-}
-
-/** Recheck access after an export without extending the lease again. */
-export async function canReadLease({ orgId, n }: { orgId: string; n: number }): Promise<boolean> {
-  const { rows } = await getDb().execute<{ allowed: number }>(orm.sql`
-    select 1 as allowed from ${leasedPhone} cross join ${lease} where ${runningLease({ orgId, n })}`)
-  return rows.length > 0
 }
 
 // ── moving phones forward ──

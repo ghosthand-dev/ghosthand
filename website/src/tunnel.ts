@@ -141,7 +141,7 @@ async function handleMcpRequest(request: Request): Promise<Response> {
   if (cloud && parsed.ok && toolCallTarget(parsed.message) === CLOUD_SLUG) {
     // The same routing as the hub, with only the cloud reachable: it checks the protocol version.
     const route = routeMcpCall({ message: parsed.message, online: [], offline: [], cloud, now: Date.now(), site: getBaseUrl() })
-    if (route.kind === 'cloud') return Response.json(await callCloud({ orgId: org.orgId, message: parsed.message, signal: request.signal }), { headers: { 'cache-control': 'no-store' } })
+    if (route.kind === 'cloud') return Response.json(await callCloud({ orgId: org.orgId, message: parsed.message, signal: request.signal }))
     if (route.kind === 'reply') return route.body ? Response.json(route.body, { status: route.status }) : new Response(null, { status: route.status })
   }
   return getHub(org.orgId).fetch(new Request(request, { headers: hubHeaders({ source: request.headers, cloud }), body: text }))
@@ -395,7 +395,7 @@ export class GhosthandHub extends DurableObject<Env> {
       case 'forward':
         return this.dispatch({ slug: route.slug, request, method: 'POST', path: '/mcp', body: text, fail: mcpFail(rpcId) })
       case 'cloud':
-        return Response.json(await callCloud({ orgId: this.orgId(), message, signal: request.signal }), { headers: { 'cache-control': 'no-store' } })
+        return Response.json(await callCloud({ orgId: this.orgId(), message, signal: request.signal }))
       case 'fanout': {
         const replies = await Promise.all(route.slugs.map((slug) => this.collect({ slug, request, method: 'POST', path: '/mcp', body: text, fail: mcpFail(rpcId) })))
         return Response.json(mergeListReplies(rpcId, replies))

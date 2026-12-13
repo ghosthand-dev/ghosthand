@@ -205,9 +205,8 @@ function installStream({ request, target, app }: { request: Request; target: Exc
         if (current instanceof Response || current.credentialId !== target.credentialId) return fail('cancelled', 'Store access changed. Return to the Store and retry.')
         if (signal.aborted) return fail('cancelled', 'the client went away')
         emit('progress', { phase: 'installing' })
-        // Debuggable install: the app allows a debugger to attach, which is what `network start`
-        // needs to record its requests and responses.
-        const installed = await target.device.install({ app: got, debug: true, signal })
+        // Install a debuggable app only when the caller explicitly requests it.
+        const installed = await target.device.install({ app: got, debug: false, signal })
         if (installed instanceof Error) {
           if (!signal.aborted) captureException(installed, { tags: { handler: 'cloud.phone', command: 'store install' } })
           return fail('internal-error', installed.reason

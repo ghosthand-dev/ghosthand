@@ -241,9 +241,6 @@ host Mac ──> the phone
   host's error and its settle timings.
 - **The Worker is the only tenant gate.** Every call checks the org owns the lease and the
   phone's subscription allows it. Tenants never see hosts or any key.
-- **Network recording is lease-scoped.** The host records one app at a time for up to 10
-  minutes. The Worker rechecks the lease before delivering the HAR. Never put HAR data
-  in telemetry, object storage, or share links.
 - **Cloud command parity:** `file list /` shows the Files drop folder. `photo list` supplies
   the names for `photo delete` and paths for `file pull`. Keep add-only media imports separate
   from library access. Collect a silent cloud MP4 with `record stop` before releasing the lease.

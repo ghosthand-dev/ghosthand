@@ -31,9 +31,7 @@ import {
   rename,
   screenText,
   screenshot,
-  startNetworkRecording,
   startRecording,
-  stopNetworkRecording,
   stopRecording,
   scroll,
   startTask,
@@ -81,7 +79,6 @@ type Tool<T extends McpToolName> = {
   run: (ctx: Ctx, args: McpToolArgs[T]) => Promise<McpContent[] | CloudProblem>
 }
 
-const NETWORK_HAR_INLINE_BYTES = 8 << 20
 /** Read by the hub, which routes the call by it; never by a tool. */
 const MAC = 'the hub routes by it'
 /** The arguments of every input tool (the daemon's AfterInput). */
@@ -185,29 +182,6 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
       const summary = `${result.width}x${result.height}, ${result.durationSeconds.toFixed(1)}s, ${result.bytes} bytes, ${result.audio ? 'sound' : 'no sound'}, stopped by ${result.stoppedBy}`
       if (!result.data) return [text(`${summary}\nDownload (expires in 1 day): ${result.path}`)]
       return [text(summary), { type: 'resource', resource: { uri: 'ghosthand:///recording.mp4', mimeType: 'video/mp4', blob: result.data } }]
-    },
-  },
-  'network-start': {
-    args: { lease: true, bundleId: true, mac: MAC },
-    run: async (ctx, args) => {
-      const result = await startNetworkRecording(ctx, args)
-      return result instanceof Error ? result : [text(`Recording ID: ${result.recordingId}. Call network-stop with this ID before releasing the lease.`)]
-    },
-  },
-  'network-stop': {
-    args: { lease: true, recordingId: true, mac: MAC },
-    run: async (ctx, args) => {
-      const result = await stopNetworkRecording(ctx, args)
-      if (result instanceof Error) return result
-      // Below the host's 16 MiB cap: base64 plus JSON serialization of the HAR must fit a 128 MB isolate.
-      if (Buffer.byteLength(result.har) > NETWORK_HAR_INLINE_BYTES) {
-        return new CloudProblem('invalid-request', 'this HAR is too large for MCP. Use `ghosthand network stop` to download it.')
-      }
-      const { entries } = result
-      return [
-        text(`network.har: ${entries} ${entries === 1 ? 'entry' : 'entries'}`),
-        { type: 'resource', resource: { uri: 'ghosthand:///network.har', mimeType: 'application/json', blob: Buffer.from(result.har).toString('base64') } },
-      ]
     },
   },
   screentext: {

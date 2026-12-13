@@ -105,8 +105,6 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | --- | --- |
 | [`record start`](/docs/cli/record-start) | Record the iPhone screen. Stop with record stop or let it stop after 5 minutes |
 | [`record stop`](/docs/cli/record-stop) | Stop the screen recording and wait until the file is complete. Prints path, duration, size, resolution and fps |
-| [`network start`](/docs/cli/network-start) | Start recording an app's network traffic on a cloud iPhone |
-| [`network stop`](/docs/cli/network-stop) | Stop a cloud iPhone app network recording and collect the HAR |
 
 ### Files, photos and apps
 

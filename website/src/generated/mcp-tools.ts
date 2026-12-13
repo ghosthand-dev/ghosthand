@@ -230,16 +230,6 @@ export type McpToolArgs = {
     "lease": string
     "mac"?: string
   }
-  "network-start": {
-    "bundleId": string
-    "lease": string
-    "mac"?: string
-  }
-  "network-stop": {
-    "lease": string
-    "mac"?: string
-    "recordingId"?: string
-  }
   "assistivetouch": {
     "enabled"?: boolean
     "lease": string

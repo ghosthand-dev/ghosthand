@@ -21,18 +21,14 @@ import { Link } from 'spiceflow/react'
 import { CLOUD_PHONE_PRICE, FREE_TASKS_PER_MONTH, MAX_PAID_MACS, PRO_PRICE_PER_MAC } from '../lib/billing.ts'
 import { cn } from '../lib/utils.ts'
 import { AsciiField, HeroScene, PriceSlider, SetupPromptButton } from './landing-client.tsx'
-import { ICONS, type IconName } from './landing-icons.ts'
+import { Icon } from './icon.tsx'
+import type { IconName } from './icons.ts'
 
 const MCP_URL = 'https://ghosthand.dev/mcp'
 const CLOUD_ACCESS_EMAIL = 'tommy@ghosthand.dev'
 /** Slider limits. Past them the page says to write to us (cloud) or to pick the number in Checkout (Pro). */
 const MAX_SLIDER_MACS = 10
 const MAX_SLIDER_CLOUD_PHONES = 20
-
-function Icon({ name, size = '1em', className, strokeWidth }: { name: IconName; size?: number | string; className?: string; strokeWidth?: number }) {
-  const body = strokeWidth ? ICONS[name].replaceAll('stroke-width="2"', `stroke-width="${strokeWidth}"`) : ICONS[name]
-  return <svg aria-hidden='true' viewBox='0 0 24 24' width={size} height={size} className={cn('inline-block shrink-0', className)} dangerouslySetInnerHTML={{ __html: body }} />
-}
 
 const BUTTON = {
   primary: 'bg-primary text-primary-foreground hover:opacity-90',

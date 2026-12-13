@@ -345,7 +345,7 @@ website: @strada.sh/sdk <── src/telemetry.ts: initStrada, typed trackEvent, 
 index.mdx ──> landing.tsx (sections, HTML phones, prices from lib/billing.ts)
                 ├─> landing-client.tsx  'use client': AsciiField (WebGL shader), HeroScene, copy buttons, PriceSlider
                 │     └─> hero-scene.ts (three.js, loaded in the browser only) ──> hero-screens.ts (app screens on canvases)
-                ├─> landing-icons.ts    lucide bodies the page draws itself
+                ├─> icon.tsx, icons.ts  lucide icons drawn by the app (also the Devices tab)
                 └─> src/landing.css     scoped to .landing: tokens, loops, phone frame, scene labels
 ```
 

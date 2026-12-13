@@ -181,7 +181,9 @@
             "icon": "lucide:video",
             "pages": [
               "docs/cli/record-start",
-              "docs/cli/record-stop"
+              "docs/cli/record-stop",
+              "docs/cli/network-start",
+              "docs/cli/network-stop"
             ]
           },
           {

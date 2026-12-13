@@ -1044,6 +1044,57 @@
       "name": "record-stop"
     },
     {
+      "description": "Start recording an app's network traffic on a cloud iPhone\n\nGet the bundle ID from `app list`. Capture lasts at most 10 minutes.\nSave the recording ID this command prints. Pass it to `network stop` with the\nsame lease before releasing it. USB iPhones are not supported.\nRecord only traffic you have permission to inspect. The HAR can contain secrets.\n\nCLI flags in this text are arguments: --app = bundleId\n\nExamples (arguments):\n  {\"bundleId\":\"com.zhiliaoapp.musically\",\"lease\":\"cloud:7\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bundleId": {
+            "description": "Bundle ID from app-list",
+            "type": "string"
+          },
+          "lease": {
+            "description": "Lease id exactly as acquire printed it, e.g. \"studio:42\"",
+            "type": "string"
+          },
+          "mac": {
+            "description": "Mac slug from list, e.g. \"studio\". Needed when several Macs are online",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease",
+          "bundleId"
+        ],
+        "type": "object"
+      },
+      "name": "network-start"
+    },
+    {
+      "description": "Stop a cloud iPhone app network recording and collect the HAR\n\nUse the recording ID from `network start` and the same lease; without it, the\nphone's current recording is stopped.\nThe CLI saves the HAR to a new local file and prints the path and entry count.\nMCP returns the HAR as an embedded resource.\nThe HAR can contain personal data, cookies, tokens, and request and response bodies.\nKeep it private. Remove sensitive data before sharing it.\n\nExamples (arguments):\n  {\"lease\":\"cloud:7\",\"recordingId\":\"a5b0b866-65ef-4644-ad7f-40f84d01db44\"}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "lease": {
+            "description": "Lease id exactly as acquire printed it, e.g. \"studio:42\"",
+            "type": "string"
+          },
+          "mac": {
+            "description": "Mac slug from list, e.g. \"studio\". Needed when several Macs are online",
+            "type": "string"
+          },
+          "recordingId": {
+            "description": "Recording ID returned by network-start; omit to stop the phone's current recording",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease"
+        ],
+        "type": "object"
+      },
+      "name": "network-stop"
+    },
+    {
       "description": "Show, or turn on or off, AssistiveTouch over USB (no touch on the phone, also while locked). The first tap turns it on when off, release turns it off again\n\nWithout an argument it prints `on` or `off`. You never need `on` before input.\n- AssistiveTouch is what shows the Bluetooth mouse pointer. With it off the iPhone\n  ignores every click. Tap, swipe and wake turn it on when off (a ~35 ms check),\n  so a lease that only types or reads the screen never shows its button.\n- When ghosthand turned it on, release turns it off again, and so does the daemon\n  a few seconds after a lease expires. If it was on before, it stays on.\n- `on` and `off` set the iPhone's own setting: release leaves it as set. Use `on`\n  when the person needs AssistiveTouch after the lease (e.g. a broken Home button).\n- `off` also hides the pointer during a lease. The next tap turns it on again,\n  and release turns it off.\n- Keys and typing work without the pointer, so key and type do not turn it on.\n\nExamples (arguments):\n  {\"lease\":\"studio:42\"}\n  {\"enabled\":true,\"lease\":\"studio:42\"}",
       "inputSchema": {
         "additionalProperties": false,

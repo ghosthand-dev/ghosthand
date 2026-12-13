@@ -13,7 +13,7 @@
 // A host failure never reaches a tenant as it is (hostProblem): its detail goes to Strada.
 
 import { Buffer } from 'node:buffer'
-import { photoName, type HostError, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
+import { photoName, type HostError, type NetworkProblem, type Phone as PhoneDriver, type PhoneInput, type Screen } from '@ghosthand/cloud'
 import { waitUntil } from 'cloudflare:workers'
 import { generateId, type UIMessage } from 'ai'
 import * as orm from 'drizzle-orm'
@@ -26,10 +26,10 @@ import type { components, paths } from '../generated/daemon-api.ts'
 import { getTask } from '../task.ts'
 import type { TaskPhone } from '../task-agent.ts'
 import { captureException, startSpan } from '../telemetry.ts'
-import { acquire as acquireLease, hostAt, leaseRestarting, listPhones, release as releaseLease, requestPower, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
+import { acquire as acquireLease, canReadLease, hostAt, leaseRestarting, listPhones, release as releaseLease, requestPower, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
 import { ensurePhoneStore } from './phone-store.ts'
-import { CloudProblem, checkWaitText, finishTask, hasText, ocrScreen, pickText, screenSpace, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
+import { CloudProblem, checkWaitText, finishTask, hasText, ocrScreen, pickText, screenSpace, scrollStrokes, templateInfo, type Direction, type Point, type ProblemCode, type WaitText } from './core.ts'
 
 type Schemas = components['schemas']
 export type Device = Schemas['Device']
@@ -53,6 +53,9 @@ const MIN_SWIPE_MS = 16
 const MAX_GESTURE_MS = 10_000
 const KEEPALIVE_MS = 15_000
 const MAX_NAME_LENGTH = 100
+const MAX_BUNDLE_ID_LENGTH = 255
+const bundleIdSchema = z.string().max(MAX_BUNDLE_ID_LENGTH).regex(/^[A-Za-z0-9][A-Za-z0-9.-]*$/)
+const recordingIdSchema = z.uuid()
 /** The phone takes points up to, not at, its far edges. */
 const EDGE_INSET = 0.5
 
@@ -268,6 +271,62 @@ export async function stopRecording(ctx: Ctx, { lease, inline = false }: { lease
     if (!phone.signal.aborted) captureException(error, { tags: { handler: 'cloud.recording' } })
     return new CloudProblem('recording-failed', 'video delivery failed. Retry record stop while the lease is active.')
   }
+}
+
+const networkErrors: Record<NetworkProblem, [code: ProblemCode, detail: string]> = {
+  'recording-unavailable': ['unsupported-in-mode', 'network recording is not available on this cloud iPhone'],
+  'tunnel-offline': ['tunnel-offline', 'this cloud iPhone is offline for network recording'],
+  'app-not-installed': ['invalid-request', 'the app is not installed. Check the bundle ID with app list.'],
+  'app-not-recordable': ['unsupported-in-mode', 'this app cannot be recorded. Reinstall it from the Store, then retry. Built-in apps cannot be recorded.'],
+  'app-not-foreground': ['recording-failed', 'could not open the app in the foreground. Wake the iPhone and retry.'],
+  'lease-invalid': ['lease-invalid', 'the lease ended. Acquire the cloud iPhone again.'],
+  'recording-active': ['recording-active', 'a network recording is already active. Stop it before starting another, or release the lease to discard it.'],
+  'no-recording': ['no-recording', 'no network recording matches this ID and lease'],
+  'recording-too-large': ['invalid-request', 'the HAR is too large to download. Try a shorter recording.'],
+  'recording-failed': ['recording-failed', 'could not complete the network recording. Try again.'],
+}
+
+/**
+ * A cloud phone runs `--hosted`, which captures its virtual USB device so CoreDevice never sees
+ * it: Instruments cannot attach yet, so the answer is permanent, not a retry hint.
+ * `cloud/cloud/plans/decisions/coredevice-path-for-hosted-phones.md`.
+ */
+const NETWORK_RECORDING_BLOCKED: CloudProblem | undefined = new CloudProblem(
+  'unsupported-in-mode',
+  'network recording is not available on cloud iPhones yet. Release the lease and use a Mac-connected iPhone.',
+)
+
+export async function startNetworkRecording(ctx: Ctx, { lease, bundleId }: { lease: string; bundleId: string }) {
+  if (NETWORK_RECORDING_BLOCKED) return NETWORK_RECORDING_BLOCKED
+  if (!bundleIdSchema.safeParse(bundleId).success) return new CloudProblem('invalid-request', 'pass the app bundle ID from app list')
+  const phone = await openLease(ctx, { lease, command: 'network start' })
+  if (phone instanceof Error) return phone
+  const result = await ask({
+    phone, op: 'network-start',
+    run: () => phone.device.networkStart({ bundleId, signal: phone.signal }),
+    describe: (answer) => ({ 'cloud.problem': typeof answer === 'string' ? answer : undefined }),
+  })
+  if (result instanceof Error) return result
+  if (typeof result === 'string') return new CloudProblem(...networkErrors[result])
+  return result
+}
+
+export async function stopNetworkRecording(ctx: Ctx, { lease, recordingId }: { lease: string; recordingId?: string }) {
+  if (NETWORK_RECORDING_BLOCKED) return NETWORK_RECORDING_BLOCKED
+  if (recordingId !== undefined && !recordingIdSchema.safeParse(recordingId).success) return new CloudProblem('invalid-request', 'pass the recording ID from network start')
+  const phone = await openLease(ctx, { lease, command: 'network stop' })
+  if (phone instanceof Error) return phone
+  const result = await ask({
+    phone, op: 'network-stop',
+    run: () => phone.device.networkStop({ recordingId, signal: phone.signal }),
+    describe: (answer) => typeof answer === 'string' ? { 'cloud.problem': answer } : { 'cloud.har_entries': answer.entries },
+  })
+  if (result instanceof Error) return result
+  if (typeof result === 'string') return new CloudProblem(...networkErrors[result])
+  if (!await canReadLease({ orgId: ctx.orgId, n: phone.n })) {
+    return new CloudProblem('lease-invalid', 'the lease ended before the network recording could be downloaded')
+  }
+  return result
 }
 
 export async function screenText(ctx: Ctx, { lease, settle, language, waitText, timeoutMs }: { lease: string; settle?: boolean; language?: string; waitText?: string; timeoutMs?: number }): Promise<ScreenText | CloudProblem> {
@@ -766,6 +825,8 @@ const holdSchema = z.union([
 const BODIES = {
   deletePhotos: z.object({ names: z.array(z.string()).min(1).max(MAX_PHOTOS) }).strict(),
   recording: z.object({ path: z.string().optional(), fps: z.number().optional(), maxDurationSeconds: z.number().optional(), audio: z.boolean().optional() }).strict(),
+  networkStart: z.strictObject({ bundleId: z.string() }),
+  networkStop: z.strictObject({ recordingId: z.string().optional() }),
   acquire: z.object({
     reason: z.string().min(1), device: z.string().min(1).optional(), mac: z.string().optional(), label: z.string().optional(),
     idleTimeoutSeconds: z.number().min(1).max(86_400).optional(), force: z.boolean().optional(), waitSeconds: z.number().min(1).max(3600).optional(),
@@ -837,6 +898,25 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     return result instanceof Error ? result : Response.json(result, { status: 201 })
   },
   'POST /v1/leases/{lease}/recording/stop': ({ ctx, params }) => stopRecording(ctx, { lease: params.lease }),
+  'POST /v1/leases/{lease}/network/start': async ({ ctx, request, params }) => {
+    const body = await parseBody(request, BODIES.networkStart)
+    if (body instanceof Error) return body
+    const result = await startNetworkRecording(ctx, { lease: params.lease, ...body })
+    return result instanceof Error ? result : Response.json(result, { status: 201 })
+  },
+  'POST /v1/leases/{lease}/network/stop': async ({ ctx, request, params }) => {
+    const body = await parseBody(request, BODIES.networkStop)
+    if (body instanceof Error) return body
+    const result = await stopNetworkRecording(ctx, { lease: params.lease, ...body })
+    return result instanceof Error ? result : new Response(result.har, {
+      headers: {
+        'content-type': 'application/json',
+        'content-disposition': 'attachment; filename="network.har"',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    })
+  },
   'GET /v1/leases/{lease}/text': ({ ctx, query, params, after }) =>
     screenText(ctx, { lease: params.lease, settle: boolParam(query.get('settle')), language: after.language, waitText: after.waitText, timeoutMs: after.timeoutMs }),
   'POST /v1/leases/{lease}/tap': ({ ctx, request, params, after }) =>

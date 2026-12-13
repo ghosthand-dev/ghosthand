@@ -17,6 +17,8 @@ import { FILE_DETAILS, MUTE_DETAILS, OPTION_HELP, TAP_DETAILS } from './manual.t
 
 const DEFAULT_SCREENSHOT = 'screenshot.png'
 const DEFAULT_RECORDING_S = 300
+const DEFAULT_HAR = 'network.har'
+const PRIVATE_FILE_MODE = 0o600
 const DEFAULT_DRAG_MS = 1_000
 const DEFAULT_PHOTOS = 1
 const BYTES_PER_MB = 1_000_000
@@ -903,6 +905,65 @@ cli
       result.path = output
     }
     console.log(recordingSummary(result))
+  })
+
+cli
+  .command('network start', dedent`
+    Start recording an app's network traffic on a cloud iPhone
+
+    Get the bundle ID from \`app list\`. Capture lasts at most 10 minutes.
+    Save the recording ID this command prints. Pass it to \`network stop\` with the
+    same lease before releasing it. USB iPhones are not supported.
+    Record only traffic you have permission to inspect. The HAR can contain secrets.
+  `)
+  .option('--app <bundle-id>', 'App bundle ID (required)')
+  .example('ghosthand network start -l cloud:7 --app com.zhiliaoapp.musically')
+  .action(async (options, { console }) => {
+    if (!options.app?.trim()) throw new UserError('Pass --app <bundle-id>. Run `ghosthand app list` to find the bundle ID.')
+    const { client, lease } = await leaseClient()
+    const { recordingId } = await ok(api.networkStart({ client, path: { lease }, body: { bundleId: options.app } }))
+    console.log(recordingId)
+  })
+
+cli
+  .command('network stop [recording-id]', dedent`
+    Stop a cloud iPhone app network recording and collect the HAR
+
+    Use the recording ID from \`network start\` and the same lease; without it, the
+    phone's current recording is stopped.
+    The CLI saves the HAR to a new local file and prints the path and entry count.
+    MCP returns the HAR as an embedded resource.
+    The HAR can contain personal data, cookies, tokens, and request and response bodies.
+    Keep it private. Remove sensitive data before sharing it.
+  `)
+  .option('-o, --out <file>', `Local HAR file (default: ${DEFAULT_HAR}). Does not overwrite an existing file`)
+  .example('ghosthand network stop -l cloud:7 a5b0b866-65ef-4644-ad7f-40f84d01db44 -o run.har')
+  .action(async (recordingId, options, { console }) => {
+    const file = options.out ?? DEFAULT_HAR
+    if (fs.existsSync(file)) throw new UserError(`${file} already exists. Choose a new path with -o.`)
+    try {
+      fs.accessSync(path.dirname(file), fs.constants.W_OK)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new UserError(`no folder for ${file}. Pass an existing path with -o.`)
+      throw error
+    }
+    const { client, lease } = await leaseClient()
+    const { response } = await okResponse(api.networkStop({ client, path: { lease }, body: { recordingId }, parseAs: 'stream' }))
+    const bytes = Buffer.from(await response.arrayBuffer())
+    let entries: unknown
+    try {
+      entries = JSON.parse(bytes.toString('utf8'))?.log?.entries
+    } catch {
+      throw new UserError('The server did not return a JSON HAR.')
+    }
+    if (!Array.isArray(entries)) throw new UserError('The server did not return a HAR with log.entries.')
+    try {
+      fs.writeFileSync(file, bytes, { flag: 'wx', mode: PRIVATE_FILE_MODE })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new UserError(`${file} already exists. Choose a new path with -o.`)
+      throw error
+    }
+    console.log(`${file}: ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`)
   })
 
 cli

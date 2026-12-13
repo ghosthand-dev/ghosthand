@@ -64,7 +64,7 @@ const groups: { group: string; icon: string; commands: string[] }[] = [
     icon: 'lucide:smartphone',
     commands: ['wake', 'lock', 'unlock', 'mute', 'unmute', 'assistivetouch', 'rename', 'forget', 'control', 'info', 'logs', 'restart', 'shutdown'],
   },
-  { group: 'Recording', icon: 'lucide:video', commands: ['record start', 'record stop'] },
+  { group: 'Recording', icon: 'lucide:video', commands: ['record start', 'record stop', 'network start', 'network stop'] },
   {
     group: 'Files, photos and apps',
     icon: 'lucide:folder-open',

@@ -41,10 +41,14 @@ lease or shutting down the phone does not erase them. Commands and results, incl
 images and files you transfer, pass through ghosthand.dev.
 
 `file push` sends files directly to a cloud iPhone without a share link. `upload` creates a
-share link. Cloud recordings use a download link when you collect them through the CLI or
+share link. Cloud screen recordings use a download link when you collect them through the CLI or
 HTTP API, or when they are too large to return directly through MCP.
 **Anyone with the link can download the file for 24 hours.** The storage service deletes
 expired files on its cleanup schedule.
+
+Cloud network recordings use no share link. Stop the recording and download the HAR under
+the same lease. The host keeps the export briefly so you can retry the download. HAR files
+can contain cookies, authorization headers, and request and response data. Keep them private.
 
 ## Telemetry
 

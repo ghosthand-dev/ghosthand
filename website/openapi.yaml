@@ -129,6 +129,8 @@ tags:
     description: Wake, unlock and lock the iPhone.
   - name: Recording
     description: Screen and sound recording to a video file on the Mac.
+  - name: Network
+    description: App network recordings on cloud iPhones.
   - name: Settings
     description: iPhone settings written over USB lockdown, and the Mac's Bluetooth bond.
   - name: Files
@@ -1358,6 +1360,92 @@ paths:
                 droppedFrames: 0
                 audio: true
                 stoppedBy: request
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/leases/{lease}/network/start:
+    post:
+      operationId: networkStart
+      tags: [Network]
+      summary: Start an app network recording
+      description: Cloud iPhones only. Pass the app's bundle ID. Capture lasts at most 10 minutes. Keep the recording ID for the stop request.
+      x-codeSamples:
+        - lang: bash
+          label: CLI
+          source: ghosthand network start -l cloud:7 --app com.zhiliaoapp.musically
+      parameters:
+        - $ref: '#/components/parameters/Lease'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bundleId]
+              properties:
+                bundleId:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                  pattern: '^[A-Za-z0-9][A-Za-z0-9.-]*$'
+      responses:
+        '201':
+          description: The recording ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recordingId]
+                properties:
+                  recordingId:
+                    type: string
+                    format: uuid
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/leases/{lease}/network/stop:
+    post:
+      operationId: networkStop
+      tags: [Network]
+      summary: Stop an app network recording
+      description: |
+        Cloud iPhones only. Use the same lease and stop before releasing it. Without a
+        recording ID it stops the phone's current recording, so a lost ID never strands a capture.
+        The HAR can contain personal data, cookies and tokens. Keep it private.
+      x-codeSamples:
+        - lang: bash
+          label: CLI
+          source: ghosthand network stop -l cloud:7 -o run.har
+      parameters:
+        - $ref: '#/components/parameters/Lease'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recordingId:
+                  type: string
+                  format: uuid
+                  description: From network start; omit to stop the phone's current recording
+      responses:
+        '200':
+          description: The HAR document as JSON, without a wrapper
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [log]
+                properties:
+                  log:
+                    type: object
+                    additionalProperties: true
+                    required: [entries]
+                    properties:
+                      entries:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: true
         default:
           $ref: '#/components/responses/Problem'
   /v1/leases/{lease}/assistive-touch:

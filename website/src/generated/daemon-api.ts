@@ -669,6 +669,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leases/{lease}/network/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an app network recording
+         * @description Cloud iPhones only. Pass the app's bundle ID. Capture lasts at most 10 minutes. Keep the recording ID for the stop request.
+         */
+        post: operations["networkStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leases/{lease}/network/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop an app network recording
+         * @description Cloud iPhones only. Use the same lease and stop before releasing it. Without a
+         *     recording ID it stops the phone's current recording, so a lost ID never strands a capture.
+         *     The HAR can contain personal data, cookies and tokens. Keep it private.
+         */
+        post: operations["networkStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leases/{lease}/assistive-touch": {
         parameters: {
             query?: never;
@@ -3568,6 +3610,87 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["RecordingResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    networkStart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Lease id from `POST /v1/leases`. Unknown, expired, released or taken with `force` gives `lease-invalid`.
+                 * @example 42
+                 */
+                lease: components["parameters"]["Lease"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    bundleId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The recording ID */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        recordingId: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    networkStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Lease id from `POST /v1/leases`. Unknown, expired, released or taken with `force` gives `lease-invalid`.
+                 * @example 42
+                 */
+                lease: components["parameters"]["Lease"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description From network start; omit to stop the phone's current recording
+                     */
+                    recordingId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The HAR document as JSON, without a wrapper */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        log: {
+                            entries: {
+                                [key: string]: unknown;
+                            }[];
+                        } & {
+                            [key: string]: unknown;
+                        };
+                    };
                 };
             };
             default: components["responses"]["Problem"];

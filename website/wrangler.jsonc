@@ -35,7 +35,8 @@
   "durable_objects": {
     "bindings": [
       { "name": "GHOSTHAND_HUB", "class_name": "GhosthandHub" },
-      { "name": "GHOSTHAND_TASK", "class_name": "GhosthandTask" }
+      { "name": "GHOSTHAND_TASK", "class_name": "GhosthandTask" },
+      { "name": "PREVIEW_RELAY", "class_name": "PreviewRelay" }
     ]
   },
   // hub-v1: per-tunnel-id DOs replaced by one per user (tunnel.ts); old tunnel state is dropped.
@@ -43,7 +44,8 @@
   "migrations": [
     { "tag": "tunnel-v1", "new_sqlite_classes": ["GhosthandTunnel"] },
     { "tag": "hub-v1", "deleted_classes": ["GhosthandTunnel"], "new_sqlite_classes": ["GhosthandHub"] },
-    { "tag": "task-v1", "new_sqlite_classes": ["GhosthandTask"] }
+    { "tag": "task-v1", "new_sqlite_classes": ["GhosthandTask"] },
+    { "tag": "preview-v1", "new_sqlite_classes": ["PreviewRelay"] }
   ],
   // A task turn is one invocation with no incoming messages: tool results and model streams
   // all count against one CPU budget (default 30 s).
@@ -95,13 +97,15 @@
       "durable_objects": {
         "bindings": [
           { "name": "GHOSTHAND_HUB", "class_name": "GhosthandHub" },
-          { "name": "GHOSTHAND_TASK", "class_name": "GhosthandTask" }
+          { "name": "GHOSTHAND_TASK", "class_name": "GhosthandTask" },
+          { "name": "PREVIEW_RELAY", "class_name": "PreviewRelay" }
         ]
       },
       "migrations": [
         { "tag": "tunnel-v1", "new_sqlite_classes": ["GhosthandTunnel"] },
         { "tag": "hub-v1", "deleted_classes": ["GhosthandTunnel"], "new_sqlite_classes": ["GhosthandHub"] },
-        { "tag": "task-v1", "new_sqlite_classes": ["GhosthandTask"] }
+        { "tag": "task-v1", "new_sqlite_classes": ["GhosthandTask"] },
+        { "tag": "preview-v1", "new_sqlite_classes": ["PreviewRelay"] }
       ],
       "limits": { "cpu_ms": 300000 },
       // The preview fleet only: its own hosts, the shared database.

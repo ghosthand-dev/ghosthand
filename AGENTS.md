@@ -1,5 +1,6 @@
 # Daemon submodule
 
+Active plan: `plans/live-previews.md`. Read it before work on live iPhone previews (Mac app, Devices tab, preview relay).
 Decisions: `plans/decisions/`. Search them before designing or refactoring.
 Cloud phone plans, decisions and host docs are private: `cloud/cloud/plans/` and `cloud/cloud/docs/`.
 **Before any cloud work, read `cloud/cloud/AGENTS.md` first**: cloud phones, `website/src/cloud/`, the `cloud/` submodule, hosts, the app catalog or VPN exits.
@@ -167,12 +168,27 @@ daemon (task.swift) ──POST /api/cli/tasks {id, lease: "<mac>:42", messages},
 this or another Mac's daemon /v1/leases/<mac>:42/tap?screentext=true <──WS── GhosthandHub <───┘
 ```
 
-- **Model:** Vercel AI Gateway (`AI_GATEWAY_API_KEY` in Sigillo), `anthropic/claude-haiku-5.5` with reasoning off and gateway `caching: 'auto'` (Anthropic caches only with breakpoints), `zai/glm-5.3-flash` as fallback. A new prompt to a running task aborts its turn and starts at once (no 409). A stopped turn (Stop or a new prompt) is saved with `metadata.stopped` and its action in flight failed ("interrupted, may or may not have run"). The model reads it ending with its own `[Interrupted]`, never a user note: "the user stopped the task" as user text made it refuse the next prompt. The system prompt says to be proactive (do it, never ask "Should I continue?"). Check changes with the interruption tests in `task.test.ts`, several runs: Haiku without reasoning flips on small wording changes. Measure a change with `website/scripts/task-bench.ts` against a real iPhone before switching.
+- **Model:** Vercel AI Gateway (`AI_GATEWAY_API_KEY` in Sigillo), `anthropic/claude-haiku-5.5` with reasoning off and gateway `caching: 'auto'` (Anthropic caches only with breakpoints), `zai/glm-5.3-flash` as fallback. A new prompt to a running task aborts its turn and starts at once (no 409). A stopped turn (Stop or a new prompt) is saved with `metadata.stopped` and its action in flight failed ("interrupted, may or may not have run"). The model gets the history unchanged: the stopped answer, then the new prompt, with no note or marker. A user note ("the user stopped the task") made it refuse prompts that build on the stopped task; an `[Interrupted]` marker changed nothing measurable. The system prompt says to be proactive (do it, never ask "Should I continue?"). Check changes with the interruption tests in `task.test.ts`, several runs: Haiku without reasoning flips on small wording changes. Measure a change with `website/scripts/task-bench.ts` against a real iPhone before switching.
 - **Each tool calls one MCP tool with a few of its arguments** (`TASK_TOOLS`: `screentext`, `screenshot`, `tap` x,y, `tapText` text, `swipe`, `scroll`, `key`, `type`). The model sees the MCP description and argument descriptions from `website/mcp-tools.json`; an argument the MCP tool lacks throws, and a test checks the types. The task sets `lease`, `mac`, `scale`; no `waitText` (the model cannot know the next screen's text) and no OCR `language`. Every input asks for `screenshot=jpeg`, the settled screen (`settledFrame`: still for 150 ms once the screen differs from before the input, and not before 500 ms after it; up to 1 s for a reaction when it does not; after a tap, hold or swipe that changed under 20% of the screen, until 1.5 s, because a dialog it opens can come late; at most ~3.5 s), so one model step is one action. Screenshot bytes go only to the model (`toModelOutput`), never into the UI stream; history from earlier turns says the image was not kept. They call the daemon REST API, typed from `openapi.yaml` (`website/src/generated/daemon-api.ts`, written by `pnpm generate-docs`). The fake Mac in `task.test.ts` serves `src/fixtures/task-*.jpg`. One more tool, `webfetch`, runs in the Worker (no daemon): the AI SDK web fetch tool (`@ai-sdk/tool-web-fetch`, markdown, cut at 20k characters, `offset` for more); the system prompt lists the ghosthand.dev docs pages to read when stuck. The system prompt also holds the "Phone tips" section of `skills/ghosthand/SKILL.md` (`?raw` import): write phone-use tips there, once, for CLI agents and the task agent.
 - **One DO per task**, named `<orgId>:<taskId>`. Rows written are billed (setAlarm and deletes too), so chunks stay in memory and are stored in batches: one row before each tool call (a phone action may follow) and one at the end of the turn. The heartbeat alarm is set once per turn and re-armed only by the alarm. `GET .../stream` follows a running turn (AI SDK resume), `?from=<n>&message=<id>` gives a reconnecting client the rest. A deploy or crash stops a turn; the alarm (or the next resume) continues it and marks unfinished tool calls as interrupted. One day after the last turn the alarm calls `deleteAll()`.
 - **Phone context:** each turn sends the leased iPhone (`TaskPhone`: name, model, iOS, language, region), read by `taskTarget` over USB or, for another Mac's lease, from that Mac's `info` route. It goes at the end of the system prompt, so the cached prefix stays the same.
 - **Control plane chat** (`chat-panel.swift`): one chat per iPhone; each prompt is acquire, the same `POST /v1/leases/{lease}/task` stream, release. Text shows when its part ends (no streaming text); tool calls are one monospaced line each (`taskToolLabel`, shared with the CLI progress). Check the design with `ghosthand dashboard --foreground --mock chat --snapshot out.png`.
 - **Tests:** `website/src/task.test.ts` runs the real model against a scripted Mac (`sigillo run -- pnpm test`).
+
+# Live previews (people watching iPhones)
+
+One viewer ⇄ producer protocol on every hop (`website/src/lib/preview-protocol.ts`, binary frames plus `hello`, `credit`, `state`, `bye`). Read `docs/live-previews.md` before changing it.
+
+```
+Mac app ──WS daemon.sock /v1/phones/{id}/stream──> daemon ─┬─ USB iPhone here: producer
+                                                           └─ other Mac or cloud: pipes to the relay
+browser ──WSS /api/devices/stream (session)──> PreviewRelay DO (org:source:phone, website/src/preview.ts)
+   ├─ Mac phone: hub sends `preview-start`, that daemon dials /tunnel/preview and produces
+   └─ cloud phone: one host frame at a time (no lease, no wake)
+```
+
+- **Viewers are people and never touch leases**: sessions only (no API or MCP tokens), no lease, no AssistiveTouch, no start or wake of a cloud phone. Input stays Take Control in the Mac app for USB iPhones on that Mac.
+- **Frames never pass the hub**; it only sends `preview-start` to Macs whose tunnel socket said `Ghosthand-Features: preview`. Nothing runs without a viewer.
 
 # Cloud phones (rented virtual iPhones)
 

@@ -54,31 +54,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/phones/{phone}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get preview
-         * @description A small read-only JPEG of the screen, for the control plane: it shows what an agent is
-         *     doing. It needs no lease and does not touch one (no idle reset, no `lastCommand`). It
-         *     opens USB screen capture like a screenshot does, but never requests Camera permission.
-         *     Missing access needs the setup app's Allow Camera button. A locked iPhone fails at once with `device-locked`. Without a frame it can
-         *     wait up to about 10 s. With capture running it returns the newest frame at once, so the
-         *     control plane polls it at 30 fps; the capture stays open 60 s after the last call.
-         */
-        get: operations["getPhonePreview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/phones/{phone}/control": {
         parameters: {
             query?: never;
@@ -1558,9 +1533,10 @@ export interface components {
             photos?: "authorized" | "notDetermined" | "denied";
             phones: components["schemas"]["PhoneStatus"][];
             /**
-             * @description Only on the unix socket: iPhones of the account's other online Macs, each with
-             *     `mac` and `macName`, for the control plane. Each Mac pushes its list through
-             *     ghosthand.dev when it changes, so the response makes no request. Lease times
+             * @description Only on the unix socket: iPhones of the account's other online Macs and its cloud
+             *     iPhones (`mac` `cloud`), each with `mac` and `macName`, for the control plane. Each
+             *     Mac pushes its list through ghosthand.dev when it changes, and cloud iPhones come
+             *     from a fetch at most 10 s old, so the response makes no request. Lease times
              *     (`lastUsedAt`, `lastCommand`, `expiresAt`) can be old. Absent when there are none.
              */
             remotePhones?: components["schemas"]["PhoneStatus"][];
@@ -1602,6 +1578,12 @@ export interface components {
             lease?: components["schemas"]["LeaseInfo"];
             /** @description Clients running `ghosthand wait` for this iPhone, oldest first */
             waiting: components["schemas"]["Waiter"][];
+            /**
+             * @description Only on the unix socket, for this Mac's iPhones: live screens of it this Mac sends to
+             *     ghosthand.dev now (people watching on the Devices tab or on another Mac). View only;
+             *     absent when none.
+             */
+            webViewers?: number;
             /** @description Only in `remotePhones`. Slug of the Mac the iPhone is plugged into, e.g. `studio` */
             mac?: string;
             /** @description Only in `remotePhones`. Name of that Mac, e.g. `Tommy's Mac Studio` */
@@ -2387,33 +2369,6 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["PhoneOverview"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getPhonePreview: {
-        parameters: {
-            query?: {
-                /** @description Image width in pixels; the height keeps the screen's aspect ratio. */
-                width?: number;
-            };
-            header?: never;
-            path: {
-                /** @description `id` (USB UDID) from `GET /v1/phones`. */
-                phone: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Screen image */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/jpeg": string;
                 };
             };
             default: components["responses"]["Problem"];

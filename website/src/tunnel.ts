@@ -47,6 +47,7 @@ import {
   type MacReply,
 } from './lib/mcp-routing.ts'
 import { reportErrors, setSpanAttributes } from './telemetry.ts'
+import type { components } from './generated/daemon-api.ts'
 import { readBounded } from './lib/read-bounded.ts'
 import { cloudApi } from './cloud/api.ts'
 import { callCloudTool } from './cloud/mcp.ts'
@@ -57,7 +58,7 @@ type UpstreamMessage =
   | { type: 'chunk'; id: string; data: string }
   | { type: 'end'; id: string }
   | { type: 'error'; id: string; message: string }
-  | { type: 'phones'; macName: string; phones: unknown[] }
+  | { type: 'phones'; macName: string; phones: PhoneStatus[] }
 
 /** DO → daemon. */
 type DownstreamMessage =
@@ -65,18 +66,27 @@ type DownstreamMessage =
   | { type: 'request'; id: string; method: string; path: string; headers: Record<string, string>; body: string | null }
   | { type: 'cancel'; id: string }
   | ({ type: 'phones'; mac: string } & PhoneList)
+  /** Dial /tunnel/preview?stream=<id>&phone=<phone> and produce frames there (preview.ts). */
+  | { type: 'preview-start'; id: string; phone: string }
 
-/** A Mac's iPhones (daemon PhoneStatus, opaque here), for the other Macs' control planes. */
-type PhoneList = { macName: string; phones: unknown[] }
+/** A Mac's iPhones as its daemon sent them, for the other Macs' control planes and the Devices tab. */
+type PhoneStatus = components['schemas']['PhoneStatus']
+type PhoneList = { macName: string; phones: PhoneStatus[] }
 
 /** Registry entry, stored per better-auth session id. The slug never changes for a session. */
 type MacEntry = { slug: string; name: string; lastSeenAt: number }
-type Attachment = { sessionId: string; connectedAt: number; expiresAt: number }
+/** `preview`: the daemon sent `Ghosthand-Features: preview`, so it produces live previews. */
+type Attachment = { sessionId: string; connectedAt: number; expiresAt: number; preview?: boolean }
 export type HubMac = { sessionId: string; slug: string; name: string; online: boolean }
+/** A Mac with its last iPhone list (daemon PhoneStatus), for the Devices tab. */
+export type HubMacDevices = { slug: string; name: string; online: boolean; preview: boolean; phones: PhoneStatus[] }
+export type PreviewStart = 'sent' | 'mac-offline' | 'needs-update'
 
 const UPSTREAM_PATH = '/tunnel/upstream'
 const SESSION_HEADER = 'x-ghosthand-session-id'
 const MAC_NAME_HEADER = 'x-ghosthand-mac-name'
+/** Sent by the daemon on its tunnel socket; not an x-ghosthand-* header, so the Worker keeps it. */
+const FEATURES_HEADER = 'ghosthand-features'
 /** Set by the Worker: the org has cloud iPhones (`/macs` and `list` show `cloud`). */
 const CLOUD_HEADER = 'x-ghosthand-cloud'
 // A daemon restart reconnects within seconds: calls wait for it instead of failing.
@@ -248,6 +258,34 @@ export class GhosthandHub extends DurableObject<Env> {
     return Object.entries(this.registry()).map(([sessionId, mac]) => ({ sessionId, slug: mac.slug, name: mac.name, online: online.has(sessionId) }))
   }
 
+  /** Every Mac with its stored iPhone list. Reads storage only: no Mac is asked. */
+  async devices(): Promise<HubMacDevices[]> {
+    await this.refreshExpiredSessions()
+    const online = new Map(this.onlineMacs().map((mac) => [mac.sessionId, mac]))
+    return Object.entries(this.registry()).map(([sessionId, mac]) => ({
+      slug: mac.slug,
+      name: this.ctx.storage.kv.get<PhoneList>(phonesKey(sessionId))?.macName ?? mac.name,
+      online: online.has(sessionId),
+      preview: online.get(sessionId)?.preview === true,
+      phones: this.ctx.storage.kv.get<PhoneList>(phonesKey(sessionId))?.phones ?? [],
+    }))
+  }
+
+  /** The slug of an online Mac's session, for its preview socket (preview.ts). */
+  async macOfSession(sessionId: string): Promise<string | null> {
+    await this.refreshExpiredSessions()
+    return this.onlineMacs().find((mac) => mac.sessionId === sessionId)?.slug ?? null
+  }
+
+  /** Asks Mac `slug` to produce frames of `phone` for preview stream `stream`. */
+  async startPreview({ slug, phone, stream }: { slug: string; phone: string; stream: string }): Promise<PreviewStart> {
+    await this.refreshExpiredSessions()
+    const mac = this.onlineMacs().find((m) => m.slug === slug)
+    if (!mac) return 'mac-offline'
+    if (!mac.preview) return 'needs-update'
+    return send(mac.socket, { type: 'preview-start', id: stream, phone }) ? 'sent' : 'mac-offline'
+  }
+
   /** Called after the session row is deleted: the daemon reconnects, gets 401 and stops. */
   async revoke(sessionId: string): Promise<void> {
     this.dropSession(sessionId)
@@ -291,7 +329,8 @@ export class GhosthandHub extends DurableObject<Env> {
       this.failSession(sessionId, 'the daemon reconnected')
       const [client, server] = Object.values(new WebSocketPair())
       this.ctx.acceptWebSocket(server, [sessionId])
-      server.serializeAttachment({ sessionId, connectedAt: Date.now(), expiresAt: session.expiresAt.getTime() } satisfies Attachment)
+      const preview = (request.headers.get(FEATURES_HEADER) ?? '').split(',').map((f) => f.trim()).includes('preview')
+      server.serializeAttachment({ sessionId, connectedAt: Date.now(), expiresAt: session.expiresAt.getTime(), preview } satisfies Attachment)
       await this.scheduleExpiry()
       send(server, { type: 'accepted', mac: slug })
       for (const other of this.onlineMacs()) {
@@ -521,7 +560,7 @@ export class GhosthandHub extends DurableObject<Env> {
 
   /** A daemon sends its iPhones only when they change; the hub keeps the last list and passes it
    *  to the other Macs. Never on a timer: every message wakes this Durable Object. */
-  private relayPhones(socket: WebSocket, { macName, phones }: { macName: string; phones: unknown[] }): void {
+  private relayPhones(socket: WebSocket, { macName, phones }: PhoneList): void {
     const sessionId = attachment(socket)?.sessionId
     const mac = sessionId && this.registry()[sessionId]
     if (!sessionId || !mac || !Array.isArray(phones)) return

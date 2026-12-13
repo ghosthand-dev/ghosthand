@@ -302,5 +302,30 @@
       ],
       "expect": { "error": "the model gateway failed" }
     }
-  ]
+  ],
+  "preview": {
+    "$comment": "Live preview wire format (website/src/lib/preview-protocol.ts, the daemon producer). Frame header big-endian: u8 version, u8 codec, u16 width, u16 height, u16 reserved, u32 seq, f64 capture ms since epoch; then the image.",
+    "frames": [
+      {
+        "header": { "codec": 1, "width": 390, "height": 844, "seq": 7, "capturedAt": 1765620000000.5 },
+        "image": "ffd8ffd9",
+        "hex": "01010186034c0000000000074279b17272500800ffd8ffd9"
+      }
+    ],
+    "badFrames": [
+      { "hex": "01010186034c000000000007", "error": "short" },
+      { "hex": "02010186034c0000000000074279b17272500800ffd8ffd9", "error": "version" }
+    ],
+    "controls": [
+      { "text": "{\"t\":\"hello\",\"width\":390,\"quality\":0.6,\"fps\":30}", "expect": { "t": "hello", "width": 390, "quality": 0.6, "fps": 30 } },
+      { "text": "{\"t\":\"credit\",\"n\":2}", "expect": { "t": "credit", "n": 2 } },
+      { "text": "{\"t\":\"state\",\"state\":\"locked\"}", "expect": { "t": "state", "state": "locked" } },
+      { "text": "{\"t\":\"state\",\"state\":\"needs-setup\",\"detail\":\"Pair this Mac\"}", "expect": { "t": "state", "state": "needs-setup", "detail": "Pair this Mac" } },
+      { "text": "{\"t\":\"bye\",\"reason\":\"no viewers\"}", "expect": { "t": "bye", "reason": "no viewers" } },
+      { "text": "{\"t\":\"hello\",\"width\":10,\"quality\":0.6,\"fps\":30}", "error": true },
+      { "text": "{\"t\":\"credit\",\"n\":0}", "error": true },
+      { "text": "{\"t\":\"state\",\"state\":\"dancing\"}", "error": true },
+      { "text": "not json", "error": true }
+    ]
+  }
 }

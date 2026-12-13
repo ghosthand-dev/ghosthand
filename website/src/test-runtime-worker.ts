@@ -12,6 +12,7 @@ import { signOutMac } from './actions.tsx'
 import { cloudAdminApp } from './cloud/admin.ts'
 import { runFleetCron } from './cloud/fleet.ts'
 import { authorizePhone, ensurePhoneStore, phoneStoreAppRoutes } from './cloud/phone-store.ts'
+import { PreviewRelay, isPreviewPath, routePreviewRequest } from './preview.ts'
 
 /** HOSTS in tests: fleet.ts hostAt() reaches http://127.0.0.1:<port>, a scripted host in the test. */
 export class TestHosts extends WorkerEntrypoint {
@@ -36,6 +37,17 @@ export class TestHub extends GhosthandHub {
     }
     await this.alarm()
     return { deadline: await this.ctx.storage.getAlarm(), macs: await this.macs() }
+  }
+}
+
+/** The real relay; `/__test/preview/check` runs its access alarm now. */
+export class TestPreviewRelay extends PreviewRelay {
+  override async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname === '/__test/preview/check') {
+      await this.alarm()
+      return Response.json({ sockets: this.ctx.getWebSockets().length })
+    }
+    return super.fetch(request)
   }
 }
 
@@ -109,7 +121,12 @@ export default {
       }
       return new Response(null, { status: 204 })
     }
+    if (url.pathname === '/__test/preview/check') {
+      const name = `${url.searchParams.get('org')}:${url.searchParams.get('source')}:${url.searchParams.get('phone')}`
+      return env.PREVIEW_RELAY.get(env.PREVIEW_RELAY.idFromName(name)).fetch(request)
+    }
     if (url.pathname.startsWith('/api/auth/')) return getAuth().handler(request)
+    if (isPreviewPath(url.pathname)) return routePreviewRequest(request)
     if (isHubPath(url.pathname)) return routeHubRequest(request)
     if (url.pathname.startsWith('/api/cli/')) return cliApp.handle(request)
     if (url.pathname.startsWith('/api/cloud-admin/')) return cloudAdminApp.handle(request)

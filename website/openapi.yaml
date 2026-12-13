@@ -247,56 +247,6 @@ paths:
                     waiting: []
         default:
           $ref: '#/components/responses/Problem'
-  /v1/phones/{phone}/preview:
-    get:
-      operationId: getPhonePreview
-      tags: [Devices]
-      summary: Get preview
-      description: |
-        A small read-only JPEG of the screen, for the control plane: it shows what an agent is
-        doing. It needs no lease and does not touch one (no idle reset, no `lastCommand`). It
-        opens USB screen capture like a screenshot does, but never requests Camera permission.
-        Missing access needs the setup app's Allow Camera button. A locked iPhone fails at once with `device-locked`. Without a frame it can
-        wait up to about 10 s. With capture running it returns the newest frame at once, so the
-        control plane polls it at 30 fps; the capture stays open 60 s after the last call.
-      x-holocron:
-        href: /api/get-phone-preview
-        metadata:
-          sidebarTitle: Get preview
-          title: Preview a screen without a lease
-      x-codeSamples:
-        - lang: bash
-          label: Socket
-          source: |
-            curl --unix-socket ~/.ghosthand/daemon.sock -o preview.jpg \
-              'http://localhost/v1/phones/00008020-001A2B3C4D5E002E/preview?width=240'
-      parameters:
-        - name: phone
-          in: path
-          required: true
-          description: '`id` (USB UDID) from `GET /v1/phones`.'
-          schema:
-            type: string
-            minLength: 1
-            examples: [00008020-001A2B3C4D5E002E]
-        - name: width
-          in: query
-          description: Image width in pixels; the height keeps the screen's aspect ratio.
-          schema:
-            type: integer
-            minimum: 60
-            maximum: 600
-            default: 240
-      responses:
-        '200':
-          description: Screen image
-          content:
-            image/jpeg:
-              schema:
-                type: string
-                contentEncoding: binary
-        default:
-          $ref: '#/components/responses/Problem'
   /v1/phones/{phone}/control:
     put:
       operationId: setPhoneControl
@@ -2984,9 +2934,10 @@ components:
         remotePhones:
           type: array
           description: |
-            Only on the unix socket: iPhones of the account's other online Macs, each with
-            `mac` and `macName`, for the control plane. Each Mac pushes its list through
-            ghosthand.dev when it changes, so the response makes no request. Lease times
+            Only on the unix socket: iPhones of the account's other online Macs and its cloud
+            iPhones (`mac` `cloud`), each with `mac` and `macName`, for the control plane. Each
+            Mac pushes its list through ghosthand.dev when it changes, and cloud iPhones come
+            from a fetch at most 10 s old, so the response makes no request. Lease times
             (`lastUsedAt`, `lastCommand`, `expiresAt`) can be old. Absent when there are none.
           items:
             $ref: '#/components/schemas/PhoneStatus'
@@ -3046,6 +2997,13 @@ components:
           description: Clients running `ghosthand wait` for this iPhone, oldest first
           items:
             $ref: '#/components/schemas/Waiter'
+        webViewers:
+          type: integer
+          minimum: 1
+          description: |
+            Only on the unix socket, for this Mac's iPhones: live screens of it this Mac sends to
+            ghosthand.dev now (people watching on the Devices tab or on another Mac). View only;
+            absent when none.
         mac:
           type: string
           description: Only in `remotePhones`. Slug of the Mac the iPhone is plugged into, e.g. `studio`

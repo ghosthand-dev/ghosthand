@@ -72,9 +72,10 @@ export async function startTestRuntime({ publicUrl }: { publicUrl?: (origin: str
       bindings: [
         { name: 'GHOSTHAND_HUB', class_name: 'TestHub' },
         { name: 'GHOSTHAND_TASK', class_name: 'TestTask' },
+        { name: 'PREVIEW_RELAY', class_name: 'TestPreviewRelay' },
       ],
     },
-    migrations: [{ tag: 'v1', new_sqlite_classes: ['TestHub', 'TestTask'] }],
+    migrations: [{ tag: 'v1', new_sqlite_classes: ['TestHub', 'TestTask', 'TestPreviewRelay'] }],
   }
   const server = createTestHarness({ root, workers: [{ config }] })
   try {

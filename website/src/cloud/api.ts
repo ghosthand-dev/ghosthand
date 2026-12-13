@@ -919,7 +919,6 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     return result instanceof Error ? result : Response.json(result, { status: 201 })
   },
   'GET /v1/phones': { unsupported: NO_MAC },
-  'GET /v1/phones/{phone}/preview': { unsupported: NO_MAC },
   'PUT /v1/phones/{phone}/control': { unsupported: NO_MAC },
   'POST /v1/phones/{phone}/key': { unsupported: NO_MAC },
   'POST /v1/phones/{phone}/type': { unsupported: NO_MAC },

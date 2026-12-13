@@ -75,6 +75,8 @@ export type WebsiteEvents = {
   /** The fleet started a stopped cloud phone on a host. */
   cloud_phone_started: { org_id: string; cloud_phone_id: string }
   mcp_consent: { accepted: boolean }
+  /** A person opened a live preview of a remote Mac iPhone or a cloud iPhone. */
+  device_preview_opened: { org_id: string; cloud: boolean }
   mac_signed_out: {}
   /** lease-check bound the free iPhone (kind phone) or a paid Mac (kind mac). */
   device_bound: { org_id: string; kind: string; slot: number }

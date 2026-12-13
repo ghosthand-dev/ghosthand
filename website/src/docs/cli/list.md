@@ -22,8 +22,10 @@ always under a `mac <slug>:` header (`this Mac:` while signed out). Each line:
 - id: stable on its Mac (same after rename, iOS update, cable replug). Pass it to `acquire -d`.
 - Cloud iPhones: virtual iPhones rented on https://ghosthand.dev/dashboard, listed under
   `mac cloud:`. They need no setup and no Mac. Their state ends the line:
-  (running); (starting); (stopped, starts on acquire): acquire starts it, which can take a minute;
-  (machine offline: try again later); [subscription ended: renew on the dashboard].
+  - `(running)`, `(starting)`: `acquire` takes it.
+  - `(stopped, starts on acquire)`: `acquire` starts it first, which can take a minute.
+  - `(machine offline: try again later)`: `acquire` fails until its machine is back.
+  - `[subscription ended: renew on the dashboard]`: `acquire` fails until it is renewed.
 - Other Macs: while this Mac is signed in, list also shows the iPhones of every other
   online Mac of the account. `acquire -d <id>` takes one on its Mac and prints a lease
   like studio:42; every command then works from here. `daemon status` shows this

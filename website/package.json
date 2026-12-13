@@ -42,6 +42,7 @@
     "string-dedent": "^3.0.2",
     "stripe": "^22.6.2",
     "tailwind-merge": "^3.7.0",
+    "three": "^0.186.1",
     "ulid": "^3.0.2",
     "vite": "latest",
     "zod": "^4.6.7"
@@ -51,6 +52,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "latest",
     "@types/react-dom": "latest",
+    "@types/three": "^0.186.0",
     "typescript": "latest",
     "vitest": "^4.1.11",
     "wrangler": "^4.144.0"

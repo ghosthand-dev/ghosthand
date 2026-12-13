@@ -1,25 +1,26 @@
 ---
 $schema: https://holocron.so/frontmatter.json
-title: "Control your iPhone with AI agents"
+title: "Control iPhones with AI agents"
 sidebarTitle: "Home"
-description: "Let AI agents control a real iPhone from your Mac. Screenshots over USB, taps over Bluetooth. No jailbreak, no Xcode, no app on the phone."
+description: "Let AI agents control iPhones through MCP, a CLI or an HTTP API. Rent a cloud iPhone that runs real iOS, or plug your own into a Mac. No jailbreak, no app on the phone."
 icon: lucide:home
+mode: "custom"
+hideTitle: true
+maxWidth: 1120
 og:image: "https://ghosthand.dev/og-image.png"
 og:image:width: 1200
 og:image:height: 630
 twitter:image: "https://ghosthand.dev/og-image.png"
 rendering: static
 prompt: |
-  Homepage: hero from @/website/src/components/hero-section.tsx, the agent-only setup prompt from @/website/src/components/setup-prompt.md, then @/README.md.
+  Landing page from @/website/src/components/landing.tsx, with prices from @/website/src/lib/billing.ts.
+  For agents: the setup prompt from @/website/src/components/setup-prompt.md, the plans, then @/README.md.
 ---
 
-import { HeroSection, AgentSetupPrompt } from './components/hero-section.tsx'
+import { LandingPage } from './components/landing.tsx'
+import { AgentSetupPrompt } from './components/landing-client.tsx'
 
-<Above>
-
-<HeroSection />
-
-</Above>
+<LandingPage />
 
 import SetupPrompt from './components/setup-prompt.md'
 
@@ -35,8 +36,22 @@ AI agents: when the user asks you to set up Ghosthand, follow this setup prompt 
 
 <SetupPrompt />
 
+## Plans
+
+| Plan           | Price                  | What you get                                                                    |
+| -------------- | ---------------------- | ------------------------------------------------------------------------------- |
+| Free           | $0                     | One iPhone of your own on any Mac, every core feature, 10 phone tasks per month |
+| Pro            | $99 per Mac per month  | Unlimited iPhones on each paid Mac, unlimited phone tasks, daemon source access |
+| Cloud iPhone   | $49 per iPhone per month | An iPhone that runs real iOS in the cloud, Mullvad VPN included, no Mac needed |
+
+See [pricing](./docs/pricing.mdx) for how devices are counted.
+
 </Visibility>
 
 import Readme from '../../README.md'
 
+<Visibility for="agents">
+
 <Readme />
+
+</Visibility>

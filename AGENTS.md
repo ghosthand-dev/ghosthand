@@ -319,6 +319,29 @@ website: @strada.sh/sdk <── src/telemetry.ts: initStrada, typed trackEvent, 
 - The daemon never ships a Strada token (ingest is anonymous); `STRADA_TOKEN` is a website secret in Sigillo.
 - **Daemon traces are opt-in:** `launchctl setenv GHOSTHAND_TRACES 1`, then `ghosthand daemon stop && ghosthand daemon start` (`restart` keeps the old env). Each API call is a trace with spans for `input.send`, `hid.tap`, `screen.before`, `screen.settle` (attrs `settle.before_diff`, `settle.reaction_ms`), `image.encode` and `ocr`. Read them with `strada traces list -p ghosthand -s ghosthand-daemon --json`, then `strada traces view <32-hex id> -p ghosthand --attrs 20`. Polled routes (`Telemetry.uncounted`) are never traced.
 
+# Landing page (website)
+
+`/` is `website/src/index.mdx` in holocron's custom mode: it renders `LandingPage` (`src/components/landing.tsx`, a server component) for people, and the setup prompt, the plans and the README for agents (`/index.md`). The README for people is `/docs/quickstart`.
+
+```
+index.mdx ──> landing.tsx (sections, HTML phones, prices from lib/billing.ts)
+                ├─> landing-client.tsx  'use client': AsciiField (WebGL shader), HeroScene, copy buttons, PriceSlider
+                │     └─> hero-scene.ts (three.js, loaded in the browser only) ──> hero-screens.ts (app screens on canvases)
+                ├─> landing-icons.ts    lucide bodies the page draws itself
+                └─> src/landing.css     scoped to .landing: tokens, loops, phone frame, scene labels
+```
+
+- **Dark only**: `appearance.default: dark` in `docs.jsonc`, and `AccountDocument` renders `<html class="dark">`.
+- **Neutral and plain:** gray surfaces and text, hairline borders, small radii. The violet primary is only for the main buttons, the shader field and the light of the hero scene. No colored icon circles, colored gradients, tinted panels, floating pills or glyph backgrounds in cards.
+- **The product tiles are the soft part** (`ProductTile`: cloud, own, developers): 28 px radii, gray light from the top with film grain, no table rules. The cloud picture is rows of phones that fade into mist (`CLOUD_PHONES`, `MIST`); the desk picture is a Mac with a drawn cable per iPhone (`DESK_PHONES`, `cablePath`). Both pictures use one box (`PICTURE`), so the tiles line up. Keep the light gray.
+- **The shader field is behind text only**: the hero text block and the closing call (`.gh-field` in a `.gh-bleed` block). It is full strength over the page column and fades in the page margins. The hero picture (`HeroScene`) stands on the plain page below it.
+- **Breakpoints:** in `landing.tsx` use `min-[64rem]:`, never `lg:`. Holocron sets `lg` in px, which Tailwind sorts before the rem breakpoints, so an `sm:` class on the same property wins over `lg:`.
+- The docs tab bar is hidden on the landing page (`.slot-tabbar` rule in `landing.css`).
+- **Copy rules:** prices and limits come from `lib/billing.ts`, never typed in text. Cloud iPhones are "real iOS in the cloud": say nothing about how they are hosted. Claim a feature for both kinds of phone only when cloud phones have it (`UNSUPPORTED_TOOLS` in `src/cloud/mcp.ts`), and never promise that an app accepts the VPN.
+- **The cloud call follows `CLOUD_PHONE_SALES`**: `open` links to `/cloud-phones/new`, anything else shows "Request access" (mail). The page is prerendered (`rendering: static`), so the value is the one at build time.
+- **The hero picture is a real-time 3D scene** (`hero-scene.ts`): a bot works a wall of cloud iPhones. One visit is screenshot to the bot, then one spark per command to the phone. The commands (`VISITS`) use the action times of the app painters in `hero-screens.ts`: change both. It has a wide and a narrow layout (`LAYOUTS`), runs only while on screen, and is one still frame with reduced motion. The wall is labelled "Cloud iPhones": show only apps and actions a cloud iPhone has (no Messages, no Wi-Fi networks).
+- **Phones in the cards are HTML** (`Phone` and its screens, sized in em), not recordings.
+
 # CLI and MCP docs (website)
 
 The website's CLI and MCP tabs are generated from the binary, never written by hand:

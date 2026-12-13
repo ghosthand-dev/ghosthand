@@ -1,0 +1,161 @@
+/* Landing page (components/landing.tsx). Every rule is scoped to .landing, so docs and account
+   pages are not affected. Nothing animates in: only the hero scene and a few small loops move.
+   Transforms and opacity only, so the loops stay cheap. */
+
+/* Neutral grays only. The violet primary is used by the main buttons, the shader and the hero scene. */
+.landing {
+  /* A card that stands out from the page, and the hairline of every border and divider. */
+  --gh-surface: color-mix(in oklab, var(--foreground) 3%, var(--background));
+  --gh-line: color-mix(in oklab, var(--foreground) 10%, var(--background));
+  --gh-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The landing page is not a docs page: no docs tab bar (Docs, CLI, API, MCP) under the navbar. */
+.slot-page:has(.landing) .slot-tabbar { display: none; }
+
+/* The shader field (AsciiField) of a gh-bleed section. It is wider than the page column: the
+   glyphs are full strength over the whole column and fade out in the page margins, up to 240px
+   on each side, never past the window (12px are kept for a scrollbar). cqw is the column width. */
+.gh-bleed { container-type: inline-size; }
+.gh-field {
+  --bleed: clamp(0px, (100vw - 100cqw) / 2 - 12px, 240px);
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--bleed));
+  mask-image:
+    linear-gradient(to right, transparent, #000 var(--bleed), #000 calc(100% - var(--bleed)), transparent),
+    linear-gradient(to bottom, transparent, #000 70px, #000 var(--fade-from, 76%), transparent);
+  mask-composite: intersect;
+}
+
+/* Hero scene (HeroScene, hero-scene.ts): the canvas and its labels show once the first frame is
+   drawn. The scene moves each label with a transform and sets --o for the ones that come and go. */
+.gh-scene canvas { opacity: 0; transition: opacity 700ms; }
+.gh-scene[data-ready] canvas { opacity: 1; }
+.gh-scene-label { position: absolute; top: 0; left: 0; opacity: 0; pointer-events: none; will-change: transform; }
+.gh-scene[data-ready] .gh-scene-label { opacity: var(--o, 1); }
+
+/* Display headings: the brand serif of the logo and the download page. */
+.gh-display {
+  font-family: 'IvarText', ui-serif, Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+/* Small loops inside the feature cards. */
+.gh-spot { animation: gh-spot 10s infinite; animation-delay: calc(var(--i) * 2s); }
+.gh-caret { animation: gh-caret 900ms steps(1) infinite; }
+.gh-chip { animation: gh-chip 7s var(--gh-ease) infinite both; animation-delay: calc(var(--i) * 320ms); }
+.gh-type { overflow: hidden; white-space: nowrap; width: var(--w); animation: gh-type 8s steps(var(--n)) infinite; }
+
+@keyframes gh-spot { 0%, 17% { background-color: rgb(255 255 255 / 0.05); } 20%, 100% { background-color: transparent; } }
+@keyframes gh-caret { 50% { opacity: 0; } }
+@keyframes gh-chip { 0% { opacity: 0; transform: translateY(8px) scale(0.92); } 7%, 88% { opacity: 1; transform: none; } 96%, 100% { opacity: 0; transform: none; } }
+@keyframes gh-type { 0% { width: 0; } 38%, 92% { width: var(--w); } 100% { width: 0; } }
+
+/* Product tiles (ProductTile): a soft surface lit from the top, with film grain over the light so
+   it does not band. The text sits above the grain. */
+.gh-tile { border: 1px solid rgb(255 255 255 / 0.06); background: var(--gh-surface); isolation: isolate; }
+.gh-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(85% 420px at 50% 0%, rgb(255 255 255 / 0.075), transparent 72%);
+}
+.gh-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.55;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.gh-window {
+  border: 1px solid rgb(255 255 255 / 0.08);
+  background: color-mix(in oklab, var(--background) 82%, transparent);
+  box-shadow: 0 40px 70px -40px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+
+/* Cloud picture: phones behind the front one are dimmer and out of focus, the bottom fades into
+   the tile, and patches of mist drift over it. */
+.gh-depth-1 { filter: brightness(0.66) blur(0.8px); }
+.gh-depth-2 { filter: brightness(0.46) blur(2px); }
+.gh-float { animation: gh-float 8s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -1.9s); }
+.gh-fade { background: linear-gradient(to bottom, transparent, var(--gh-surface) 84%); }
+.gh-mist {
+  position: absolute;
+  border-radius: 50%;
+  background: rgb(200 204 224 / var(--a, 0.16));
+  filter: blur(42px);
+  animation: gh-drift 22s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i, 0) * -7s);
+}
+
+/* Desk picture: a pool of light under the Mac, and a light that runs along each cable. The path
+   has pathLength 100, so the dash runs from before its start to past its end. */
+.gh-desk { background: radial-gradient(46% 38% at 50% 86%, rgb(255 255 255 / 0.07), transparent 72%); }
+.gh-cable-pulse { stroke-dasharray: 8 92; stroke-dashoffset: 8; animation: gh-cable 3.4s linear infinite; animation-delay: calc(var(--i, 0) * -0.85s); }
+.gh-thumb { fill: #fff; fill-opacity: 0.07; animation: gh-thumb 3.4s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.85s); }
+
+@keyframes gh-float { from { transform: translateY(-5px); } to { transform: translateY(6px); } }
+@keyframes gh-drift { from { transform: translate3d(-4%, 0, 0); } to { transform: translate3d(5%, -7%, 0); } }
+@keyframes gh-cable { to { stroke-dashoffset: -100; } }
+@keyframes gh-thumb { 0%, 100% { fill-opacity: 0.24; } 28%, 90% { fill-opacity: 0.07; } }
+/* iPhone frame (Phone): a brushed titanium band with a bright edge, its buttons, the camera lens
+   in the Dynamic Island and the reflection on the glass. */
+.gh-phone-band {
+  background: linear-gradient(105deg, #77756f 0%, #a9a7a0 12%, #5b5a55 30%, #3d3c39 52%, #63625c 74%, #b0aea7 91%, #6f6d67 100%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.22),
+    inset 0 0 0 2px rgb(0 0 0 / 0.35),
+    0 0 0 1px rgb(0 0 0 / 0.9),
+    0 36px 70px -24px rgb(0 0 0 / 0.95);
+}
+.gh-phone-button { background: linear-gradient(to bottom, #8c8a84, #55544f 50%, #7b7973); }
+.gh-phone-lens { background: radial-gradient(circle at 35% 35%, #2c3a5c 0%, #0b0d14 55%, #000 100%); }
+.gh-phone-glass {
+  border-radius: inherit;
+  background: linear-gradient(118deg, rgb(255 255 255 / 0.1) 0%, rgb(255 255 255 / 0.03) 22%, transparent 36%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+}
+
+/* Phone screens are sized in em: 1em is 1/25 of the screen width, so the UI scales with the frame. */
+.gh-screen { container-type: inline-size; }
+.gh-ui { position: absolute; inset: 0; font-size: 4cqw; line-height: 1.25; }
+
+/* Price sliders (PriceSlider in landing-client.tsx). --fill is the filled part of the track. */
+.gh-range {
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.gh-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--foreground) var(--fill), var(--gh-range-track, rgb(255 255 255 / 0.12)) var(--fill));
+}
+.gh-range::-moz-range-track { height: 6px; border-radius: 999px; background: var(--gh-range-track, rgb(255 255 255 / 0.12)); }
+.gh-range::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--foreground); }
+.gh-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5);
+  transition: transform 160ms var(--gh-ease);
+}
+.gh-range::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2), 0 4px 12px rgb(0 0 0 / 0.5); }
+.gh-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.gh-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--background), 0 0 0 5px var(--foreground); }
+.gh-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--background), 0 0 0 5px var(--foreground); }
+
+@media (prefers-reduced-motion: reduce) {
+  .landing *, .landing *::before, .landing *::after { animation: none !important; transition: none !important; }
+}

@@ -11,8 +11,8 @@
     "primary": "#4f46e5"
   },
   "appearance": {
-    "default": "system",
-    // Always follow the OS setting: no theme picker, no saved choice overriding the dashboard.
+    // Dark only: no theme picker and no OS setting. The landing page and the account pages are dark too.
+    "default": "dark",
     "strict": true
   },
   "icons": {
@@ -24,19 +24,28 @@
   "navbar": {
     "links": [
       { "label": "Download", "href": "/download" },
-      { "label": "Pricing", "href": "/docs/pricing" },
+      { "label": "Pricing", "href": "/#pricing" },
+      { "label": "Docs", "href": "/docs/quickstart" },
       { "label": "Log in", "href": "/login" },
       { "label": "Dashboard", "href": "/dashboard" },
-      { "type": "github", "label": "GitHub", "href": "https://github.com/ghosthand-dev/ghosthand" }
+      { "type": "github", "label": "GitHub", "href": "https://github.com/ghosthand-dev/ghosthand" },
+      { "type": "x", "label": "X", "href": "https://x.com/ghosthandapp" }
     ],
     "primary": { "type": "button", "label": "Start free", "href": "/signup" }
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/__morse",
+      "x": "https://x.com/ghosthandapp",
       "github": "https://github.com/ghosthand-dev/ghosthand"
     },
     "links": [
+      {
+        "header": "Follow",
+        "items": [
+          { "label": "X (@ghosthandapp)", "href": "https://x.com/ghosthandapp" },
+          { "label": "GitHub", "href": "https://github.com/ghosthand-dev/ghosthand" }
+        ]
+      },
       {
         "header": "Legal",
         "items": [
@@ -51,13 +60,25 @@
   "navigation": {
     "tabs": [
       {
+        // The landing page (src/index.mdx, custom mode). Hidden: the logo links to it.
+        "tab": "Home",
+        "icon": "lucide:home",
+        "hidden": true,
+        "pages": ["index"]
+      },
+      {
         "tab": "Docs",
         "icon": "lucide:book-open",
         "groups": [
           {
             "group": "Getting Started",
             "icon": "lucide:rocket",
-            "pages": ["index"]
+            "pages": ["docs/quickstart"]
+          },
+          {
+            "group": "Mirror and control",
+            "icon": "lucide:monitor-smartphone",
+            "pages": ["docs/mirror-iphone-to-mac", "docs/iphone-mirroring-eu", "docs/iphone-mirroring-not-working"]
           },
           {
             "group": "Guides",
@@ -238,6 +259,7 @@
       }
     ]
   },
+  "redirects": [{ "source": "/docs", "destination": "/docs/quickstart" }],
   "decorativeLines": "none",
   // Spiceflow routes in src/server.tsx, not MDX pages.
   "knownPaths": ["/login", "/signup", "/dashboard", "/subscribe", "/device", "/mcp"]

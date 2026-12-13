@@ -204,9 +204,11 @@ export function createPhoneTools({ daemon, lease }: { daemon: DaemonClient; leas
       execute: async (input: TaskToolInput<N>, { toolCallId }) => {
         const { data, error } = await send(input)
         if (error) throw problemError(error)
-        if (!data!.screenshot) return data!.message
+        // Daemon progress lines come first, like in MCP results (found text, tips).
+        const message = [...(data!.logs ?? []), data!.message].join('\n')
+        if (!data!.screenshot) return message
         images.set(toolCallId, data!.screenshot.data)
-        return `${data!.message}\nscreen ${data!.screenshot.width}x${data!.screenshot.height}`
+        return `${message}\nscreen ${data!.screenshot.width}x${data!.screenshot.height}`
       },
       toModelOutput: ({ toolCallId, output }) => withScreen(output, images.get(toolCallId)),
     })

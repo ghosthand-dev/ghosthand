@@ -43,12 +43,10 @@ const KEY_DIGITS = 8
 const INTERRUPTED = 'Interrupted by a server restart: this action may or may not have run. Read the screen before you continue.'
 // Facts only. "Stopped by the user" made the model refuse the next prompt too ("you've stopped
 // the task, so I won't continue"), and "check the screen" made it go on with the stopped task.
+// No note or marker is added for the model either: the new prompt alone says what to do.
 const STOPPED_ACTION = 'Interrupted before this action returned: it may or may not have run on the iPhone.'
-// The stopped answer's last words in the model's history, not a user message: a user note
-// ("The user stopped the task above") read as part of the next prompt, which the model then refused.
-const STOPPED_ANSWER_END = '[Interrupted]'
 
-/** `stopped`: Stop or a new prompt cut this answer. */
+/** `stopped`: Stop or a new prompt cut this answer. Only for clients: the model gets the history unchanged. */
 type TaskMetadata = { stopped?: boolean }
 
 /** `studio:42`: the Mac's slug and the lease on it. */
@@ -161,15 +159,11 @@ export class GhosthandTask extends DurableObject<Env> {
       // The heartbeat is set once per turn and re-armed only by the alarm: one row per 30 s.
       await this.ctx.storage.setAlarm(Date.now() + HEARTBEAT_MS)
       const options = taskStreamOptions({ apiKey: this.env.AI_GATEWAY_API_KEY, daemon, lease: meta.lease, phone: meta.phone })
-      // A step after the stopped answer's last tool result, so the next prompt is its own message.
-      const modelHistory = history.map((message): UIMessage => {
-        if (!(message.metadata as TaskMetadata | undefined)?.stopped) return message
-        return { ...message, parts: [...message.parts, { type: 'step-start' }, { type: 'text', text: STOPPED_ANSWER_END }] }
-      })
       const result = streamText({
         ...options,
+        // The history as stored: a stopped answer is followed directly by the next prompt.
         // With the tools, old screenshots in the history tell the model they were not kept.
-        messages: await convertToModelMessages(modelHistory, { tools: options.tools, ignoreIncompleteToolCalls: true }),
+        messages: await convertToModelMessages(history, { tools: options.tools, ignoreIncompleteToolCalls: true }),
         abortSignal: signal,
         // Model and gateway failures. Tool errors are the daemon's answers: the model reads them.
         onError: ({ error }) => {
@@ -182,7 +176,7 @@ export class GhosthandTask extends DurableObject<Env> {
         generateMessageId: generateId,
         // Tool errors are daemon problems for this account's own Mac: show them as they are.
         onError: (error) => (error instanceof Error ? error.message : String(error)),
-        // A stopped answer is kept, with its open action failed, and marked for modelHistory.
+        // A stopped answer is kept, with its open action failed, and marked for clients.
         onEnd: ({ responseMessage, isAborted }) => {
           if (!isAborted) return this.saveMessage(responseMessage)
           failOpenToolCalls(responseMessage, STOPPED_ACTION)

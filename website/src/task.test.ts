@@ -204,11 +204,11 @@ test('a new prompt stops the running turn and starts at once, with the stopped a
   const auth = { headers: { authorization: `Bearer ${mac.token}` } }
   const lateAbort = await runtime.worker.fetch(`/api/cli/tasks/${taskId}/abort?prompt=m1`, { method: 'POST', ...auth })
   expect(await lateAbort.json()).toEqual({ aborted: false })
+  // What the model does next is its own judgment: only check that the new turn ran to its end.
   expect((await readStream(second)).at(-1)).toMatchObject({ type: 'finish' })
-  expect(mac.screen).toBe('home')
 
   const { messages } = await (await runtime.worker.fetch(`/api/cli/tasks/${taskId}`, auth)).json() as { messages: UIMessage[] }
-  expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+  expect(messages.map((m) => [m.role, m.metadata ?? null])).toEqual([['user', null], ['assistant', { stopped: true }], ['user', null], ['assistant', null]])
 }, 60_000)
 
 test('a new prompt that builds on the interrupted task is done, not taken as an order to stop', async () => {

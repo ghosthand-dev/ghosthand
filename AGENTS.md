@@ -231,8 +231,10 @@ host Mac ──> the phone
   `restart` keeps a live lease; `shutdown` ends it. Screen scale applies to images, OCR and input
   coordinates together. The default is screen points; `--scale 1` is native pixels.
 - **Host Macs are set up and updated in one idempotent step:** `bun cloud/scripts/setup-fleet-hosts.ts`
-  (private). It also puts the current phone template on every host. Never set up a host by hand;
-  read `cloud/cloud/AGENTS.md` first.
+  (private); a full host release is `bun cloud/scripts/release-fleet.ts`. It also puts the current
+  phone template on every host, and restarts phones still on an older release through
+  `POST /api/cloud-admin/hosts/<slug>/restart` (leases kept; agents get "restarting, retry").
+  Never set up a host by hand; read `cloud/cloud/AGENTS.md` first.
 - **Phones never move.** `cloud_phone.host_slug` is set at the first start and never changed; a
   host with phones cannot be deleted. An offline host makes acquire fail at once ("its machine
   is offline"); a host that lost a phone that ran (`first_run_at` set) is a lost phone, never a

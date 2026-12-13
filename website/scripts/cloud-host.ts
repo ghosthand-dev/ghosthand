@@ -2,11 +2,13 @@
 //
 //   source <(ghosthand tunnel url --new-token)   # GHOSTHAND_URL, GHOSTHAND_TOKEN (your API key)
 //   bun scripts/cloud-host.ts list
-//   bun scripts/cloud-host.ts add mint --address 10.77.0.1:7400   # slots come from the host's RAM
+//   bun scripts/cloud-host.ts add mint --address 10.77.0.1:7400   # slots come from the host (8 per Mac)
 //   bun scripts/cloud-host.ts drain mint      # no new phones pinned there; its own phones still start
 //   bun scripts/cloud-host.ts enable mint
 //   bun scripts/cloud-host.ts remove mint     # refused while any phone is pinned to it
 //   bun scripts/cloud-host.ts phones          # every phone's state, host and first run
+//   bun scripts/cloud-host.ts restart mint cph_A cph_B   # boot these running phones on the host's
+//                                             # installed release; leases are kept (needs ~1 min)
 //
 // GHOSTHAND_TOKEN is the operator's normal API key; the route checks the user is in CLOUD_ADMINS.
 // The origin of GHOSTHAND_URL picks the site (default https://ghosthand.dev; the preview fleet
@@ -14,7 +16,9 @@
 import { parseArgs } from 'node:util'
 
 const REQUEST_TIMEOUT_MS = 30_000
-const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> | drain <slug> | enable <slug> | remove <slug> | phones'
+/** A restart waits for every phone to stop and boot again. */
+const RESTART_TIMEOUT_MS = 6 * 60_000
+const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> | drain <slug> | enable <slug> | remove <slug> | phones | restart <slug> <phone>...'
 
 type HostStatus = 'active' | 'draining'
 type HostView = { slug: string; address: string; slots: number; status: HostStatus; online: boolean; lastSeenAt: number | null; running: number; stopped: number }
@@ -32,13 +36,13 @@ if (!token || !command) {
   process.exit(1)
 }
 
-async function call<T>(method: string, path: string, body?: object): Promise<T> {
+async function call<T>(method: string, path: string, body?: object, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   console.log(`${method} ${site}/api/cloud-admin${path}`)
   const response = await fetch(`${site}/api/cloud-admin${path}`, {
     method,
     headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   const text = await response.text()
   if (!response.ok) {
@@ -97,6 +101,18 @@ switch (command) {
   case 'phones':
     console.log(JSON.stringify(await call('GET', '/phones'), null, 2))
     break
+  case 'restart': {
+    const phones = positionals.slice(2)
+    if (!target || !phones.length) {
+      console.error(USAGE)
+      process.exit(1)
+    }
+    const result = await call<{ phones: { phoneId: string; state: string }[] }>('POST', `/hosts/${target}/restart`, { phones }, RESTART_TIMEOUT_MS)
+    for (const p of result.phones) console.log(`${p.phoneId}  ${p.state}`)
+    const skipped = phones.filter((id) => !result.phones.some((p) => p.phoneId === id))
+    if (skipped.length) console.log(`not running on ${target}, left alone: ${skipped.join(', ')}`)
+    break
+  }
   default:
     console.error(USAGE)
     process.exit(1)

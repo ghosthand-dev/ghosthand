@@ -13,7 +13,7 @@ import { Spiceflow, json } from 'spiceflow'
 import { z } from 'zod'
 import { getCallerUserId } from '../db.ts'
 import { buildFleetView, fleetProblems, type FleetProblem, type FleetView, type HostProbe } from './admin-view.ts'
-import { hostAt, listFleetPhones, listHosts, readFleet, removeHost, setHost } from './fleet.ts'
+import { hostAt, listFleetPhones, listHosts, readFleet, removeHost, restartPhones, setHost } from './fleet.ts'
 
 const HOST_SLUG = /^[a-z0-9-]{1,40}$/
 /** Shorter than the cron's poll timeout: an offline host must not hold the page. */
@@ -81,6 +81,17 @@ export const cloudAdminApp = new Spiceflow({ basePath: '/api/cloud-admin' })
       const result = await removeHost({ slug: params.slug })
       if (!result.ok) throw json({ message: result.detail }, { status: 409 })
       return { ok: true }
+    },
+  })
+  // A host update: these running phones boot on its new release (cloud setup script, cloud-host.ts restart).
+  .route({
+    method: 'POST',
+    path: '/hosts/:slug/restart',
+    detail: { hide: true },
+    request: z.object({ phones: z.array(z.string().regex(/^cph_[0-9A-Za-z_]+$/)).max(64) }),
+    handler: async ({ request, params }) => {
+      const { phones } = await request.json()
+      return { phones: await restartPhones({ slug: params.slug, phoneIds: phones, signal: request.signal }) }
     },
   })
   .route({

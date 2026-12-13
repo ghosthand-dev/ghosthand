@@ -26,7 +26,7 @@ import type { components, paths } from '../generated/daemon-api.ts'
 import { getTask } from '../task.ts'
 import type { TaskPhone } from '../task-agent.ts'
 import { captureException, startSpan } from '../telemetry.ts'
-import { acquire as acquireLease, hostAt, listPhones, release as releaseLease, requestPower, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
+import { acquire as acquireLease, hostAt, leaseRestarting, listPhones, release as releaseLease, requestPower, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
 import { ensurePhoneStore } from './phone-store.ts'
 import { CloudProblem, checkWaitText, finishTask, hasText, ocrScreen, pickText, screenSpace, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
@@ -148,6 +148,7 @@ async function openLease(ctx: Ctx, { lease, command }: { lease: string; command:
   const n = parseLease(lease)
   if (n instanceof Error) return n
   const target = await useLease({ orgId: ctx.orgId, n, command })
+  if (!target && await leaseRestarting({ orgId: ctx.orgId, n })) return new CloudProblem('tunnel-offline', RESTARTING)
   if (!target) return new CloudProblem('lease-invalid', `lease ${leaseId(n)} is unknown, expired or released. Acquire the cloud iPhone again.`)
   return { ...target, n, command, device: hostAt(target.address).phone(target.phoneId, { n, expiresAt: target.expiresAt }), signal: ctx.signal, scale: ctx.scale }
 }
@@ -193,6 +194,7 @@ export type Screenshot = { data: string; width: number; height: number; format: 
 /** An off screen keeps its last lit frame in the host's capture: an image or its text would
  *  show a screen that is not there. Like a locked USB iPhone, it gives none. */
 const NO_SPEAKER = 'cloud iPhones have no speaker, so their sound cannot be turned on: it plays nowhere'
+const RESTARTING = 'this cloud iPhone is restarting (an update or a restart). Retry in about a minute: the lease is kept, and its apps and data too.'
 const SCREEN_OFF = 'the cloud iPhone\'s screen is off, so it has no screen to show. Wake it first (wake), then read the screen.'
 
 export async function screenshot(ctx: Ctx, { lease, settle, screentext, language, format }: { lease: string; settle?: boolean; screentext?: boolean; language?: string; format?: 'png' | 'jpeg' }): Promise<Screenshot | CloudProblem> {

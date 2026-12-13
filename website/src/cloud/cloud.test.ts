@@ -560,6 +560,29 @@ test('restart keeps the pinned phone and lease; shutdown ends it before another 
   expect((await a.api(`/leases/${again.body.id}/info`)).status).toBe(200)
 }, 60_000)
 
+test('a host update restarts running phones: a leased one keeps its lease and tells its agent to retry', async () => {
+  const a = await renter('Update iPhone')
+  host.slots += 1
+  await setHost(host, 'draining')
+  await runtime.sql(`UPDATE cloud_phone SET host_slug = $1 WHERE cloud_phone_id = $2`, [host.name, a.phoneId])
+  const { body } = await a.acquire({ reason: 'update' })
+  // While it boots, commands say why and keep the lease.
+  await runtime.sql(`UPDATE cloud_phone SET state = 'starting' WHERE cloud_phone_id = $1`, [a.phoneId])
+  const during = await a.api(`/leases/${body.id}/info`)
+  expect([during.status, (await during.json() as { detail: string }).detail]).toEqual([503, expect.stringContaining('restarting')])
+  await runtime.sql(`UPDATE cloud_phone SET state = 'running' WHERE cloud_phone_id = $1`, [a.phoneId])
+
+  const before = host.calls.length
+  const restart = (token: string) => runtime.worker.fetch(`/api/cloud-admin/hosts/${host.name}/restart`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ phones: [a.phoneId] }),
+  })
+  expect((await restart(a.token)).status).toBe(403)
+  const restarted = await restart(adminKey)
+  expect(await restarted.json()).toEqual({ phones: [{ phoneId: a.phoneId, state: 'running' }] })
+  expect(host.calls.slice(before)).toEqual([`stop ${a.phoneId}`, `start ${a.phoneId}`])
+  expect((await a.api(`/leases/${body.id}/info`)).status).toBe(200)
+}, 60_000)
+
 // A malformed path is an invalid request, not a crash (the daemon reads it as an empty lease, 403).
 test('a path with malformed percent-encoding is an invalid request', async () => {
   const response = await (await renter('Path iPhone')).api('/leases/%E0/info')

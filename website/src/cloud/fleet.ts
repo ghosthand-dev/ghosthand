@@ -323,6 +323,42 @@ export async function requestPower({ orgId, n, action, signal }: {
   return 'pending'
 }
 
+export type RestartResult = { phoneId: string; state: PhoneState }
+
+/** Operator update (scripts/cloud-host.ts restart): these running phones of host `slug` stop and
+ *  boot again on the host's installed release. A leased phone keeps its lease and starts again
+ *  (rule 8); an idle one stays stopped until its next acquire. Waits until each settles. */
+export async function restartPhones({ slug, phoneIds, signal }: { slug: string; phoneIds: string[]; signal: AbortSignal }): Promise<RestartResult[]> {
+  if (!phoneIds.length) return []
+  const db = getDb()
+  const rows = await db.update(phone)
+    .set({ state: 'stopping', stateChangedAt: orm.sql`now()`, updatedAt: new Date() })
+    .where(orm.and(
+      orm.eq(phone.hostSlug, slug), orm.inArray(phone.cloudPhoneId, phoneIds), orm.eq(phone.state, 'running'),
+      orm.inArray(phone.hostSlug, db.select({ slug: host.slug }).from(host).where(orm.eq(host.environment, environment()))),
+    ))
+    .returning({ phoneId: phone.cloudPhoneId })
+  const deadline = Date.now() + DEFAULT_START_WAIT_S * SECOND_MS
+  return Promise.all(rows.map(async ({ phoneId }): Promise<RestartResult> => {
+    while (!signal.aborted && Date.now() < deadline) {
+      await untilDeadline(advance(phoneId), deadline)
+      const [current] = await db.select({ state: phone.state }).from(phone).where(orm.eq(phone.cloudPhoneId, phoneId))
+      if (current?.state === 'running' || current?.state === 'stopped') return { phoneId, state: current.state }
+      await sleep({ ms: ACQUIRE_POLL_MS, signal })
+    }
+    const [current] = await db.select({ state: phone.state }).from(phone).where(orm.eq(phone.cloudPhoneId, phoneId))
+    return { phoneId, state: current?.state ?? 'stopped' }
+  }))
+}
+
+/** A live lease whose phone is stopping or starting: a restart, by its holder or an update. */
+export async function leaseRestarting({ orgId, n }: { orgId: string; n: number }): Promise<boolean> {
+  const { rows } = await getDb().execute<{ n: number }>(orm.sql`
+    select ${lease.cloudLeaseId} as n from ${lease} join ${phone} on ${phone.cloudPhoneId} = ${lease.cloudPhoneId}
+    where ${lease.cloudLeaseId} = ${n} and ${phone.orgId} = ${orgId} and ${liveLease} and ${phone.state} in ('stopping', 'starting')`)
+  return rows.length > 0
+}
+
 /** The running phone of a live lease of this org, in one statement; it restarts the idle timeout.
  *  Another org's number, an ended subscription or a stopped VM all answer null. */
 export async function useLease({ orgId, n, command }: { orgId: string; n: number; command: string }): Promise<LeaseTarget | null> {

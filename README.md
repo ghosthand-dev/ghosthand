@@ -278,6 +278,8 @@ The MCP tools are `triple-tap`, `hold` (`durationMs`) and `hold-drag` (`holdMs`,
 
 ![Agent chat in the control plane: each tool call is one line, the agent's answer shows when it is done](https://ghosthand.dev/assets/control-plane-chat.jpg)
 
+To use the control plane as a mirror for your own iPhone, see [Mirror your iPhone to your Mac](./website/src/docs/mirror-iphone-to-mac.mdx).
+
 `dashboard` and `setup` share one process. Running either command again brings its window to the front. Both read `GET /v1/phones` (see [HTTP API](#http-api)).
 
 ## Agent feedback loop
@@ -420,7 +422,7 @@ Tested on an XR (iOS 18.7) and an SE2 (iOS 18.6) with ho. SIMs.
 | `hold <x> <y> [--duration ms]`                                      | long press (context menus, Home Screen icon menu); also `--text`                                                   |
 | `swipe <x1> <y1> <x2> <y2> [--duration ms]`                         | drag with the button held; content moves by the drag length (no momentum)                                          |
 | `hold-drag <x1> <y1> <x2> <y2> [--hold ms] [--duration ms]`         | long press, then drag while held: move Home Screen icons                                                           |
-| `scroll <up\|down> <ticks> [--at x,y]`                              | mouse wheel scroll, \~100 points per tick; scrolls lists that `swipe` cannot. See [docs/scroll.md](docs/scroll.md) |
+| `scroll <up\|down> <ticks> [--at x,y]`                              | mouse wheel scroll, \~100 points per tick; scrolls lists that `swipe` cannot. See [docs/scroll.md](./docs/scroll.md) |
 | `key <combo>`                                                       | `home`, `enter`, `esc`, `backspace`, arrows, `pageup`, `pagedown`, `end`, `volumeup`                               |
 | `mute` / `unmute`                                                   | silence all iPhone sound, or turn it back on; confirmed from the iPhone log                                        |
 | `type <text> \| type --stdin [--enter]`                             | validated US-ASCII text; stdin keeps secrets out of arguments                                                      |
@@ -656,7 +658,7 @@ ghosthand tap -l 42 --text "Save Video"
 - **Files can be at most 2 GB.** Anyone with the link can download the file for 1 day.
 - **Offline, or a bigger file?** Use `file push` into VLC, then Files > Share > Save Video.
 
-[docs/send-media.md](docs/send-media.md) has the full steps and explains why there is no USB-only path. It is also at https://ghosthand.dev/docs/send-media.
+[docs/send-media.md](./docs/send-media.md) has the full steps and explains why there is no USB-only path. It is also at https://ghosthand.dev/docs/send-media.
 
 ### Delete photos
 
@@ -761,7 +763,7 @@ ghosthand tap 414 896 --scale 1             # native pixel coordinates
 | Opening Control Center requires macOS 27 or later | `ghosthand key fn+c` opens it on the iPhone; tested on iOS 18.6 |
 | Connection automatically pauses after inactivity | The daemon keeps connected, unlocked iPhones awake; leases still expire after 10 idle minutes by default |
 
-Ghosthand still needs a Mac, a USB cable and Bluetooth. See [Setup](#setup-once-per-iphone) and [Limits](#limits).
+Ghosthand still needs a Mac, a USB cable and Bluetooth. See [Setup](#setup-once-per-iphone) and [Limits](#limits). To mirror and control your own iPhone, see [Mirror your iPhone to your Mac](./website/src/docs/mirror-iphone-to-mac.mdx) and [iPhone Mirroring in the EU](./website/src/docs/iphone-mirroring-eu.mdx).
 
 ## Why this instead of Appium?
 
@@ -808,7 +810,7 @@ ghosthand control -l 42 xctest      # builds WebDriverAgent once (1-3 min), then
 ghosthand control -l 42 bluetooth   # back to the default
 ```
 
-The setup window shows the choice for iPhones with Developer Mode on. For other iPhones, open it with `ghosthand setup --xctest`. See [docs/xctest-mode.md](docs/xctest-mode.md) for details.
+The setup window shows the choice for iPhones with Developer Mode on. For other iPhones, open it with `ghosthand setup --xctest`. See [docs/xctest-mode.md](./docs/xctest-mode.md) for details.
 
 ## Alternatives
 
@@ -1329,7 +1331,7 @@ tap 300,500 with the pointer at 40,120 (move +260,+380 pt) on a 6s:
   100 ms pause, then click                                   ~0.45 s in total
 ```
 
-- **We measured this on an iPhone 6s** (iOS 15.8.4). 15 report sizes, diagonals, and bursts compared with 100 ms gaps all matched the table to 0.5 pt. 40 taps in a row landed 0.2 pt from the target on average, with no drift. See [docs/relative-pointer.md](docs/relative-pointer.md) for details.
+- **We measured this on an iPhone 6s** (iOS 15.8.4). 15 report sizes, diagonals, and bursts compared with 100 ms gaps all matched the table to 0.5 pt. 40 taps in a row landed 0.2 pt from the target on average, with no drift. See [docs/relative-pointer.md](./docs/relative-pointer.md) for details.
 - **The daemon remembers where the pointer is.** Only when it does not know (daemon start, Bluetooth reconnect, rotation, 60 s idle) does it first push the pointer into the top-left corner, which adds 0.3 s.
 - **Tracking Speed changes the distances.** The pointer check measures a `gain` (1.000 at the default speed) and scales the table by it. Other speeds are not tested.
 - **Swipes follow `--duration`.** The daemon spreads the reports over the duration and sizes them so the drag ends exactly at the target.

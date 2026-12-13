@@ -1,0 +1,115 @@
+---
+$schema: https://holocron.so/frontmatter.json
+title: "Mirror your iPhone to your Mac and control it"
+sidebarTitle: "Mirror iPhone to Mac"
+description: "Show your iPhone screen on your Mac and control it with the mouse and keyboard over USB. Compare Apple iPhone Mirroring, AirPlay, QuickTime and ghosthand."
+icon: lucide:mouse-pointer-click
+prompt: |
+  Write a guide for people who want to mirror an iPhone to a Mac and control it.
+  Compare Apple iPhone Mirroring (@https://support.apple.com/en-us/120421), AirPlay to Mac,
+  QuickTime Player and the ghosthand control plane. Describe the live screen and Take Control
+  from the "Control plane" section of @/README.md and @/daemon/Sources/ghosthand/control-plane.swift.
+  Take the setup steps from the "Setup" section of @/README.md and @/website/src/components/download-page.tsx.
+  Do not claim sound, touch and hold, or Globe key shortcuts in Take Control.
+---
+
+Your Mac can show your iPhone screen in four ways. Two of them also let you **control the iPhone** with the Mac mouse and keyboard: Apple's iPhone Mirroring, and the ghosthand control plane over a USB cable.
+
+## Compare the four methods
+
+**iPhone Mirroring** is wireless, but your iPhone must stay locked, and it is not available in the European Union. **AirPlay** and **QuickTime Player** only show the screen. **ghosthand** needs a cable and a one-time Bluetooth pairing, and the iPhone stays unlocked in your hand.
+
+| Method           | Control from the Mac       | Connection              | In the EU |
+| ---------------- | -------------------------- | ----------------------- | --------- |
+| iPhone Mirroring | Yes, iPhone stays locked   | Wi-Fi and Bluetooth     | No        |
+| AirPlay to Mac   | View only                  | Wi-Fi                   | Yes       |
+| QuickTime Player | View only                  | USB cable               | Yes       |
+| ghosthand        | Yes, iPhone stays unlocked | USB cable and Bluetooth | Yes       |
+
+iPhone Mirroring and AirPlay play the **iPhone sound** on the Mac. QuickTime Player can too, if you pick the iPhone as the audio source and turn up its volume. The ghosthand live screen has no sound; its screen recordings do.
+
+**Requirements differ** too:
+
+- **iPhone Mirroring** needs macOS 15 or later on a Mac with Apple silicon or a T2 chip, iOS 18 or later, and the same Apple Account on both devices with two-factor authentication.
+- **AirPlay to Mac** needs macOS 12 or later on a supported Mac, on the same Wi-Fi as the iPhone.
+- **QuickTime Player** needs only the cable and a trusted iPhone.
+- **ghosthand** needs macOS 14 or later, a free ghosthand account and a one-time Bluetooth pairing. It needs no Apple Account match.
+
+Apple lists the iPhone Mirroring requirements on its [support page](https://support.apple.com/en-us/120421). If iPhone Mirroring does not connect, see [iPhone Mirroring not working](./iphone-mirroring-not-working.mdx). In the EU, see [iPhone Mirroring in the EU](./iphone-mirroring-eu.mdx).
+
+## How ghosthand mirrors your iPhone
+
+The Mac reads the **iPhone screen over USB**. For input, the Mac pairs with the iPhone as a Bluetooth mouse and keyboard. There is no app on the iPhone and no jailbreak.
+
+```diagram
+        USB cable: screen frames, up to 30 fps
+iPhone ────────────────────────────────────────> Mac: control plane
+   ^                                                │
+   │   Bluetooth: Mac as mouse and keyboard         │ Take Control:
+   └────────────────────────────────────────────────┘ click, drag, type
+```
+
+## Set up ghosthand
+
+**You set up each iPhone once.** The Ghosthand app shows each step and updates by itself.
+
+<Steps>
+<Step title="Install the app">
+[Download ghosthand for Mac](../download.mdx) and open the installer. It opens the Ghosthand app. Developers can run `npx ghosthand setup` instead.
+</Step>
+<Step title="Sign in and allow access">
+Sign in with Google. Then click **Allow Camera** and **Allow Bluetooth**. macOS asks for Camera access to read the iPhone screen over USB.
+</Step>
+<Step title="Plug in and trust">
+Connect the iPhone with a USB cable, unlock it, and tap **Trust** on the iPhone.
+</Step>
+<Step title="Pair over Bluetooth">
+On the iPhone, open **Settings > Bluetooth**, tap your Mac's name under Other Devices, then tap **Pair**. Later, the Mac reconnects the paired iPhone by itself while the cable is in.
+</Step>
+<Step title="Open the control plane">
+When the iPhone is ready, click **Open control plane** in the Ghosthand window. Or run `npx ghosthand dashboard`. The selected iPhone's screen is live in the window.
+</Step>
+</Steps>
+
+<Frame caption="The control plane: your iPhones in the sidebar and the live screen of the selected one.">
+![ghosthand control plane with the live screen of an iPhone](/assets/control-plane-fleet.jpg)
+</Frame>
+
+## Control your iPhone with the mouse and keyboard
+
+**Take Control** turns the live screen into a remote touch screen. Hover the screen and click **Take Control**. Then:
+
+- A click on the screen taps the iPhone at that point.
+- A drag swipes, with the same start, end and speed.
+- The Mac keyboard types into the iPhone, shortcuts like ⌘A included.
+- ⌘V types the text of the Mac clipboard on the iPhone.
+- On an iPhone with a Home button, click the Home button under the screen.
+- Press **Esc** or click **Release Control** to stop.
+
+<Aside>
+<Tip>
+⌘Space and ⌘Tab stay on the Mac. To send them to the iPhone, allow Ghosthand in **System Settings > Privacy & Security > Accessibility**.
+</Tip>
+</Aside>
+
+While you control the iPhone, it shows the AssistiveTouch pointer. Release Control turns AssistiveTouch off again, unless an AI agent is using the iPhone. The control plane also lists iPhones on your other Macs, but you can **only control the iPhones plugged into this Mac**.
+
+## Limits
+
+These limits come from how the screen and input reach the Mac. Check them before you pick ghosthand over iPhone Mirroring.
+
+- **No sound** in the live screen. Screen recordings can include sound (below).
+- The live screen runs at **up to 30 fps**, and only while the window is visible. A hidden or covered window gets no frames.
+- **The iPhone must be unlocked.** A locked iPhone shows no live screen. Unlock it on the iPhone first.
+- **iOS hides the iPhone's onscreen keyboard** while the Bluetooth link is up. Type with the Mac keyboard, or unplug the cable to type on the iPhone. The link comes back within a few seconds when you plug it in again.
+- **Take Control stops** when the control plane window loses focus.
+
+## Record the iPhone screen with sound
+
+**Recordings include the iPhone sound**, unlike the live screen. `ghosthand record start` saves an H.264 video with the iPhone's audio output as `.mov` or `.mp4`. See [record start](./cli/record-start.md) for the options and limits.
+
+## Let an AI agent use your iPhone
+
+The same setup lets **AI agents** like Claude Code, Codex and Cursor control the iPhone. They take screenshots, read the text on the screen, tap and type. Connect your agent with the [MCP server](./mcp/overview.mdx) or the [CLI](./cli/overview.md).
+
+While an agent works, you watch it in the control plane. **You can take over at any time**: your clicks and keys go between the agent's commands. ghosthand is [free for one iPhone](./pricing.mdx).

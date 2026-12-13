@@ -1,0 +1,59 @@
+---
+$schema: https://holocron.so/frontmatter.json
+title: "iPhone Mirroring not working on Mac: what to check"
+sidebarTitle: "iPhone Mirroring not working"
+description: "iPhone Mirroring does not connect? Check Apple's requirements for macOS, iOS, Apple Account, Wi-Fi, Bluetooth and region, or mirror over a USB cable instead."
+icon: lucide:wrench
+prompt: |
+  Write a troubleshooting page for Apple iPhone Mirroring on Mac. Use only the requirements
+  and behavior that Apple documents on @https://support.apple.com/en-us/120421.
+  Then offer the ghosthand control plane over USB as an alternative, from the "Control plane"
+  section of @/README.md, and link @/website/src/docs/mirror-iphone-to-mac.mdx.
+---
+
+iPhone Mirroring connects only when your Mac and iPhone meet **every requirement** that Apple lists on its [support page](https://support.apple.com/en-us/120421). Check each row below on both devices.
+
+## Check the requirements
+
+| Check         | What Apple requires                                                                  |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Mac           | macOS Sequoia 15 or later, on a Mac with Apple silicon or the Apple T2 Security Chip |
+| iPhone        | iOS 18 or later, with a passcode set                                                 |
+| Apple Account | The same Apple Account on the Mac and the iPhone, with two-factor authentication     |
+| Wireless      | Bluetooth and Wi-Fi on, on both devices                                              |
+| iPhone state  | Locked and near the Mac. It can be charging in StandBy                               |
+| Mac sharing   | The Mac does not share its internet connection and does not use AirPlay or Sidecar   |
+| Devices       | One Mac and one iPhone at a time                                                     |
+| Region        | Not available in the European Union                                                  |
+
+<Aside>
+<Tip>
+**In the EU** no setting fixes it. See [iPhone Mirroring in the EU](./iphone-mirroring-eu.mdx) for what works there.
+</Tip>
+</Aside>
+
+## Common cases
+
+**Mirroring stops when you pick up the iPhone.** Unlocking the iPhone stops iPhone Mirroring. This is how Apple designed it. Lock the iPhone again, then open iPhone Mirroring on the Mac.
+
+**Mirroring pauses after some time.** Apple says iPhone Mirroring pauses the connection after periods of inactivity. This is a privacy feature, not a fault.
+
+**The wrong iPhone connects.** If you have more than one iPhone on your Apple Account nearby, choose the iPhone on the Mac. On macOS 26.4 or later it is in **System Settings > General > AirDrop & Continuity**. On earlier versions it is in **System Settings > Desktop & Dock**.
+
+**The Mac uses AirPlay, Sidecar or Internet Sharing.** Apple requires that the Mac does not use AirPlay or Sidecar and does not share its internet connection. Stop them, then try again.
+
+**Everything matches and it still fails.** Restart the Mac and the iPhone, then try again. If it still fails, contact [Apple Support](https://support.apple.com/en-us/120421).
+
+## Mirror over a USB cable instead
+
+If you cannot meet a requirement, **ghosthand** shows and controls your iPhone on your Mac over a USB cable. It does not need Wi-Fi on the iPhone, the same Apple Account, or a locked iPhone, and it works in the EU. It needs a one-time Bluetooth pairing, macOS 14 or later, and a free account.
+
+| Requirement             | iPhone Mirroring | ghosthand             |
+| ----------------------- | ---------------- | --------------------- |
+| Same Apple Account      | Yes              | No                    |
+| iPhone locked           | Yes              | No, it stays unlocked |
+| Wi-Fi                   | Yes              | No, a USB cable       |
+| European Union          | Not available    | Available             |
+| iPhone sound on the Mac | Yes              | No                    |
+
+Follow the steps in [Mirror your iPhone to your Mac](./mirror-iphone-to-mac.mdx). Then hover the live screen, click **Take Control**, and use the Mac mouse and keyboard on the iPhone.

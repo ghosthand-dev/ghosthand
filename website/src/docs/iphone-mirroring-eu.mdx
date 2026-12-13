@@ -1,0 +1,69 @@
+---
+$schema: https://holocron.so/frontmatter.json
+title: "iPhone Mirroring in the EU: how to mirror anyway"
+sidebarTitle: "iPhone Mirroring in the EU"
+description: "Apple iPhone Mirroring is not available in the European Union. See what works in the EU, and control your iPhone from your Mac over a USB cable."
+icon: lucide:globe
+prompt: |
+  Write a page for people in the European Union who cannot use Apple iPhone Mirroring.
+  Quote the EU note and requirements on @https://support.apple.com/en-us/120421.
+  Compare AirPlay to Mac, QuickTime Player and the ghosthand control plane, using the
+  "Control plane" and "Does Ghosthand need iPhone Mirroring?" sections of @/README.md.
+  Link @/website/src/docs/mirror-iphone-to-mac.mdx for the full setup. Do not explain why
+  Apple left the EU out, and do not suggest changing the Apple Account region.
+---
+
+Apple's support page says it directly: **"iPhone Mirroring is currently unavailable in the European Union."** So on a Mac in the EU, you cannot use the iPhone Mirroring app to see and use your iPhone. Apple does not give a date for the EU. [Apple support](https://support.apple.com/en-us/120421)
+
+## What works in the EU
+
+**Three methods** show your iPhone screen on a Mac in the EU. Only ghosthand also lets you control the iPhone with the Mac mouse and keyboard.
+
+| Method           | What you get                                          | Connection              |
+| ---------------- | ----------------------------------------------------- | ----------------------- |
+| AirPlay to Mac   | View the iPhone screen, with sound                    | Wi-Fi                   |
+| QuickTime Player | View and record the iPhone screen                     | USB cable               |
+| ghosthand        | View the screen, and tap, swipe and type from the Mac | USB cable and Bluetooth |
+
+For AirPlay, open **Control Center** on the iPhone, tap **Screen Mirroring**, and pick your Mac. For QuickTime Player, connect the cable, choose **File > New Movie Recording**, and pick the iPhone as the camera.
+
+## Control your iPhone from your Mac in the EU
+
+**ghosthand has no region limit.** It reads the iPhone screen over the USB cable and pairs the Mac with the iPhone as a Bluetooth mouse and keyboard. It does not use Apple's iPhone Mirroring, so the EU limit does not apply.
+
+<Aside>
+<Note>
+ghosthand needs a **USB cable** for the screen. It does not mirror over Wi-Fi.
+</Note>
+</Aside>
+
+1. [Download ghosthand for Mac](../download.mdx) and open the installer.
+2. Sign in with Google, then allow Camera and Bluetooth.
+3. Plug in the iPhone, unlock it and tap **Trust**.
+4. On the iPhone, pair with your Mac in **Settings > Bluetooth**.
+5. Click **Open control plane**, hover the iPhone screen, and click **Take Control**.
+
+Then a click taps, a drag swipes and the Mac keyboard types on the iPhone. The full steps and limits are in [Mirror your iPhone to your Mac](./mirror-iphone-to-mac.mdx).
+
+## ghosthand compared with iPhone Mirroring
+
+**ghosthand is not a copy** of Apple's feature. It works in a different way, so it has other limits.
+
+|                                 | iPhone Mirroring               | ghosthand               |
+| ------------------------------- | ------------------------------ | ----------------------- |
+| European Union                  | Not available                  | Available               |
+| Connection                      | Wireless                       | USB cable and Bluetooth |
+| iPhone during use               | Must stay locked               | Stays unlocked          |
+| Apple Account                   | Same account on Mac and iPhone | Not required            |
+| iPhone sound on the Mac         | Yes                            | No, only in recordings  |
+| iPhone notifications on the Mac | Yes                            | No                      |
+| iPhones at once                 | One                            | Several                 |
+| Mac                             | macOS 15 or later              | macOS 14 or later       |
+
+## Questions
+
+**Do I need a jailbreak or an app on the iPhone?** No. ghosthand uses the USB cable and a Bluetooth pairing that you approve on the iPhone.
+
+**Does it cost money?** ghosthand is [free for one iPhone](./pricing.mdx), with no time limit.
+
+**Can I also use it with AI agents?** Yes. Agents like Claude Code and Cursor can control the same iPhone through the [MCP server](./mcp/overview.mdx). You watch them in the control plane and can take over.

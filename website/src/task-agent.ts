@@ -170,13 +170,13 @@ export function taskToolSchema(name: TaskToolName): { description: string; input
 
 function mcpTool<N extends TaskToolName>(name: N) {
   const { description, inputSchema } = taskToolSchema(name)
-  const input = TASK_TOOLS[name].input as unknown as z.ZodType<TaskToolInput<N>>
+  const input = TASK_TOOLS[name].input
   return {
     description,
     inputSchema: jsonSchema<TaskToolInput<N>>(inputSchema, {
       validate: (value) => {
         const parsed = input.safeParse(value)
-        return parsed.success ? { success: true, value: parsed.data } : { success: false, error: parsed.error }
+        return parsed.success ? { success: true, value: parsed.data as TaskToolInput<N> } : { success: false, error: parsed.error }
       },
     }),
   }
@@ -201,7 +201,7 @@ export function createPhoneTools({ daemon, lease }: { daemon: DaemonClient; leas
   ) {
     return tool({
       ...mcpTool(name),
-      execute: async (input: TaskToolInput<N>, { toolCallId }) => {
+      execute: async (input, { toolCallId }) => {
         const { data, error } = await send(input)
         if (error) throw problemError(error)
         // Daemon progress lines come first, like in MCP results (found text, tips).

@@ -1,0 +1,754 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "8e8c65af-f01a-45ed-896d-1573d6c2ce87",
+  "prevIds": [
+    "25730873-4b5b-4f7a-8303-d5f5dde8f8d8"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "cloud_proxy_provider"
+      ],
+      "writes": [
+        "s|enum|public.cloud_proxy_provider",
+        "n|enum|public.cloud_proxy_provider",
+        "e|enum|public.cloud_proxy_provider",
+        "n|type|public.cloud_proxy_provider"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_exit"
+      ],
+      "writes": [
+        "s|tbl|public.cloud_exit",
+        "n|tbl|public.cloud_exit",
+        "e|tbl|public.cloud_exit",
+        "n|rel|public.cloud_exit",
+        "n|type|public.cloud_exit",
+        "n|rel|public.cloud_exit_pkey",
+        "n|rel|public.cloud_exit_host_key",
+        "n|rel|public.cloud_exit_unit_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_proxy_account"
+      ],
+      "writes": [
+        "s|tbl|public.cloud_proxy_account",
+        "n|tbl|public.cloud_proxy_account",
+        "e|tbl|public.cloud_proxy_account",
+        "n|rel|public.cloud_proxy_account",
+        "n|type|public.cloud_proxy_account",
+        "n|rel|public.cloud_proxy_account_pkey",
+        "n|rel|public.cloud_proxy_account_environment_key",
+        "n|rel|public.cloud_proxy_account_label_key"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.cloud_proxy_provider"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "exit_id"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.exit_id",
+        "n|col|public.cloud_phone.exit_id",
+        "e|col|public.cloud_phone.exit_id"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_host"
+      ],
+      "writes": [
+        "s|uq|public.cloud_host.cloud_host_environment_key",
+        "n|uq|public.cloud_host.cloud_host_environment_key",
+        "e|uq|public.cloud_host.cloud_host_environment_key",
+        "n|con|public.cloud_host.cloud_host_environment_key",
+        "n|rel|public.cloud_host_environment_key"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_host",
+        "n|sch|public",
+        "n|col|public.cloud_host.slug",
+        "n|col|public.cloud_host.environment"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cloud_exit",
+        "cloud_exit_default_idx"
+      ],
+      "writes": [
+        "s|idx|public.cloud_exit_default_idx",
+        "n|idx|public.cloud_exit_default_idx",
+        "e|idx|public.cloud_exit_default_idx",
+        "n|rel|public.cloud_exit_default_idx"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_exit",
+        "n|sch|public",
+        "n|col|public.cloud_exit.host_slug"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cloud_exit",
+        "cloud_exit_account_idx"
+      ],
+      "writes": [
+        "s|idx|public.cloud_exit_account_idx",
+        "n|idx|public.cloud_exit_account_idx",
+        "e|idx|public.cloud_exit_account_idx",
+        "n|rel|public.cloud_exit_account_idx"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_exit",
+        "n|sch|public",
+        "n|col|public.cloud_exit.account_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cloud_phone",
+        "cloud_phone_exit_idx"
+      ],
+      "writes": [
+        "s|idx|public.cloud_phone_exit_idx",
+        "n|idx|public.cloud_phone_exit_idx",
+        "e|idx|public.cloud_phone_exit_idx",
+        "n|rel|public.cloud_phone_exit_idx"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public",
+        "n|col|public.cloud_phone.exit_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_exit"
+      ],
+      "writes": [
+        "s|fk|public.cloud_exit.cloud_exit_host_fk",
+        "n|fk|public.cloud_exit.cloud_exit_host_fk",
+        "e|fk|public.cloud_exit.cloud_exit_host_fk",
+        "n|con|public.cloud_exit.cloud_exit_host_fk"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_exit",
+        "n|sch|public",
+        "n|tbl|public.cloud_host",
+        "n|sch|public",
+        "n|col|public.cloud_exit.host_slug",
+        "n|col|public.cloud_exit.environment",
+        "n|col|public.cloud_host.slug",
+        "n|col|public.cloud_host.environment",
+        "e|uniqueness|public.cloud_host.environment.slug"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_exit"
+      ],
+      "writes": [
+        "s|fk|public.cloud_exit.cloud_exit_account_fk",
+        "n|fk|public.cloud_exit.cloud_exit_account_fk",
+        "e|fk|public.cloud_exit.cloud_exit_account_fk",
+        "n|con|public.cloud_exit.cloud_exit_account_fk"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_exit",
+        "n|sch|public",
+        "n|tbl|public.cloud_proxy_account",
+        "n|sch|public",
+        "n|col|public.cloud_exit.account_id",
+        "n|col|public.cloud_exit.environment",
+        "n|col|public.cloud_proxy_account.id",
+        "n|col|public.cloud_proxy_account.environment",
+        "e|uniqueness|public.cloud_proxy_account.environment.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_phone"
+      ],
+      "writes": [
+        "s|fk|public.cloud_phone.cloud_phone_exit_fk",
+        "n|fk|public.cloud_phone.cloud_phone_exit_fk",
+        "e|fk|public.cloud_phone.cloud_phone_exit_fk",
+        "n|con|public.cloud_phone.cloud_phone_exit_fk"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public",
+        "n|tbl|public.cloud_exit",
+        "n|sch|public",
+        "n|col|public.cloud_phone.host_slug",
+        "n|col|public.cloud_phone.exit_id",
+        "n|col|public.cloud_exit.host_slug",
+        "n|col|public.cloud_exit.id",
+        "e|uniqueness|public.cloud_exit.host_slug.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_phone"
+      ],
+      "writes": [
+        "s|ck|public.cloud_phone.cloud_phone_exit_pinned",
+        "n|ck|public.cloud_phone.cloud_phone_exit_pinned",
+        "e|ck|public.cloud_phone.cloud_phone_exit_pinned",
+        "n|con|public.cloud_phone.cloud_phone_exit_pinned"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public",
+        "n|col|public.cloud_phone.exit_id",
+        "n|col|public.cloud_phone.host_slug"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "cloud_exit",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "cloud_proxy_account",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "cloud_proxy_provider",
+        "values": [
+          "mullvad"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "environment",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "host_slug",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "account_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "server",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "unit",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "is_default",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "exit_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "environment",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "provider",
+        "type": "cloud_proxy_provider",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'mullvad'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "label",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "provider_account_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "cloud_exit_default_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "host_slug",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"is_default\"",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "cloud_exit_account_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "cloud_phone_exit_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "exit_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "cloud_exit_host_fk",
+        "nameExplicit": true,
+        "columns": [
+          "host_slug",
+          "environment"
+        ],
+        "schemaTo": "public",
+        "tableTo": "cloud_host",
+        "columnsTo": [
+          "slug",
+          "environment"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "cloud_exit_account_fk",
+        "nameExplicit": true,
+        "columns": [
+          "account_id",
+          "environment"
+        ],
+        "schemaTo": "public",
+        "tableTo": "cloud_proxy_account",
+        "columnsTo": [
+          "id",
+          "environment"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "cloud_phone_exit_fk",
+        "nameExplicit": true,
+        "columns": [
+          "host_slug",
+          "exit_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "cloud_exit",
+        "columnsTo": [
+          "host_slug",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "cloud_exit_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "cloud_proxy_account_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "cloud_exit_host_key",
+        "nameExplicit": true,
+        "columns": [
+          "host_slug",
+          "id"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_exit",
+        "name": "cloud_exit_unit_key",
+        "nameExplicit": true,
+        "columns": [
+          "host_slug",
+          "unit"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_host",
+        "name": "cloud_host_environment_key",
+        "nameExplicit": true,
+        "columns": [
+          "slug",
+          "environment"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "cloud_proxy_account_environment_key",
+        "nameExplicit": true,
+        "columns": [
+          "id",
+          "environment"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_proxy_account",
+        "name": "cloud_proxy_account_label_key",
+        "nameExplicit": true,
+        "columns": [
+          "environment",
+          "provider",
+          "label"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "cloud_phone_exit_pinned",
+        "value": "\"exit_id\" is null or \"host_slug\" is not null",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

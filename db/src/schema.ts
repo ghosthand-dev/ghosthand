@@ -376,6 +376,7 @@ export const subscription = p.pgTable('subscription', {
 // A phone lives on one host forever: that host's disk holds the only copy of its VM.
 
 export const cloudHostStatus = p.pgEnum('cloud_host_status', ['active', 'draining'])
+export const cloudProxyProvider = p.pgEnum('cloud_proxy_provider', ['mullvad'])
 export const cloudPhoneState = p.pgEnum('cloud_phone_state', ['stopped', 'starting', 'running', 'stopping'])
 
 /** A Mac that runs cloud iPhones, added by scripts/cloud-host.ts. */
@@ -392,7 +393,36 @@ export const cloudHost = p.pgTable('cloud_host', {
   /** Its last answer to GET /v1/status. */
   lastSeenAt: timestamp('last_seen_at'),
   createdAt: createdAt(),
-})
+}, (t) => [p.unique('cloud_host_environment_key').on(t.slug, t.environment)])
+
+export const cloudProxyAccount = p.pgTable('cloud_proxy_account', {
+  id: p.text('id').primaryKey(),
+  environment: p.text('environment').notNull(),
+  provider: cloudProxyProvider('provider').notNull().default('mullvad'),
+  label: p.text('label').notNull(),
+  /** Login credential. Never include it in a view, log or index. */
+  providerAccountId: p.text('provider_account_id').notNull(),
+}, (t) => [
+  p.unique('cloud_proxy_account_environment_key').on(t.id, t.environment),
+  p.unique('cloud_proxy_account_label_key').on(t.environment, t.provider, t.label),
+])
+
+export const cloudExit = p.pgTable('cloud_exit', {
+  id: p.text('id').primaryKey(),
+  environment: p.text('environment').notNull(),
+  hostSlug: p.text('host_slug').notNull(),
+  accountId: p.text('account_id').notNull(),
+  server: p.text('server').notNull(),
+  unit: p.integer('unit').notNull(),
+  isDefault: p.boolean('is_default').notNull().default(false),
+}, (t) => [
+  p.foreignKey({ name: 'cloud_exit_host_fk', columns: [t.hostSlug, t.environment], foreignColumns: [cloudHost.slug, cloudHost.environment] }).onDelete('restrict'),
+  p.foreignKey({ name: 'cloud_exit_account_fk', columns: [t.accountId, t.environment], foreignColumns: [cloudProxyAccount.id, cloudProxyAccount.environment] }).onDelete('restrict'),
+  p.unique('cloud_exit_host_key').on(t.hostSlug, t.id),
+  p.unique('cloud_exit_unit_key').on(t.hostSlug, t.unit),
+  p.uniqueIndex('cloud_exit_default_idx').on(t.hostSlug).where(sql`${t.isDefault}`),
+  p.index('cloud_exit_account_idx').on(t.accountId),
+])
 
 /**
  * A rented virtual iPhone ($49/month). Pending until its first subscription; access is that
@@ -414,6 +444,8 @@ export const cloudPhone = p.pgTable('cloud_phone', {
   /** The host whose disk holds its VM. Null until its first placement, then never changed:
    *  phones never move. A host with phones cannot be deleted. */
   hostSlug: p.text('host_slug').references(() => cloudHost.slug, { onDelete: 'restrict' }),
+  /** Null inherits the host default on the next boot. */
+  exitId: p.text('exit_id'),
   /** When its host first reported the VM running. Null: a start may clone the template
    *  (`create`). Set: the VM must already be on its host, so a host that lost it is an error
    *  instead of a fresh phone handed to the user. host_slug alone cannot tell: it is set before
@@ -425,6 +457,9 @@ export const cloudPhone = p.pgTable('cloud_phone', {
 }, (table) => [
   p.index('cloud_phone_org_id_idx').on(table.orgId),
   p.index('cloud_phone_host_slug_idx').on(table.hostSlug),
+  p.index('cloud_phone_exit_idx').on(table.exitId),
+  p.check('cloud_phone_exit_pinned', sql`${table.exitId} is null or ${table.hostSlug} is not null`),
+  p.foreignKey({ name: 'cloud_phone_exit_fk', columns: [table.hostSlug, table.exitId], foreignColumns: [cloudExit.hostSlug, cloudExit.id] }).onDelete('restrict'),
   // One unpaid phone per org: concurrent Rent clicks reuse it instead of adding rows.
   p.uniqueIndex('cloud_phone_org_unpaid_unique').on(table.orgId).where(sql`${table.subscriptionId} is null`),
 ])
@@ -496,7 +531,7 @@ export const relations = defineRelations(
   {
     user, session, account, verification, deviceCode, apikey,
     jwks, oauthClient, oauthResource, oauthClientResource, oauthRefreshToken, oauthAccessToken, oauthConsent, oauthClientAssertion,
-    org, orgMember, stripeCustomer, subscription, cloudHost, cloudPhone, cloudLease, orgDevice, taskRun, sourceAccess,
+    org, orgMember, stripeCustomer, subscription, cloudHost, cloudProxyAccount, cloudExit, cloudPhone, cloudLease, orgDevice, taskRun, sourceAccess,
   },
   (r) => ({
     user: {
@@ -582,11 +617,21 @@ export const relations = defineRelations(
     },
     cloudHost: {
       phones: r.many.cloudPhone(),
+      exits: r.many.cloudExit(),
+    },
+    cloudProxyAccount: {
+      exits: r.many.cloudExit(),
+    },
+    cloudExit: {
+      host: r.one.cloudHost({ from: r.cloudExit.hostSlug, to: r.cloudHost.slug }),
+      account: r.one.cloudProxyAccount({ from: r.cloudExit.accountId, to: r.cloudProxyAccount.id }),
+      phones: r.many.cloudPhone(),
     },
     cloudPhone: {
       org: r.one.org({ from: r.cloudPhone.orgId, to: r.org.orgId }),
       subscription: r.one.subscription({ from: r.cloudPhone.subscriptionId, to: r.subscription.subscriptionId }),
       host: r.one.cloudHost({ from: r.cloudPhone.hostSlug, to: r.cloudHost.slug }),
+      exit: r.one.cloudExit({ from: r.cloudPhone.exitId, to: r.cloudExit.id }),
       leases: r.many.cloudLease(),
     },
     cloudLease: {

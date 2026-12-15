@@ -23,7 +23,7 @@ const DISK_WARN_SHARE = 0.9
 /** An unpaid phone older than this: its checkout was abandoned, or the Stripe webhook is missing. */
 const UNPAID_WARN_MS = 5 * 60_000
 const RECENT_LEASES = 8
-const PHONE_COLUMNS = 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,0.5fr)_minmax(0,1fr)_minmax(0,1.9fr)]'
+const PHONE_COLUMNS = 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,0.5fr)_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.5fr)]'
 const LABEL = 'text-xs text-muted-foreground'
 
 type Fleet = FleetView & { ok: boolean; problems: FleetProblem[] }
@@ -62,6 +62,7 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
         {fleet.problems.length ? <Problems problems={fleet.problems} /> : null}
         <Hosts fleet={fleet} />
         <Phones fleet={fleet} />
+        <VpnAccounts fleet={fleet} />
         <RecentLeases fleet={fleet} />
       </main>
     </div>
@@ -248,7 +249,7 @@ function Phones({ fleet }: { fleet: Fleet }) {
       {fleet.phones.length ? (
         <div className='divide-y divide-border rounded-lg border border-border'>
           <div className={cn('hidden gap-4 px-4 py-2 md:grid', PHONE_COLUMNS, LABEL)}>
-            <span>Phone</span><span>Host</span><span>State</span><span>Lease</span>
+            <span>Phone</span><span>Host</span><span>State</span><span>VPN exit</span><span>Lease</span>
           </div>
           {fleet.phones.map((phone) => <PhoneRow key={phone.phoneId} phone={phone} at={fleet.at} />)}
         </div>
@@ -300,11 +301,103 @@ function PhoneRow({ phone, at }: { phone: FleetPhone; at: number }) {
         ) : null}
         {report?.error ? <span className={cn('text-xs', TONE_TEXT.bad)}>{report.error}</span> : null}
       </div>
+      <PhoneExit phone={phone} />
       <div className='flex min-w-0 flex-col'>
         <PhoneLease phone={phone} at={at} />
       </div>
     </div>
   )
+}
+
+function PhoneExit({ phone }: { phone: FleetPhone }) {
+  const { desiredExit, observedExit, exitAssignment } = phone
+  const health = observedExit?.health
+  const healthLabel = {
+    up: 'Up', unknown: 'Not verified', missing: 'Not reported', down: 'Down', stale: 'Check stale', 'wrong-country': 'Wrong country',
+  } as const
+  const tone: Tone = health === 'up' ? 'good' : health === 'down' || health === 'wrong-country' ? 'bad' : 'warn'
+  return (
+    <div className='flex min-w-0 flex-col gap-0.5 text-xs'>
+      <span className='wrap-anywhere'>
+        <span className={LABEL}>Desired: </span>
+        {desiredExit ? `${desiredExit.country ? `${desiredExit.country} · ` : ''}${desiredExit.server}` : phone.host ? 'Unknown' : 'Not placed'}
+      </span>
+      <span className='wrap-anywhere'>
+        <span className={LABEL}>Observed: </span>
+        {observedExit
+          ? `${observedExit.country ?? 'Country unknown'} · ${observedExit.relay ?? observedExit.id}`
+          : exitAssignment === 'not-running' ? 'Not running' : 'Unknown'}
+      </span>
+      {observedExit ? (
+        <span className='flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5'>
+          <span className='font-mono wrap-anywhere' title={observedExit.checkedAt ?? undefined}>
+            {observedExit.ip ? `${health === 'up' ? '' : 'Last IP: '}${observedExit.ip}` : 'IP unknown'}
+          </span>
+          {health ? <Tag tone={tone}>{healthLabel[health]}</Tag> : null}
+        </span>
+      ) : null}
+      {exitAssignment === 'pending' ? <span className={TONE_TEXT.warn}>Change pending until restart</span> : null}
+    </div>
+  )
+}
+
+function VpnAccounts({ fleet }: { fleet: Fleet }) {
+  return (
+    <Section title='Mullvad accounts' side='Device usage from the provider. Shared phone exits use one slot each.'>
+      {fleet.accounts.length ? (
+        <div className='divide-y divide-border rounded-lg border border-border'>
+          {fleet.accounts.map((account) => {
+            const { id, label, used, limit, usageStatus, expiryStatus, checkedAt, paidUntil, error, devices } = account
+            return (
+              <div key={id} className='grid gap-3 px-4 py-3 md:grid-cols-3'>
+                <div className='flex min-w-0 flex-col gap-0.5'>
+                  <span className='font-medium'>{label}</span>
+                  <span className='flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground'>
+                    {used === null
+                      ? `Usage unknown${limit > 0 ? ` · ${limit} device limit` : ''}`
+                      : `${used}${limit > 0 ? ` / ${limit}` : ''} devices${usageStatus === 'current' ? '' : ' last reported'}`}
+                    {usageStatus !== 'current' ? <Tag tone='warn'>{{ error: 'API error', stale: 'Stale', unknown: 'Unknown' }[usageStatus]}</Tag> : null}
+                  </span>
+                  <span className={LABEL}>API check: <UtcTime at={checkedAt} fallback='Never' /></span>
+                  {error ? <span className={cn('wrap-anywhere text-xs', TONE_TEXT.warn)}>{error}</span> : null}
+                </div>
+                <div className='flex min-w-0 flex-col gap-0.5'>
+                  <span className={LABEL}>{paidUntil && usageStatus !== 'current' ? 'Last reported paid until' : 'Paid until'}</span>
+                  <span className='flex flex-wrap items-baseline gap-x-1.5 text-xs'>
+                    <UtcTime at={paidUntil} fallback='Unknown' />
+                    {expiryStatus === 'expired' ? <Tag tone='bad'>Expired</Tag> : null}
+                    {expiryStatus === 'expiring' ? <Tag tone='warn'>Expires soon</Tag> : null}
+                  </span>
+                </div>
+                <div className='flex min-w-0 flex-col gap-0.5'>
+                  <span className={LABEL}>{usageStatus === 'current' ? 'Registered devices' : 'Last reported devices'}</span>
+                  {devices?.length ? (
+                    <ul className='flex flex-col gap-0.5 text-xs'>
+                      {devices.map((device) => (
+                        <li key={device.id} className='wrap-anywhere' title={device.id}>
+                          {device.name}
+                          <span className='text-muted-foreground'>
+                            {' · '}{device.exit ? `${device.exit.hostSlug} / ${device.exit.server}` : device.exitId ? `Unmatched (${device.exitId})` : 'External / unmatched'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <span className={LABEL}>{devices ? 'None reported' : 'Unknown'}</span>}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ) : <Empty>No Mullvad account data available.</Empty>}
+    </Section>
+  )
+}
+
+const UTC_TIME = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })
+
+function UtcTime({ at, fallback }: { at: string | null; fallback: string }) {
+  const ms = at ? Date.parse(at) : NaN
+  return Number.isFinite(ms) ? <time dateTime={at ?? undefined}>{UTC_TIME.format(ms)} UTC</time> : fallback
 }
 
 function PhoneLease({ phone, at }: { phone: FleetPhone; at: number }) {
@@ -376,7 +469,7 @@ function Section({ title, side, children }: { title: string; side?: ReactNode; c
   return (
     <section className='flex flex-col gap-3'>
       <div className='flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1'>
-        <h2 className='text-base font-semibold tracking-tight'>{title}</h2>
+        <h2 className='text-base font-semibold tracking-tight text-pretty'>{title}</h2>
         {side ? <div className='text-xs text-muted-foreground'>{side}</div> : null}
       </div>
       {children}

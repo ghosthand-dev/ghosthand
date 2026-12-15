@@ -24,8 +24,10 @@
 //   7. The row is the wanted state: a stopped phone whose VM still runs is stopped.
 //   8. Restart keeps the lease through the stop. While leased the phone keeps its slot
 //      and starts again on its host. Shutdown ends the lease when it requests the stop.
+//   9. An override never falls back to the default. Only an unconfigured legacy host
+//      can start without an explicit exit.
 
-import type { HostPhone } from '@ghosthand/cloud'
+import type { HostPhone, HostStatus } from '@ghosthand/cloud'
 
 export const GRACE_MS = 10 * 60_000
 export const DEFAULT_IDLE_TIMEOUT_S = 600
@@ -38,6 +40,21 @@ export type PhoneState = 'stopped' | 'starting' | 'running' | 'stopping'
 
 /** One phone in a host's status report. */
 export type { HostPhone }
+
+export function bootExit({ override, exits, installed }: {
+  override: string | null
+  exits: { id: string; server: string; unit: number; isDefault: boolean }[]
+  installed: HostStatus['exits']
+}): string | undefined | Error {
+  if (override === null && !exits.length && installed === undefined) return undefined
+  const desired = exits.find((e) => override === null ? e.isDefault : e.id === override)
+  if (!desired) return new Error('No matching phone exit declared')
+  const report = installed?.find((e) => e.id === desired.id)
+  if (!report?.present || report.unit !== desired.unit || report.relay !== desired.server) {
+    return new Error('Requested phone exit is not installed or unavailable')
+  }
+  return desired.id
+}
 
 export type HostSlot = {
   slug: string

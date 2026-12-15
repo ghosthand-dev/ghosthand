@@ -177,3 +177,100 @@ test('slot cells, contention, lease events, customers and the phones table', () 
     }
   `)
 })
+
+test('phone exit intent is independent of its running route and that route’s health', () => {
+  const checkedAt = new Date(NOW - MIN).toISOString()
+  const exitRows = {
+    ...rows,
+    hosts: rows.hosts.filter((h) => h.slug !== 'mini-3').map((h) => ({ ...h, slots: 8 })),
+    phones: [
+      phone('A', { hostSlug: 'mint', state: 'running', exitId: 'uk' }),
+      phone('B', { hostSlug: 'mint', state: 'running' }),
+      phone('C', { hostSlug: 'mint', state: 'running', exitId: 'missing' }),
+      phone('D', { hostSlug: 'mint' }),
+      phone('E', { hostSlug: 'mint', state: 'running', exitId: 'ca' }),
+    ],
+    exits: [
+      { id: 'us', hostSlug: 'mint', accountId: 'fleet', server: 'us-nyc-wg-001', unit: 77, isDefault: true },
+      { id: 'uk', hostSlug: 'mint', accountId: 'fleet', server: 'gb-lon-wg-001', unit: 78, isDefault: false },
+      { id: 'ca', hostSlug: 'mint', accountId: 'fleet', server: 'ca-tor-wg-001', unit: 79, isDefault: false },
+      { id: 'missing', hostSlug: 'mint', accountId: 'fleet', server: 'se-sto-wg-001', unit: 80, isDefault: false },
+      { id: 'down', hostSlug: 'mint', accountId: 'fleet', server: 'fr-par-wg-001', unit: 81, isDefault: false },
+    ],
+  } satisfies FleetRows
+  const status = answer('mint', {}, [])
+  const view = buildFleetView({
+    rows: exitRows, now: NOW, probes: [
+      { ...status, status: {
+        ...status.status!,
+        phones: [
+          { id: 'A', state: 'running', exitId: 'us' }, { id: 'B', state: 'running' },
+          { id: 'C', state: 'running', exitId: 'missing' }, { id: 'D', state: 'stopped' },
+          { id: 'E', state: 'running', exitId: 'ca' },
+        ],
+        exits: [
+          { id: 'us', relay: 'us-nyc-wg-001', unit: 77, present: true, checkedAt, country: 'US', ip: '192.0.2.1' },
+          { id: 'uk', relay: 'gb-lon-wg-001', unit: 78, present: true, checkedAt, country: 'SE', ip: '192.0.2.2' },
+          { id: 'ca', relay: 'ca-tor-wg-001', unit: 79, present: true, checkedAt: new Date(NOW - 60 * MIN).toISOString(), country: 'CA', ip: '192.0.2.3', error: 'Old check failed' },
+          { id: 'down', relay: 'fr-par-wg-001', unit: 81, present: false, error: 'Interface is down' },
+        ],
+      } },
+      answer('studio', {}, []),
+    ],
+  })
+  expect('\n' + view.phones.map(({ phoneId, desiredExit, observedExit, exitAssignment }) =>
+    `${phoneId}: ${desiredExit?.country ?? '–'} → ${observedExit?.country ?? '–'} ${observedExit?.ip ?? '–'} (${observedExit?.health ?? '–'}), ${exitAssignment}`,
+  ).join('\n')).toMatchInlineSnapshot(`
+    "
+    A: GB → US 192.0.2.1 (up), pending
+    B: US → – – (–), unknown
+    C: SE → – – (missing), applied
+    E: CA → CA 192.0.2.3 (stale), applied
+    D: US → – – (–), not-running"
+  `)
+  expect(fleetProblems(view, NOW).map(({ code, phone }) => phone ? `${code}:${phone}` : code)).toMatchInlineSnapshot(`
+    [
+      "exit-wrong-country",
+      "exit-missing",
+      "exit-down",
+      "exit-stale",
+      "phone-exit-unknown:B",
+      "exit-default-missing",
+    ]
+  `)
+})
+
+test('provider usage includes external devices and distinguishes unknown from stale or failed data', () => {
+  const checkedAt = new Date(NOW - MIN).toISOString()
+  const base = { provider: 'mullvad', checkedAt, paidUntil: new Date(NOW + MIN).toISOString(), error: null, limit: 2 }
+  const view = buildFleetView({
+    rows: {
+      ...rows,
+      exits: [{ id: 'us', hostSlug: 'mint', accountId: 'fresh', server: 'us-nyc-wg-001', unit: 77, isDefault: true }],
+      accounts: [
+        { ...base, id: 'fresh', label: 'Fleet', devices: [{ id: 'd1', name: 'Fleet Device', exitId: 'us' }, { id: 'd2', name: 'Laptop', exitId: null }] },
+        { ...base, id: 'stale', label: 'Old', checkedAt: new Date(NOW - 48 * 60 * MIN).toISOString(), paidUntil: new Date(NOW).toISOString(), devices: [] },
+        { ...base, id: 'error', label: 'Failed', paidUntil: null, error: 'API unavailable', devices: [{ id: 'd3', name: 'Unlinked', exitId: 'us' }] },
+        { ...base, id: 'unknown', label: 'Unchecked', paidUntil: null, checkedAt: null, devices: null },
+      ],
+    }, probes, now: NOW,
+  })
+  expect('\n' + view.accounts.map(({ label, usageStatus, used, limit, expiryStatus, devices }) =>
+    `${label}: ${used ?? '?'}/${limit} (${usageStatus}), expiry ${expiryStatus}, devices ${devices?.map((d) => `${d.name} (${d.exit?.id ?? 'unmatched'})`).join(', ') || '–'}`,
+  ).join('\n')).toMatchInlineSnapshot(`
+    "
+    Fleet: 2/2 (current), expiry expiring, devices Fleet Device (us), Laptop (unmatched)
+    Old: 0/2 (stale), expiry expired, devices –
+    Failed: 1/2 (error), expiry unknown, devices Unlinked (unmatched)
+    Unchecked: ?/2 (unknown), expiry unknown, devices –"
+  `)
+  expect(fleetProblems(view, NOW).filter((p) => p.account).map(({ account, code }) => `${account}:${code}`)).toMatchInlineSnapshot(`
+    [
+      "stale:account-expired",
+      "fresh:account-expiring",
+      "stale:account-usage-stale",
+      "error:account-usage-error",
+      "unknown:account-usage-unknown",
+    ]
+  `)
+})

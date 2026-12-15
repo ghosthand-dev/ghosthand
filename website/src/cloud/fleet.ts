@@ -25,7 +25,7 @@ import { getDb } from '../db.ts'
 import { CLOUD_PHONE_ALLOWED_STATUSES, isCloudPhoneAllowed } from '../lib/billing.ts'
 import { captureException, trackEvent } from '../telemetry.ts'
 import type { FleetLeaseRow, FleetRows } from './admin-view.ts'
-import { DEFAULT_START_WAIT_S, HOST_ONLINE_MS, place, reconcile, type HostPhone, type PhoneState, type Placement } from './scheduler.ts'
+import { DEFAULT_START_WAIT_S, HOST_ONLINE_MS, bootExit, place, reconcile, type PhoneState, type Placement } from './scheduler.ts'
 
 const SECOND_MS = 1_000
 /** Between two attempts of a waiting acquire. */
@@ -414,7 +414,7 @@ function advance(phoneId: string): Promise<Progress> {
     if (!row?.host || row.host.environment !== environment()) return { answered: false }
     const status = await pollHost({ db, row: row.host, signal })
     if (status instanceof Error) return { answered: false, error: status.message }
-    return { answered: true, ...await step({ db, row, hostRow: row.host, report: status.phones.find((p) => p.id === phoneId), signal }) }
+    return { answered: true, ...await step({ db, row, hostRow: row.host, status, signal }) }
   })().catch((cause) => {
     captureException(cause, { tags: { handler: 'cloud.advance' } })
     return { answered: false, error: cause instanceof Error ? cause.message : String(cause) }
@@ -434,9 +434,10 @@ async function pollHost({ db, row, signal }: { db: Db; row: HostRow; signal: Abo
 
 /** reconcile() for one phone, read before its host's report. The row is written only if it is
  *  still as read, and the host call is made only after that write. */
-async function step({ db, row, hostRow, report, signal }: {
-  db: Db; row: typeof schema.cloudPhone.$inferSelect; hostRow: HostRow; report: HostPhone | undefined; signal: AbortSignal
+async function step({ db, row, hostRow, status, signal }: {
+  db: Db; row: typeof schema.cloudPhone.$inferSelect; hostRow: HostRow; status: HostStatus; signal: AbortSignal
 }): Promise<Omit<Progress, 'answered'>> {
+  const report = status.phones.find((p) => p.id === row.cloudPhoneId)
   const leased = row.state === 'stopping' && report?.state === 'stopped' &&
     (await db.select({ n: lease.cloudLeaseId }).from(lease).where(orm.and(orm.eq(lease.cloudPhoneId, row.cloudPhoneId), liveLease)).limit(1)).length > 0
   const next = reconcile({ phone: { state: row.state, ran: row.firstRunAt !== null, leased }, report })
@@ -464,8 +465,13 @@ async function step({ db, row, hostRow, report, signal }: {
 
   const client = hostAt(hostRow.address)
   const phoneId = row.cloudPhoneId
+  const exitId = next.call === 'start' ? bootExit({
+    override: row.exitId, installed: status.exits,
+    exits: await db.query.cloudExit.findMany({ where: { hostSlug: hostRow.slug } }),
+  }) : undefined
+  if (exitId instanceof Error) return { error: exitId.message }
   const result = next.call === 'start'
-    ? await client.start({ phoneId, template: row.template, create: row.firstRunAt === null, signal })
+    ? await client.start({ phoneId, template: row.template, create: row.firstRunAt === null, exitId, signal })
     : await client.stop({ phoneId, signal })
   if (result instanceof Error) {
     // 409: the host is busy with this phone (another advance got there first).
@@ -489,7 +495,7 @@ export async function runFleetCron(): Promise<{ hosts: number; online: number; p
     const hostRow = hosts.find((h) => h.slug === row.hostSlug)!
     const status = statuses.get(hostRow.slug)
     if (!status || status instanceof Error) continue
-    await step({ db, row, hostRow, report: status.phones.find((p) => p.id === row.cloudPhoneId), signal })
+    await step({ db, row, hostRow, status, signal })
   }
   const online = [...statuses.values()].filter((s) => !(s instanceof Error)).length
   return { hosts: hosts.length, online, phones: phones.length }
@@ -526,8 +532,24 @@ export async function removeHost({ slug }: { slug: string }): Promise<{ ok: true
   const db = getDb()
   const pinned = await db.query.cloudPhone.findMany({ where: { hostSlug: slug } })
   if (pinned.length) return { ok: false, detail: `${slug} holds ${pinned.length} cloud ${pinned.length === 1 ? 'phone' : 'phones'} (${pinned.map((p) => p.cloudPhoneId).join(', ')}): phones never move, so it stays until they are deleted. Drain it to stop new phones landing there.` }
+  if (await db.query.cloudExit.findFirst({ where: { hostSlug: slug, environment: environment() } })) {
+    return { ok: false, detail: `Retire the exits on ${slug} first.` }
+  }
   await db.delete(host).where(orm.and(orm.eq(host.slug, slug), orm.eq(host.environment, environment())))
   return { ok: true }
+}
+
+/** Changes the desired exit only. A running phone keeps its route until its next boot. */
+export async function setPhoneExit({ phoneId, exitId }: { phoneId: string; exitId: string | null }) {
+  const db = getDb()
+  const exit = schema.cloudExit
+  const [updated] = await db.update(phone).set({ exitId, updatedAt: new Date() }).where(orm.and(
+    orm.eq(phone.cloudPhoneId, phoneId),
+    orm.inArray(phone.hostSlug, db.select({ slug: exit.hostSlug }).from(exit).where(orm.and(
+      orm.eq(exit.environment, environment()), exitId === null ? orm.eq(exit.isDefault, true) : orm.eq(exit.id, exitId),
+    ))),
+  )).returning({ phoneId: phone.cloudPhoneId, exitId: phone.exitId })
+  return updated
 }
 
 /** Rows of the admin fleet page (admin-view.ts): this environment's hosts, every phone (also unpaid)
@@ -538,7 +560,7 @@ export async function readFleet(): Promise<FleetRows> {
   // passed, else when it was acquired. A crashed VM ends expired leases late; their expiry counts.
   const endedAt = orm.sql`least(coalesce(${lease.endedAt}, 'infinity'), ${lease.lastUsedAt} + ${lease.idleTimeoutS} * interval '1 second')`
   const activity = orm.sql`case when ${endedAt} <= now() then ${endedAt} else ${lease.createdAt} end`
-  const [hosts, phones, live, recent] = await Promise.all([
+  const [hosts, phones, live, recent, exits] = await Promise.all([
     db.query.cloudHost.findMany({ where: { environment: environment() }, orderBy: { slug: 'asc' } }),
     db.select({ phone, subscriptionStatus: schema.subscription.status, idleSince: idleSince() })
       .from(phone)
@@ -546,6 +568,7 @@ export async function readFleet(): Promise<FleetRows> {
       .orderBy(phone.cloudPhoneId),
     db.select().from(lease).where(liveLease),
     db.select().from(lease).orderBy(orm.desc(activity)).limit(RECENT_LEASES),
+    db.query.cloudExit.findMany({ where: { environment: environment() }, orderBy: { id: 'asc' } }),
   ])
   const orgIds = [...new Set(phones.map((p) => p.phone.orgId))]
   const members = orgIds.length ? await db.query.orgMember.findMany({ where: { orgId: { in: orgIds } }, orderBy: { createdAt: 'asc' }, with: { user: true } }) : []
@@ -555,9 +578,10 @@ export async function readFleet(): Promise<FleetRows> {
   })
   return {
     environment: environment(),
+    exits,
     hosts: hosts.map((h) => ({ slug: h.slug, address: h.address, slots: h.slots, status: h.status, lastSeenAt: h.lastSeenAt?.getTime() ?? null })),
     phones: phones.map(({ phone: p, subscriptionStatus, idleSince }) => ({
-      phoneId: p.cloudPhoneId, name: p.name, orgId: p.orgId, state: p.state, hostSlug: p.hostSlug, ran: p.firstRunAt !== null,
+      phoneId: p.cloudPhoneId, name: p.name, orgId: p.orgId, state: p.state, hostSlug: p.hostSlug, exitId: p.exitId, ran: p.firstRunAt !== null,
       stateChangedAt: p.stateChangedAt.getTime(), createdAt: p.createdAt.getTime(), subscriptionId: p.subscriptionId, subscriptionStatus, idleSince: idleSince ? new Date(idleSince).getTime() : null,
     })),
     liveLeases: live.map(leaseRow),
@@ -569,7 +593,7 @@ export async function readFleet(): Promise<FleetRows> {
 /** Every phone's runtime columns, for debugging a decision. */
 export async function listFleetPhones() {
   const rows = await getDb().query.cloudPhone.findMany({ where: { subscriptionId: { isNotNull: true } }, orderBy: { cloudPhoneId: 'asc' } })
-  return rows.map(({ cloudPhoneId, orgId, state, hostSlug, firstRunAt, stateChangedAt }) => ({ cloudPhoneId, orgId, state, hostSlug, firstRunAt, stateChangedAt }))
+  return rows.map(({ cloudPhoneId, orgId, state, hostSlug, exitId, firstRunAt, stateChangedAt }) => ({ cloudPhoneId, orgId, state, hostSlug, exitId, firstRunAt, stateChangedAt }))
 }
 
 function describeHolder(row: LeaseRow): string {

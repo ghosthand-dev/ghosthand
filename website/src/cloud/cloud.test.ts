@@ -489,6 +489,59 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
   await runtime.sql('UPDATE cloud_phone SET template = $2 WHERE cloud_phone_id = $1', [e.phoneId, DEFAULT_TEMPLATE])
 }, 120_000)
 
+test.skipIf(!process.env.MULLVAD_ACCOUNT_NUMBER)('admin inventory reads real provider devices without returning credentials', async () => {
+  const number = process.env.MULLVAD_ACCOUNT_NUMBER!
+  await runtime.sql(`INSERT INTO cloud_proxy_account (id, environment, label, provider_account_id)
+    VALUES ('inventory', 'test', 'Live inventory', $1)`, [number])
+  try {
+    const response = await runtime.worker.fetch('/api/cloud-admin/view', { headers: { authorization: `Bearer ${adminKey}` } })
+    const text = await response.text()
+    expect(response.status).toBe(200)
+    expect(text.includes(number) || text.includes(number.replace(/\s/g, '')) || text.includes('publicKey')).toBe(false)
+    const { accounts: [account] } = JSON.parse(text)
+    expect(account.usageStatus).toBe('current')
+    expect(account.used).toBe(account.devices.length)
+    expect(account.limit).toBeGreaterThan(0)
+  } finally {
+    await runtime.sql(`DELETE FROM cloud_proxy_account WHERE id = 'inventory'`)
+  }
+})
+
+test('phone exits stay on their host and environment and never fall back on an old host', async () => {
+  const { phoneId } = await renter('Exit test')
+  const assign = (exitId: string | null) => runtime.worker.fetch(`/api/cloud-admin/phones/${phoneId}/exit`, {
+    method: 'PUT', headers: { authorization: `Bearer ${adminKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ exitId }),
+  })
+  await runtime.sql(`INSERT INTO cloud_proxy_account (id, environment, label, provider_account_id)
+    SELECT 'fleet', environment, 'Fleet', 'unused' FROM cloud_host WHERE slug = 'fake'`)
+  try {
+    await runtime.sql(`INSERT INTO cloud_host (slug, environment, address, slots, created_at)
+      SELECT 'other-exit-host', environment, address, slots, now() FROM cloud_host WHERE slug = 'fake'`)
+    const declare = ({ id, slug, unit }: { id: string; slug: string; unit: number }) => runtime.sql(`INSERT INTO cloud_exit (id, environment, host_slug, account_id, server, unit, is_default)
+      SELECT $1, environment, $2, 'fleet', 'us-nyc-wg-001', $3, true FROM cloud_host WHERE slug = 'fake'`, [id, slug, String(unit)])
+    await declare({ id: 'us', slug: 'fake', unit: 77 })
+    await declare({ id: 'other', slug: 'other-exit-host', unit: 77 })
+    await expect(declare({ id: 'duplicate', slug: 'fake', unit: 78 })).rejects.toThrow(/unique/i)
+    await expect(runtime.sql(`UPDATE cloud_proxy_account SET environment = 'elsewhere' WHERE id = 'fleet'`)).rejects.toThrow(/foreign key/i)
+    expect((await assign('us')).status).toBe(409)
+    await runtime.sql(`UPDATE cloud_phone SET host_slug = 'fake' WHERE cloud_phone_id = $1`, [phoneId])
+    expect((await assign('other')).status).toBe(409)
+    await expect(runtime.sql(`UPDATE cloud_phone SET exit_id = 'other' WHERE cloud_phone_id = $1`, [phoneId])).rejects.toThrow(/foreign key/i)
+    expect((await assign('us')).status).toBe(200)
+    await expect(runtime.sql(`DELETE FROM cloud_exit WHERE id = 'us'`)).rejects.toThrow(/foreign key/i)
+    expect(await (await assign(null)).json()).toEqual({ phoneId, exitId: null })
+    await runtime.sql(`UPDATE cloud_phone SET state = 'starting' WHERE cloud_phone_id = $1`, [phoneId])
+    await cron()
+    expect(host.phones.has(phoneId)).toBe(false)
+  } finally {
+    await runtime.sql('DELETE FROM cloud_phone WHERE cloud_phone_id = $1', [phoneId])
+    await runtime.sql(`DELETE FROM cloud_exit WHERE account_id = 'fleet'`)
+    await runtime.sql(`DELETE FROM cloud_proxy_account WHERE id = 'fleet'`)
+    await runtime.sql(`DELETE FROM cloud_host WHERE slug = 'other-exit-host'`)
+  }
+}, 60_000)
+
 test('a host runs as many phones as the slots it reports, and the admin view shows it full', async () => {
   const trio = await fakeHost('trio', { slots: 3 })
   await runtime.sql(`UPDATE cloud_host SET status = 'draining'`)

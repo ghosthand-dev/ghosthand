@@ -7,6 +7,7 @@
 //   bun scripts/cloud-host.ts enable mint
 //   bun scripts/cloud-host.ts remove mint     # refused while any phone is pinned to it
 //   bun scripts/cloud-host.ts phones          # every phone's state, host and first run
+//   bun scripts/cloud-host.ts exit cph_A mint-uk  # use default to reset
 //   bun scripts/cloud-host.ts restart mint cph_A cph_B   # boot these running phones on the host's
 //                                             # installed release; leases are kept (needs ~1 min)
 //
@@ -18,7 +19,7 @@ import { parseArgs } from 'node:util'
 const REQUEST_TIMEOUT_MS = 30_000
 /** A restart waits for every phone to stop and boot again. */
 const RESTART_TIMEOUT_MS = 6 * 60_000
-const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> | drain <slug> | enable <slug> | remove <slug> | phones | restart <slug> <phone>...'
+const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> | drain <slug> | enable <slug> | remove <slug> | phones | exit <phone> <exit-id|default> | restart <slug> <phone>...'
 
 type HostStatus = 'active' | 'draining'
 type HostView = { slug: string; address: string; slots: number; status: HostStatus; online: boolean; lastSeenAt: number | null; running: number; stopped: number }
@@ -101,6 +102,16 @@ switch (command) {
   case 'phones':
     console.log(JSON.stringify(await call('GET', '/phones'), null, 2))
     break
+  case 'exit': {
+    const id = positionals[2]
+    if (positionals.length !== 3 || !/^cph_[0-9A-Za-z_]+$/.test(target) || !id) {
+      console.error(USAGE)
+      process.exit(1)
+    }
+    await call('PUT', `/phones/${target}/exit`, { exitId: id === 'default' ? null : id })
+    console.log(`${target}: ${id} on next boot`)
+    break
+  }
   case 'restart': {
     const phones = positionals.slice(2)
     if (!target || !phones.length) {

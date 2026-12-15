@@ -1,10 +1,26 @@
 // The fleet rules as tables: placements of a stopped phone, and what each host report means
 // for a phone in each state.
 import { expect, test } from 'vitest'
-import { GRACE_MS, place, reconcile, type HostPhone, type HostSlot, type PlacedPhone, type Placement, type Step } from './scheduler.ts'
+import { GRACE_MS, bootExit, place, reconcile, type HostPhone, type HostSlot, type PlacedPhone, type Placement, type Step } from './scheduler.ts'
 
 const MIN = 60_000
 const NOW = 100 * MIN
+
+test('only an unconfigured legacy host can start without an explicit exit', () => {
+  const exits = [
+    { id: 'gb', unit: 78, server: 'gb-lon-wg-001', isDefault: false },
+    { id: 'us', unit: 77, server: 'us-nyc-wg-001', isDefault: true },
+  ]
+  const installed = exits.map(({ id, unit, server }) => ({ id, unit, relay: server, present: true }))
+  expect(bootExit({ override: null, exits, installed })).toBe('us')
+  expect(bootExit({ override: 'gb', exits, installed })).toBe('gb')
+  expect(bootExit({ override: null, exits: [], installed: undefined })).toBeUndefined()
+  for (const reports of [undefined, [], installed.slice(1), [{ ...installed[0], unit: 77 }], [{ ...installed[0], relay: 'us-nyc-wg-001' }], [{ ...installed[0], present: false }]]) {
+    expect(bootExit({ override: 'gb', exits, installed: reports })).toBeInstanceOf(Error)
+  }
+  expect(bootExit({ override: null, exits: [], installed })).toBeInstanceOf(Error)
+  expect(bootExit({ override: 'missing', exits, installed })).toBeInstanceOf(Error)
+})
 
 const online = (slug: string, slots: number): HostSlot => ({ slug, slots, online: true, active: true })
 const offline = (slug: string, slots: number): HostSlot => ({ slug, slots, online: false, active: true })

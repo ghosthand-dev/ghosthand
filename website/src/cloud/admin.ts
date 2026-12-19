@@ -16,7 +16,7 @@ import { z } from 'zod'
 import { getCallerUserId, getDb } from '../db.ts'
 import { captureException } from '../telemetry.ts'
 import { buildFleetView, fleetProblems, type FleetProblem, type FleetView, type HostProbe } from './admin-view.ts'
-import { hostAt, listFleetPhones, listHosts, readFleet, removeHost, restartPhones, setHost, setPhoneExit } from './fleet.ts'
+import { hostAt, listFleetPhones, listHosts, readFleet, removeHost, restartPhones, rollbackExit, setHost, setPhoneExit } from './fleet.ts'
 
 const HOST_SLUG = /^[a-z0-9-]{1,40}$/
 /** Shorter than the cron's poll timeout: an offline host must not hold the page. */
@@ -107,6 +107,16 @@ export const cloudAdminApp = new Spiceflow({ basePath: '/api/cloud-admin' })
       const result = await removeHost({ slug: params.slug })
       if (!result.ok) throw json({ message: result.detail }, { status: 409 })
       return { ok: true }
+    },
+  })
+  .route({
+    method: 'POST',
+    path: '/hosts/:slug/rollback-exit/:exitId',
+    detail: { hide: true },
+    handler: async ({ request, params }) => {
+      const result = await rollbackExit({ slug: params.slug, exitId: params.exitId, signal: request.signal })
+      if (result instanceof Error) throw json({ message: result.message }, { status: 409 })
+      return result
     },
   })
   // A host update: these running phones boot on its new release (cloud setup script, cloud-host.ts restart).

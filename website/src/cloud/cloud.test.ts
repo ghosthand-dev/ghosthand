@@ -5,6 +5,7 @@
 // The task test calls the real model (Vercel AI Gateway): run with `sigillo run -- pnpm test`.
 import { readFileSync } from 'node:fs'
 import type http from 'node:http'
+import pg from 'pg'
 import { ESCAPING_CATALOG_FILE, UNKNOWN_CATALOG_FILE, fakeHost as scriptedHost, tapByTextLines } from '@ghosthand/cloud/testing'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { mcpAccessToken, startTestRuntime } from '../test-runtime.ts'
@@ -489,8 +490,17 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
   await runtime.sql('UPDATE cloud_phone SET template = $2 WHERE cloud_phone_id = $1', [e.phoneId, DEFAULT_TEMPLATE])
 }, 120_000)
 
-test.skipIf(!process.env.MULLVAD_ACCOUNT_NUMBER)('admin inventory reads real provider devices without returning credentials', async () => {
-  const number = process.env.MULLVAD_ACCOUNT_NUMBER!
+// Opt in with a non-secret label. Only read test accounts, never a production or preview account.
+test.skipIf(!process.env.TEST_MULLVAD_LABEL)('admin inventory reads real provider devices without returning credentials', async () => {
+  if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to the database containing the test account.')
+  const source = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await source.connect()
+  const { rows } = await source.query<{ provider_account_id: string }>(
+    `SELECT provider_account_id FROM cloud_proxy_account WHERE environment = 'test' AND provider = 'mullvad' AND label = $1`,
+    [process.env.TEST_MULLVAD_LABEL],
+  ).finally(() => source.end())
+  const number = rows[0]?.provider_account_id
+  if (!number) throw new Error('No matching Mullvad account in the test environment.')
   await runtime.sql(`INSERT INTO cloud_proxy_account (id, environment, label, provider_account_id)
     VALUES ('inventory', 'test', 'Live inventory', $1)`, [number])
   try {
@@ -509,6 +519,9 @@ test.skipIf(!process.env.MULLVAD_ACCOUNT_NUMBER)('admin inventory reads real pro
 
 test('phone exits stay on their host and environment and never fall back on an old host', async () => {
   const { phoneId } = await renter('Exit test')
+  const rollback = () => runtime.worker.fetch('/api/cloud-admin/hosts/fake/rollback-exit/us', {
+    method: 'POST', headers: { authorization: `Bearer ${adminKey}` },
+  })
   const assign = (exitId: string | null) => runtime.worker.fetch(`/api/cloud-admin/phones/${phoneId}/exit`, {
     method: 'PUT', headers: { authorization: `Bearer ${adminKey}`, 'content-type': 'application/json' },
     body: JSON.stringify({ exitId }),
@@ -518,8 +531,8 @@ test('phone exits stay on their host and environment and never fall back on an o
   try {
     await runtime.sql(`INSERT INTO cloud_host (slug, environment, address, slots, created_at)
       SELECT 'other-exit-host', environment, address, slots, now() FROM cloud_host WHERE slug = 'fake'`)
-    const declare = ({ id, slug, unit }: { id: string; slug: string; unit: number }) => runtime.sql(`INSERT INTO cloud_exit (id, environment, host_slug, account_id, server, unit, is_default)
-      SELECT $1, environment, $2, 'fleet', 'us-nyc-wg-001', $3, true FROM cloud_host WHERE slug = 'fake'`, [id, slug, String(unit)])
+    const declare = ({ id, slug, unit, isDefault = true }: { id: string; slug: string; unit: number; isDefault?: boolean }) => runtime.sql(`INSERT INTO cloud_exit (id, environment, host_slug, account_id, server, unit, is_default)
+      SELECT $1, environment, $2, 'fleet', 'us-nyc-wg-001', $3, $4 FROM cloud_host WHERE slug = 'fake'`, [id, slug, String(unit), String(isDefault)])
     await declare({ id: 'us', slug: 'fake', unit: 77 })
     await declare({ id: 'other', slug: 'other-exit-host', unit: 77 })
     await expect(declare({ id: 'duplicate', slug: 'fake', unit: 78 })).rejects.toThrow(/unique/i)
@@ -529,12 +542,26 @@ test('phone exits stay on their host and environment and never fall back on an o
     expect((await assign('other')).status).toBe(409)
     await expect(runtime.sql(`UPDATE cloud_phone SET exit_id = 'other' WHERE cloud_phone_id = $1`, [phoneId])).rejects.toThrow(/foreign key/i)
     expect((await assign('us')).status).toBe(200)
+    expect((await rollback()).status).toBe(409)
     await expect(runtime.sql(`DELETE FROM cloud_exit WHERE id = 'us'`)).rejects.toThrow(/foreign key/i)
     expect(await (await assign(null)).json()).toEqual({ phoneId, exitId: null })
     await runtime.sql(`UPDATE cloud_phone SET state = 'starting' WHERE cloud_phone_id = $1`, [phoneId])
     await cron()
     expect(host.phones.has(phoneId)).toBe(false)
+    await declare({ id: 'second', slug: 'fake', unit: 78, isDefault: false })
+    expect((await rollback()).status).toBe(409)
+    await runtime.sql(`DELETE FROM cloud_exit WHERE id = 'second'`)
+    host.down = true
+    try {
+      expect((await rollback()).status).toBe(409)
+    } finally {
+      host.down = false
+    }
+    expect((await rollback()).status).toBe(200)
+    await cron()
+    expect(host.phones.has(phoneId)).toBe(true)
   } finally {
+    host.phones.delete(phoneId)
     await runtime.sql('DELETE FROM cloud_phone WHERE cloud_phone_id = $1', [phoneId])
     await runtime.sql(`DELETE FROM cloud_exit WHERE account_id = 'fleet'`)
     await runtime.sql(`DELETE FROM cloud_proxy_account WHERE id = 'fleet'`)

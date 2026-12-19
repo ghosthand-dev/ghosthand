@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util'
 const REQUEST_TIMEOUT_MS = 30_000
 /** A restart waits for every phone to stop and boot again. */
 const RESTART_TIMEOUT_MS = 6 * 60_000
-const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> | drain <slug> | enable <slug> | remove <slug> | phones | exit <phone> <exit-id|default> | restart <slug> <phone>...'
+const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> | drain <slug> | enable <slug> | remove <slug> | phones | exit <phone> <exit-id|default> | rollback-exit <slug> <exit-id> | restart <slug> <phone>...'
 
 type HostStatus = 'active' | 'draining'
 type HostView = { slug: string; address: string; slots: number; status: HostStatus; online: boolean; lastSeenAt: number | null; running: number; stopped: number }
@@ -110,6 +110,16 @@ switch (command) {
     }
     await call('PUT', `/phones/${target}/exit`, { exitId: id === 'default' ? null : id })
     console.log(`${target}: ${id} on next boot`)
+    break
+  }
+  case 'rollback-exit': {
+    const id = positionals[2]
+    if (positionals.length !== 3 || ![target, id].every(value => /^[a-z0-9-]{1,40}$/.test(value))) {
+      console.error(USAGE)
+      process.exit(1)
+    }
+    await call('POST', `/hosts/${target}/rollback-exit/${id}`)
+    console.log(`${target}: removed ${id}. No host or provider changes.`)
     break
   }
   case 'restart': {

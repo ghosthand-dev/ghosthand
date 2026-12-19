@@ -469,13 +469,16 @@ async function step({ db, row, hostRow, status, signal }: {
     override: row.exitId, installed: status.exits,
     exits: await db.query.cloudExit.findMany({ where: { hostSlug: hostRow.slug } }),
   }) : undefined
-  if (exitId instanceof Error) return { error: exitId.message }
+  if (exitId instanceof Error) {
+    captureException(exitId, { tags: { handler: 'cloud.bootExit', host: hostRow.slug, phone: phoneId } })
+    return { error: exitId.message }
+  }
   const result = next.call === 'start'
     ? await client.start({ phoneId, template: row.template, create: row.firstRunAt === null, exitId, signal })
     : await client.stop({ phoneId, signal })
   if (result instanceof Error) {
-    // 409: the host is busy with this phone (another advance got there first).
-    if (result.status !== HTTP_CONFLICT) captureException(result, { tags: { handler: `cloud.${next.call}` } })
+    // A targeted start can also return 409 if its exit changed after the status check.
+    if (result.status !== HTTP_CONFLICT || exitId) captureException(result, { tags: { handler: `cloud.${next.call}` } })
     return { error: result.message }
   }
   if (next.call === 'start') trackEvent('cloud_phone_started', { org_id: row.orgId, cloud_phone_id: phoneId })
@@ -537,6 +540,29 @@ export async function removeHost({ slug }: { slug: string }): Promise<{ ok: true
   }
   await db.delete(host).where(orm.and(orm.eq(host.slug, slug), orm.eq(host.environment, environment())))
   return { ok: true }
+}
+
+/** Undo the first declaration only while the host still serves its legacy route. */
+export async function rollbackExit({ slug, exitId, signal }: { slug: string; exitId: string; signal: AbortSignal }) {
+  const db = getDb()
+  const scope = environment()
+  const row = await db.query.cloudHost.findFirst({ where: { slug, environment: scope } })
+  if (!row) return new Error('Host not found in this environment.')
+  const status = await hostAt(row.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_MS)]) })
+  if (status instanceof Error || status.host !== slug || status.exits !== undefined) return new Error('Cannot confirm a live legacy host. Keep the declaration and repair setup.')
+  return db.transaction(async (tx) => {
+    // Serialize with cloud-exits.ts declare. The row lock also excludes new phone assignments.
+    await tx.execute(orm.sql`select pg_advisory_xact_lock(hashtext('cloud-exits'), hashtext(${scope}))`)
+    const exit = schema.cloudExit
+    const rows = await tx.select().from(exit).where(orm.and(orm.eq(exit.hostSlug, slug), orm.eq(exit.environment, scope))).for('update')
+    const first = rows[0]
+    if (rows.length !== 1 || !first || first.id !== exitId || !first.isDefault || first.unit !== 77) {
+      return new Error('Only the first and sole default exit can be rolled back.')
+    }
+    if (await tx.query.cloudPhone.findFirst({ where: { exitId } })) return new Error('Clear phone overrides first.')
+    await tx.delete(exit).where(orm.eq(exit.id, exitId))
+    return { ok: true }
+  })
 }
 
 /** Changes the desired exit only. A running phone keeps its route until its next boot. */

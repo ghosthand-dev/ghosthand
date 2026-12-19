@@ -251,6 +251,9 @@ host Mac ──> the phone
   phone template on every host, and restarts phones still on an older release through
   `POST /api/cloud-admin/hosts/<slug>/restart` (leases kept; agents get "restarting, retry").
   Never set up a host by hand; read `cloud/cloud/AGENTS.md` first.
+- **Files between host Macs go host to host** (phone templates included, over their LAN). Never
+  relay or stage them through Tommy's main Mac, not even as a fallback: it only sends commands.
+  No direct path between the two hosts: stop and ask.
 - **Phones never move.** `cloud_phone.host_slug` is set at the first start and never changed; a
   host with phones cannot be deleted. An offline host makes acquire fail at once ("its machine
   is offline"); a host that lost a phone that ran (`first_run_at` set) is a lost phone, never a

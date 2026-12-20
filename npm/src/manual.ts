@@ -144,10 +144,14 @@ export const TAP_DETAILS = dedent`
     (Settings > Accessibility > Touch > AssistiveTouch > Always Show Menu off).
   - App Store can show Resume while downloading. Check download/installation state
     before repeating taps; an unchanged label does not prove the click failed.
-  - Each press lasts 220...260 ms. Double taps have a 100...150 ms release-to-press gap,
-    with no pointer movement between clicks. Use double-tap to select a word or zoom
-    supported content, triple-tap to select a paragraph; app behavior varies. It is
-    not a VoiceOver gesture or a side-button purchase confirmation.
+  - Each press lasts 220...260 ms. --count 2 is a double tap (select a word, zoom
+    supported content), --count 3 a triple tap (select a paragraph); app behavior varies.
+    Taps are 100...150 ms apart (release to press), with no pointer movement between them.
+    It is not a VoiceOver gesture or a side-button purchase confirmation.
+  - Gestures that count fast taps (e.g. 10 taps, each within 0.4 s): --count 10
+    --interval 150. One command sends them all; separate tap commands are too slow
+    (each waits for the screen). --interval is from one press start to the next; a
+    press lasts at most half of it.
   - Long press (context menus, previews): \`ghosthand hold\`. Move an item after a long
     press: \`ghosthand hold-drag\`.
   First use: pair the Mac from iPhone Settings > Bluetooth (tap the Mac's name, then

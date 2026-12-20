@@ -98,7 +98,7 @@ control itself, read from the screenshot.
 ### Weather location prompt
 
 **Tapping the Weather widget opens a location prompt that capture hides.** Normal taps on Don't
-Allow are ignored. A `double-tap` on Don't Allow closed it; so did `lock` followed by `unlock`.
+Allow are ignored. A double tap (`tap --count 2`) on Don't Allow closed it; so did `lock` followed by `unlock`.
 Do not use the Weather widget as a harmless test target.
 
 ### Apple two-factor code alert

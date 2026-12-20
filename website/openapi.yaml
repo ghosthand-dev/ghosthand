@@ -683,6 +683,12 @@ paths:
         pixels, `language`) and taps the center of the matching line: a line equal to `text`
         (case-insensitive) wins over lines that only contain it. Several matches fail with a
         numbered list, top to bottom; pick one with `index`.
+
+        `count` taps the same point several times in one input: 2 is a double tap (select a
+        word, zoom), 3 a triple tap (select a paragraph), more for gestures that count fast
+        taps. Without `intervalMs` taps are 100...150 ms apart (release to press). With it,
+        each press starts `intervalMs` after the previous one, and a press lasts at most half
+        of it. The text is found once, and the screen settles once, after the last tap.
       x-holocron:
         href: /api/tap
         metadata:
@@ -694,6 +700,7 @@ paths:
           source: |
             ghosthand tap -l 42 207 448 --screenshot after.png
             ghosthand tap -l 42 --text General --wait-text About
+            ghosthand tap -l 42 320 795 --count 10 --interval 150
         - lang: bash
           label: Socket
           source: |
@@ -722,64 +729,10 @@ paths:
                 value: { text: General }
               Second match:
                 value: { text: Wi-Fi, index: 2 }
-      responses:
-        '200':
-          $ref: '#/components/responses/Action'
-        default:
-          $ref: '#/components/responses/Problem'
-  /v1/leases/{lease}/double-tap:
-    post:
-      operationId: doubleTap
-      tags: [Input]
-      summary: Double tap
-      description: |
-        Two mouse clicks at one point, with 220...260 ms presses and a 100...150 ms
-        release-to-press gap. Select a word or zoom supported content. App behavior
-        varies; this is not a VoiceOver gesture or a side-button confirmation.
-        With text, resolve the matching OCR line once before both clicks.
-      parameters:
-        - $ref: '#/components/parameters/Lease'
-        - $ref: '#/components/parameters/Scale'
-        - $ref: '#/components/parameters/Language'
-        - $ref: '#/components/parameters/WaitText'
-        - $ref: '#/components/parameters/TimeoutMs'
-        - $ref: '#/components/parameters/Screenshot'
-        - $ref: '#/components/parameters/Screentext'
-        - $ref: '#/components/parameters/Fast'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TapRequest'
-      responses:
-        '200':
-          $ref: '#/components/responses/Action'
-        default:
-          $ref: '#/components/responses/Problem'
-  /v1/leases/{lease}/triple-tap:
-    post:
-      operationId: tripleTap
-      tags: [Input]
-      summary: Triple tap
-      description: |
-        Three mouse clicks at one point, timed like `double-tap`. Selects a paragraph or
-        line in text views that support it. With text, resolve the OCR line once before the clicks.
-      parameters:
-        - $ref: '#/components/parameters/Lease'
-        - $ref: '#/components/parameters/Scale'
-        - $ref: '#/components/parameters/Language'
-        - $ref: '#/components/parameters/WaitText'
-        - $ref: '#/components/parameters/TimeoutMs'
-        - $ref: '#/components/parameters/Screenshot'
-        - $ref: '#/components/parameters/Screentext'
-        - $ref: '#/components/parameters/Fast'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TapRequest'
+              Double tap:
+                value: { x: 207, y: 448, count: 2 }
+              Ten fast taps:
+                value: { x: 320, y: 795, count: 10, intervalMs: 150 }
       responses:
         '200':
           $ref: '#/components/responses/Action'
@@ -3333,10 +3286,44 @@ components:
           description: Distance from the top edge, in the request's `scale` space (screen points by default)
           examples: [448]
     TapRequest:
-      description: Either a point (`x` and `y`) or a `text` to find with OCR. Other combinations are rejected.
+      description: Either a point (`x` and `y`) or a `text` to find with OCR, plus an optional `count` and `intervalMs`. Other combinations are rejected.
       oneOf:
-        - $ref: '#/components/schemas/Point'
+        - $ref: '#/components/schemas/TapPoint'
         - $ref: '#/components/schemas/TapText'
+    TapPoint:
+      type: object
+      title: Point
+      description: Tap a point of the screenshot
+      additionalProperties: false
+      required: [x, y]
+      properties:
+        x:
+          type: number
+          minimum: 0
+          description: Distance from the left edge, in the request's `scale` space (screen points by default)
+          examples: [207]
+        y:
+          type: number
+          minimum: 0
+          description: Distance from the top edge, in the request's `scale` space (screen points by default)
+          examples: [448]
+        count:
+          $ref: '#/components/schemas/TapCount'
+        intervalMs:
+          $ref: '#/components/schemas/TapInterval'
+    TapCount:
+      type: integer
+      default: 1
+      minimum: 1
+      maximum: 20
+      description: Taps at the same point. 2 is a double tap, 3 a triple tap.
+    TapInterval:
+      type: number
+      minimum: 100
+      maximum: 1000
+      description: >-
+        With `count`: ms from one press start to the next; a press lasts at most half of it.
+        Default: a double tap's rhythm, 100...150 ms from release to press.
     PhoneSwipeRequest:
       type: object
       additionalProperties: false
@@ -3388,6 +3375,10 @@ components:
           type: integer
           minimum: 1
           description: The nth match, top to bottom (1-based). Needed when several lines match.
+        count:
+          $ref: '#/components/schemas/TapCount'
+        intervalMs:
+          $ref: '#/components/schemas/TapInterval'
     SwipeRequest:
       type: object
       additionalProperties: false

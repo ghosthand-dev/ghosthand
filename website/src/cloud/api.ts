@@ -51,6 +51,9 @@ const MAX_SCROLL_TICKS = 1_000
 const MIN_HOLD_MS = 100
 const MIN_SWIPE_MS = 16
 const MAX_GESTURE_MS = 10_000
+const MAX_TAPS = 20
+const MIN_TAP_INTERVAL_MS = 100
+const MAX_TAP_INTERVAL_MS = 1_000
 const KEEPALIVE_MS = 15_000
 const MAX_NAME_LENGTH = 100
 /** The phone takes points up to, not at, its far edges. */
@@ -379,15 +382,20 @@ function screenPoint(phone: Phone, point: Point): Point | CloudProblem {
   return { x: Math.min(point.x / sx, screen.width - EDGE_INSET), y: Math.min(point.y / sy, screen.height - EDGE_INSET) }
 }
 
-export type TapInput = ({ x: number; y: number } | { text: string; index?: number }) & { clicks?: 1 | 2 | 3; holdMs?: number }
+export type TapInput = ({ x: number; y: number } | { text: string; index?: number }) & { count?: number; intervalMs?: number; holdMs?: number }
 
 /** Points in messages, as the daemon prints them (`Int()`). */
 const pointLabel = ({ x, y }: Point) => `${Math.trunc(x)},${Math.trunc(y)}`
 
-export async function tap(ctx: Ctx, { lease, command, request, after }: { lease: string; command: 'tap' | 'double-tap' | 'triple-tap' | 'hold'; request: TapInput; after: After }) {
+export async function tap(ctx: Ctx, { lease, command, request, after }: { lease: string; command: 'tap' | 'hold'; request: TapInput; after: After }) {
   const holdMs = command === 'hold' ? request.holdMs ?? DEFAULT_HOLD_MS : undefined
   if (holdMs !== undefined && !(holdMs >= MIN_HOLD_MS && holdMs <= MAX_GESTURE_MS)) {
     return new CloudProblem('invalid-request', `durationMs must be between ${MIN_HOLD_MS} and ${MAX_GESTURE_MS}`)
+  }
+  const { count = 1, intervalMs } = request
+  if (!(Number.isInteger(count) && count >= 1 && count <= MAX_TAPS)) return new CloudProblem('invalid-request', `count must be between 1 and ${MAX_TAPS}`)
+  if (intervalMs !== undefined && !(intervalMs >= MIN_TAP_INTERVAL_MS && intervalMs <= MAX_TAP_INTERVAL_MS)) {
+    return new CloudProblem('invalid-request', `intervalMs must be between ${MIN_TAP_INTERVAL_MS} and ${MAX_TAP_INTERVAL_MS}`)
   }
   return input(ctx, {
     lease, command, after,
@@ -408,9 +416,8 @@ export async function tap(ctx: Ctx, { lease, command, request, after }: { lease:
       if (holdMs !== undefined) {
         return { input: { kind: 'hold', x, y, ms: holdMs }, message: `held ${pointLabel(point!)} for ${Math.trunc(holdMs)} ms`, logs }
       }
-      if (command === 'double-tap') return { input: { kind: 'tap', x, y, clicks: 2 }, message: `double-tapped ${pointLabel(point!)}`, logs }
-      if (command === 'triple-tap') return { input: { kind: 'tap', x, y, clicks: 3 }, message: `triple-tapped ${pointLabel(point!)}`, logs }
-      return { input: { kind: 'tap', x, y }, message: `tapped ${pointLabel(point!)}`, logs }
+      const times = count === 1 ? '' : ` ${count} times${intervalMs === undefined ? '' : `, ${Math.trunc(intervalMs)} ms apart`}`
+      return { input: { kind: 'tap', x, y, count, intervalMs }, message: `tapped ${pointLabel(point!)}${times}`, logs }
     },
   })
 }
@@ -758,7 +765,11 @@ export async function startTask(ctx: Ctx, { lease, prompt, task }: { lease: stri
 // ── HTTP: the daemon routes under /macs/cloud/v1 ──
 
 const pointSchema = z.object({ x: z.number().min(0), y: z.number().min(0) })
-const tapSchema = z.union([pointSchema.strict(), z.object({ text: z.string().min(1), index: z.number().int().min(1).optional() }).strict()])
+const tapsSchema = { count: z.number().optional(), intervalMs: z.number().optional() }
+const tapSchema = z.union([
+  pointSchema.extend(tapsSchema).strict(),
+  z.object({ text: z.string().min(1), index: z.number().int().min(1).optional(), ...tapsSchema }).strict(),
+])
 const holdSchema = z.union([
   pointSchema.extend({ durationMs: z.number().min(MIN_HOLD_MS).max(MAX_GESTURE_MS).optional() }).strict(),
   z.object({ text: z.string().min(1), index: z.number().int().min(1).optional(), durationMs: z.number().min(MIN_HOLD_MS).max(MAX_GESTURE_MS).optional() }).strict(),
@@ -841,10 +852,6 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
     screenText(ctx, { lease: params.lease, settle: boolParam(query.get('settle')), language: after.language, waitText: after.waitText, timeoutMs: after.timeoutMs }),
   'POST /v1/leases/{lease}/tap': ({ ctx, request, params, after }) =>
     inputRoute({ request, schema: tapSchema, run: (body) => tap(ctx, { lease: params.lease, command: 'tap', request: body, after }) }),
-  'POST /v1/leases/{lease}/double-tap': ({ ctx, request, params, after }) =>
-    inputRoute({ request, schema: tapSchema, run: (body) => tap(ctx, { lease: params.lease, command: 'double-tap', request: body, after }) }),
-  'POST /v1/leases/{lease}/triple-tap': ({ ctx, request, params, after }) =>
-    inputRoute({ request, schema: tapSchema, run: (body) => tap(ctx, { lease: params.lease, command: 'triple-tap', request: body, after }) }),
   'POST /v1/leases/{lease}/hold': ({ ctx, request, params, after }) =>
     inputRoute({ request, schema: holdSchema, run: ({ durationMs, ...body }) => tap(ctx, { lease: params.lease, command: 'hold', request: { ...body, holdMs: durationMs }, after }) }),
   'POST /v1/leases/{lease}/swipe': ({ ctx, request, params, after }) =>

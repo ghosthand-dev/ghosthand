@@ -332,6 +332,8 @@ cli
   .usage('tap <x> <y> | tap --text <text>')
   .option('--text <text>', OPTION_HELP.tapText)
   .option('--index <n>', OPTION_HELP.index)
+  .option('--count <n>', 'Taps at the same point, 1-20 (default: 1). 2 is a double tap, 3 a triple tap')
+  .option('--interval <ms>', 'With --count: ms from one press start to the next, 100-1000 (default: a double tap\'s rhythm, ~360)')
   .option('--language <tag>', OPTION_HELP.language)
   .option('--screenshot [path]', OPTION_HELP.screenshot)
   .option('--screentext', OPTION_HELP.screentext)
@@ -341,58 +343,16 @@ cli
   .option('--timeout-ms <ms>', OPTION_HELP.timeoutMs)
   .example('ghosthand tap -l 42 207 448 --screenshot after.png')
   .example('ghosthand tap -l 42 --text "General" --screentext')
+  .example('ghosthand tap -l 42 120 300 --count 2 --screenshot after.png  # double tap: select a word')
+  .example('ghosthand tap -l 42 320 795 --count 10 --interval 150  # 10 fast taps (a debug menu)')
   .action(async (x, y, options) => {
-    const body = tapTarget({ name: 'tap', x, y, text: options.text, index: options.index })
+    const body: T.TapRequest = {
+      ...tapTarget({ name: 'tap', x, y, text: options.text, index: options.index }),
+      count: wholeNumber({ raw: options.count, flag: 'count' }),
+      intervalMs: number({ raw: options.interval, flag: 'interval' }),
+    }
     const { client, lease } = await leaseClient()
     await printAction({ call: api.tap({ client, path: { lease }, query: after(options), body, ...streamed }), options })
-  })
-
-cli
-  .command('double-tap [x] [y]', dedent`
-    Double tap at screenshot coordinates or on text found by OCR, via the AssistiveTouch mouse pointer
-
-    ${TAP_DETAILS}
-  `)
-  .usage('double-tap <x> <y> | double-tap --text <text>')
-  .option('--text <text>', OPTION_HELP.tapText)
-  .option('--index <n>', OPTION_HELP.index)
-  .option('--language <tag>', OPTION_HELP.language)
-  .option('--screenshot [path]', OPTION_HELP.screenshot)
-  .option('--screentext', OPTION_HELP.screentext)
-  .option('--fast', OPTION_HELP.fast)
-  .option('--scale <n>', OPTION_HELP.scale)
-  .option('--wait-text <text>', OPTION_HELP.waitText)
-  .option('--timeout-ms <ms>', OPTION_HELP.timeoutMs)
-  .example('ghosthand double-tap -l 42 207 448 --screenshot after.png')
-  .example('ghosthand double-tap -l 42 --text "General" --screentext')
-  .action(async (x, y, options) => {
-    const body = tapTarget({ name: 'double-tap', x, y, text: options.text, index: options.index })
-    const { client, lease } = await leaseClient()
-    await printAction({ call: api.doubleTap({ client, path: { lease }, query: after(options), body, ...streamed }), options })
-  })
-
-cli
-  .command('triple-tap [x] [y]', dedent`
-    Triple tap at screenshot coordinates or on text found by OCR, via the AssistiveTouch mouse pointer
-
-    ${TAP_DETAILS}
-  `)
-  .usage('triple-tap <x> <y> | triple-tap --text <text>')
-  .option('--text <text>', OPTION_HELP.tapText)
-  .option('--index <n>', OPTION_HELP.index)
-  .option('--language <tag>', OPTION_HELP.language)
-  .option('--screenshot [path]', OPTION_HELP.screenshot)
-  .option('--screentext', OPTION_HELP.screentext)
-  .option('--fast', OPTION_HELP.fast)
-  .option('--scale <n>', OPTION_HELP.scale)
-  .option('--wait-text <text>', OPTION_HELP.waitText)
-  .option('--timeout-ms <ms>', OPTION_HELP.timeoutMs)
-  .example('ghosthand triple-tap -l 42 207 448 --screenshot after.png')
-  .example('ghosthand triple-tap -l 42 --text "General" --screentext')
-  .action(async (x, y, options) => {
-    const body = tapTarget({ name: 'triple-tap', x, y, text: options.text, index: options.index })
-    const { client, lease } = await leaseClient()
-    await printAction({ call: api.tripleTap({ client, path: { lease }, query: after(options), body, ...streamed }), options })
   })
 
 cli

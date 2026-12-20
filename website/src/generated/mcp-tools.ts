@@ -45,38 +45,10 @@ export type McpToolArgs = {
     "waitText"?: string
   }
   "tap": {
+    "count"?: number
     "fast"?: boolean
     "index"?: number
-    "language"?: string
-    "lease": string
-    "mac"?: string
-    "scale"?: number
-    "screenshot"?: boolean
-    "screentext"?: boolean
-    "text"?: string
-    "timeoutMs"?: number
-    "waitText"?: string
-    "x"?: number
-    "y"?: number
-  }
-  "double-tap": {
-    "fast"?: boolean
-    "index"?: number
-    "language"?: string
-    "lease": string
-    "mac"?: string
-    "scale"?: number
-    "screenshot"?: boolean
-    "screentext"?: boolean
-    "text"?: string
-    "timeoutMs"?: number
-    "waitText"?: string
-    "x"?: number
-    "y"?: number
-  }
-  "triple-tap": {
-    "fast"?: boolean
-    "index"?: number
+    "intervalMs"?: number
     "language"?: string
     "lease": string
     "mac"?: string

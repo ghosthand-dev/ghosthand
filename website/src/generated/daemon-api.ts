@@ -307,52 +307,14 @@ export interface paths {
          *     pixels, `language`) and taps the center of the matching line: a line equal to `text`
          *     (case-insensitive) wins over lines that only contain it. Several matches fail with a
          *     numbered list, top to bottom; pick one with `index`.
+         *
+         *     `count` taps the same point several times in one input: 2 is a double tap (select a
+         *     word, zoom), 3 a triple tap (select a paragraph), more for gestures that count fast
+         *     taps. Without `intervalMs` taps are 100...150 ms apart (release to press). With it,
+         *     each press starts `intervalMs` after the previous one, and a press lasts at most half
+         *     of it. The text is found once, and the screen settles once, after the last tap.
          */
         post: operations["tap"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/leases/{lease}/double-tap": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Double tap
-         * @description Two mouse clicks at one point, with 220...260 ms presses and a 100...150 ms
-         *     release-to-press gap. Select a word or zoom supported content. App behavior
-         *     varies; this is not a VoiceOver gesture or a side-button confirmation.
-         *     With text, resolve the matching OCR line once before both clicks.
-         */
-        post: operations["doubleTap"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/leases/{lease}/triple-tap": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Triple tap
-         * @description Three mouse clicks at one point, timed like `double-tap`. Selects a paragraph or
-         *     line in text views that support it. With text, resolve the OCR line once before the clicks.
-         */
-        post: operations["tripleTap"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1826,8 +1788,33 @@ export interface components {
              */
             y: number;
         };
-        /** @description Either a point (`x` and `y`) or a `text` to find with OCR. Other combinations are rejected. */
-        TapRequest: components["schemas"]["Point"] | components["schemas"]["TapText"];
+        /** @description Either a point (`x` and `y`) or a `text` to find with OCR, plus an optional `count` and `intervalMs`. Other combinations are rejected. */
+        TapRequest: components["schemas"]["TapPoint"] | components["schemas"]["TapText"];
+        /**
+         * Point
+         * @description Tap a point of the screenshot
+         */
+        TapPoint: {
+            /**
+             * @description Distance from the left edge, in the request's `scale` space (screen points by default)
+             * @example 207
+             */
+            x: number;
+            /**
+             * @description Distance from the top edge, in the request's `scale` space (screen points by default)
+             * @example 448
+             */
+            y: number;
+            count?: components["schemas"]["TapCount"];
+            intervalMs?: components["schemas"]["TapInterval"];
+        };
+        /**
+         * @description Taps at the same point. 2 is a double tap, 3 a triple tap.
+         * @default 1
+         */
+        TapCount: number;
+        /** @description With `count`: ms from one press start to the next; a press lasts at most half of it. Default: a double tap's rhythm, 100...150 ms from release to press. */
+        TapInterval: number;
         PhoneSwipeRequest: {
             /** @description Where the drag starts */
             from: components["schemas"]["ScreenFraction"];
@@ -1864,6 +1851,8 @@ export interface components {
             text: string;
             /** @description The nth match, top to bottom (1-based). Needed when several lines match. */
             index?: number;
+            count?: components["schemas"]["TapCount"];
+            intervalMs?: components["schemas"]["TapInterval"];
         };
         SwipeRequest: {
             /** @description Where the drag starts */
@@ -2748,124 +2737,6 @@ export interface operations {
         };
     };
     tap: {
-        parameters: {
-            query?: {
-                /**
-                 * @description Coordinate space of images and points, as a fraction of the native screen pixels.
-                 *     Default: screen points (1/2 on @2x iPhones, 1/3 on @3x), e.g. 414x896 on an iPhone XR
-                 *     instead of 828x1792. Points keep UI text readable for vision models at about a third
-                 *     of the tokens, and stay under every model's resize limit, so coordinates the model
-                 *     reads from the image are the ones to send. Use 1 for native pixels.
-                 */
-                scale?: components["parameters"]["Scale"];
-                /** @description OCR language, a BCP 47 tag (e.g. it-IT). English en-US is always included. */
-                language?: components["parameters"]["Language"];
-                /**
-                 * @description After the input, read the screen with OCR every 150 ms until a line contains this
-                 *     text (case-insensitive). On timeout it fails with `wait-text-timeout`: the input was
-                 *     sent and is never repeated.
-                 */
-                waitText?: components["parameters"]["WaitText"];
-                /** @description Deadline of `waitText`, counted from the end of the input. Needs `waitText`. */
-                timeoutMs?: components["parameters"]["TimeoutMs"];
-                /**
-                 * @description After the input (and `waitText`), wait until the screen is still, then return its image
-                 *     in `screenshot` of the result, in the `scale` space.
-                 */
-                screenshot?: components["parameters"]["Screenshot"];
-                /**
-                 * @description After the input (and `waitText`), wait until the screen is still, then return its OCR
-                 *     text in `screen` of the result. OCR runs on the native frame, boxes are in the `scale`
-                 *     space. With `screenshot`, both come from the same frame.
-                 */
-                screentext?: components["parameters"]["Screentext"];
-                /**
-                 * @description With `screenshot` or `screentext`: return the first still frame. Skips the wait (until
-                 *     1.5 s after a tap, hold or swipe that changed little of the screen) for a dialog that
-                 *     comes late, e.g. a permission alert. Faster, but such a dialog can be missing.
-                 */
-                fast?: components["parameters"]["Fast"];
-            };
-            header?: never;
-            path: {
-                /**
-                 * @description Lease id from `POST /v1/leases`. Unknown, expired, released or taken with `force` gives `lease-invalid`.
-                 * @example 42
-                 */
-                lease: components["parameters"]["Lease"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TapRequest"];
-            };
-        };
-        responses: {
-            200: components["responses"]["Action"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    doubleTap: {
-        parameters: {
-            query?: {
-                /**
-                 * @description Coordinate space of images and points, as a fraction of the native screen pixels.
-                 *     Default: screen points (1/2 on @2x iPhones, 1/3 on @3x), e.g. 414x896 on an iPhone XR
-                 *     instead of 828x1792. Points keep UI text readable for vision models at about a third
-                 *     of the tokens, and stay under every model's resize limit, so coordinates the model
-                 *     reads from the image are the ones to send. Use 1 for native pixels.
-                 */
-                scale?: components["parameters"]["Scale"];
-                /** @description OCR language, a BCP 47 tag (e.g. it-IT). English en-US is always included. */
-                language?: components["parameters"]["Language"];
-                /**
-                 * @description After the input, read the screen with OCR every 150 ms until a line contains this
-                 *     text (case-insensitive). On timeout it fails with `wait-text-timeout`: the input was
-                 *     sent and is never repeated.
-                 */
-                waitText?: components["parameters"]["WaitText"];
-                /** @description Deadline of `waitText`, counted from the end of the input. Needs `waitText`. */
-                timeoutMs?: components["parameters"]["TimeoutMs"];
-                /**
-                 * @description After the input (and `waitText`), wait until the screen is still, then return its image
-                 *     in `screenshot` of the result, in the `scale` space.
-                 */
-                screenshot?: components["parameters"]["Screenshot"];
-                /**
-                 * @description After the input (and `waitText`), wait until the screen is still, then return its OCR
-                 *     text in `screen` of the result. OCR runs on the native frame, boxes are in the `scale`
-                 *     space. With `screenshot`, both come from the same frame.
-                 */
-                screentext?: components["parameters"]["Screentext"];
-                /**
-                 * @description With `screenshot` or `screentext`: return the first still frame. Skips the wait (until
-                 *     1.5 s after a tap, hold or swipe that changed little of the screen) for a dialog that
-                 *     comes late, e.g. a permission alert. Faster, but such a dialog can be missing.
-                 */
-                fast?: components["parameters"]["Fast"];
-            };
-            header?: never;
-            path: {
-                /**
-                 * @description Lease id from `POST /v1/leases`. Unknown, expired, released or taken with `force` gives `lease-invalid`.
-                 * @example 42
-                 */
-                lease: components["parameters"]["Lease"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TapRequest"];
-            };
-        };
-        responses: {
-            200: components["responses"]["Action"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    tripleTap: {
         parameters: {
             query?: {
                 /**

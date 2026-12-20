@@ -222,20 +222,28 @@ ghosthand type "on my way" --enter --screentext
 
 See [Agent feedback loop](#agent-feedback-loop) for the rules the agent follows.
 
-**Double tap** selects words and zooms content in apps that support it. It sends two
-mouse clicks at one position, not a VoiceOver gesture or a side-button confirmation.
-Each press lasts 220...260 ms, and the gap between a release and the next press is
-100...150 ms. Single taps use the same press duration. [Apple's text-selection guide](https://support.apple.com/guide/iphone/select-cut-copy-and-paste-text-iph1a9cae52c/ios)
+**Double tap** with `--count 2` selects words and zooms content in apps that support it.
+It sends two mouse clicks at one position, not a VoiceOver gesture or a side-button
+confirmation. Each press lasts 220...260 ms, and the gap between a release and the next
+press is 100...150 ms. `--count 3` selects a paragraph. [Apple's text-selection guide](https://support.apple.com/guide/iphone/select-cut-copy-and-paste-text-iph1a9cae52c/ios)
 describes double-tap word selection.
 
 ```bash
-ghosthand double-tap -l 42 120 300 --screenshot after.png
-ghosthand double-tap -l 42 --text "example" --screentext
+ghosthand tap -l 42 120 300 --count 2 --screenshot after.png
+ghosthand tap -l 42 --text "example" --count 3 --screentext
 ```
 
-The same action is the MCP tool `double-tap` and HTTP route
-`POST /v1/leases/{lease}/double-tap`, with the same arguments as `tap`. `triple-tap`
-sends three clicks with the same timing, to select a paragraph.
+**Fast taps** for gestures that count them, like a debug menu behind 10 quick taps:
+`--interval` is the time from one press start to the next, 100...1000 ms. All taps go
+out in one command, so the screen settles only after the last one. Separate `tap`
+commands are too slow for this.
+
+```bash
+ghosthand tap -l 42 320 795 --count 10 --interval 150
+```
+
+The MCP tool `tap` and the HTTP route `POST /v1/leases/{lease}/tap` take the same
+`count` and `intervalMs`.
 
 **Hold** is a long press. The button goes down, stays still for `--duration` (default
 1000 ms), then goes up. It opens context menus, Home Screen icon menus and previews.
@@ -260,8 +268,8 @@ ghosthand key -l 42 home                                # leave edit mode
 > [!IMPORTANT]
 > **Home Screen icons need `--hold 2500`** from the normal Home Screen. iOS enters edit mode during the hold, then the icon follows the drag. Start on the icon, not on the AssistiveTouch button. Tested on an SE2 with iOS 18.6 and Perform Touch Gestures on.
 
-The MCP tools are `triple-tap`, `hold` (`durationMs`) and `hold-drag` (`holdMs`,
-`durationMs`). The HTTP routes are `POST /v1/leases/{lease}/triple-tap`, `/hold` and `/hold-drag`.
+The MCP tools are `hold` (`durationMs`) and `hold-drag` (`holdMs`, `durationMs`). The
+HTTP routes are `POST /v1/leases/{lease}/hold` and `/hold-drag`.
 
 ## Control plane: watch your agents
 
@@ -418,7 +426,7 @@ Tested on an XR (iOS 18.7) and an SE2 (iOS 18.6) with ho. SIMs.
 | `screentext [--language it-IT] [--json]`                            | OCR of the screen: `x,y wxh text` per line. English is always included                                             |
 | `tap <x> <y>`                                                       | tap at screenshot coordinates                                                                                      |
 | `tap --text <text> [--index n]`                                     | tap the center of an OCR text line (exact line wins, else contains)                                                |
-| `double-tap <x> <y>`, `triple-tap <x> <y>`                          | two or three clicks at one point: select a word or a paragraph                                                     |
+| `tap <x> <y> --count n [--interval ms]`                             | n clicks at one point: 2 selects a word, 3 a paragraph; `--interval` for fast taps an app counts                   |
 | `hold <x> <y> [--duration ms]`                                      | long press (context menus, Home Screen icon menu); also `--text`                                                   |
 | `swipe <x1> <y1> <x2> <y2> [--duration ms]`                         | drag with the button held; content moves by the drag length (no momentum)                                          |
 | `hold-drag <x1> <y1> <x2> <y2> [--hold ms] [--duration ms]`         | long press, then drag while held: move Home Screen icons                                                           |

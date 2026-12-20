@@ -131,7 +131,7 @@ All commands work the same, with these differences:
 
 | Command                                           | In XCTest mode                                                               |
 | ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `tap`, `double-tap`, `hold`, `swipe`, `hold-drag` | Touch events                                                                 |
+| `tap` (also `--count`), `hold`, `swipe`, `hold-drag` | Touch events                                                              |
 | `scroll`                                          | Slow drags of about 100 points per tick                                      |
 | `type`                                            | Any text, into the field that has focus                                      |
 | `key`                                             | `home`, `volumeup`, `volumedown`, `enter`, `backspace`, `tab`, `space`, and shortcuts like `cmd+space`, `cmd+c` |
@@ -202,7 +202,7 @@ CLI / MCP ──> daemon ──> Controller (leases, OCR, waitText, settle) ─�
 
 | Command                                         | WebDriverAgent route                            |
 | ----------------------------------------------- | ----------------------------------------------- |
-| tap, double-tap, hold, swipe, hold-drag, scroll | `POST /session/:id/actions` (one touch pointer) |
+| tap (any count), hold, swipe, hold-drag, scroll | `POST /session/:id/actions` (one touch pointer) |
 | key home                                        | `POST /wda/homescreen`                          |
 | key cmd+space, cmd+c, ...                       | `POST /session/:id/wda/element/0/keyboardInput` |
 | key volumeup, volumedown                        | `POST /session/:id/wda/pressButton`             |

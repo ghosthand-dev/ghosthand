@@ -191,9 +191,7 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
       return screen instanceof Error ? screen : [text(screenLines(screen))]
     },
   },
-  tap: { args: TAP_ARGS, run: (ctx, args) => tapTool(ctx, args, 'tap') },
-  'double-tap': { args: TAP_ARGS, run: (ctx, args) => tapTool(ctx, args, 'double-tap') },
-  'triple-tap': { args: TAP_ARGS, run: (ctx, args) => tapTool(ctx, args, 'triple-tap') },
+  tap: { args: { ...TAP_ARGS, count: true, intervalMs: true }, run: (ctx, args) => tapTool(ctx, args, 'tap') },
   hold: { args: { ...TAP_ARGS, durationMs: true }, run: (ctx, args) => tapTool(ctx, args, 'hold') },
   swipe: {
     args: { lease: true, x1: true, y1: true, x2: true, y2: true, durationMs: true, ...AFTER },
@@ -341,16 +339,16 @@ async function acquireTool(ctx: Ctx, args: { reason: string; device?: string; la
   return [text(`${replaced}lease ${lease.id} on ${lease.deviceName} (${lease.phoneId}); it ends after ${lease.idleTimeoutS}s without a call. Pass lease "${lease.id}" to every tool; call release when done.`)]
 }
 
-type TapArgs = McpToolArgs['tap'] & { durationMs?: number }
+type TapArgs = McpToolArgs['hold'] & { count?: number; intervalMs?: number }
 
-async function tapTool(ctx: Ctx, args: TapArgs, command: 'tap' | 'double-tap' | 'triple-tap' | 'hold'): Promise<McpContent[] | CloudProblem> {
-  const { x, y, text: target, index } = args
+async function tapTool(ctx: Ctx, args: TapArgs, command: 'tap' | 'hold'): Promise<McpContent[] | CloudProblem> {
+  const { x, y, text: target, index, count, intervalMs } = args
   const point = x !== undefined && y !== undefined && target === undefined && index === undefined
   if (!point && (target === undefined || x !== undefined || y !== undefined)) {
     return new CloudProblem('invalid-request', `${command} needs x and y, or text (with an optional index)`)
   }
   const holdMs = command === 'hold' ? args.durationMs : undefined
-  const request = point ? { x: x!, y: y!, holdMs } : { text: target!, index, holdMs }
+  const request = point ? { x: x!, y: y!, count, intervalMs, holdMs } : { text: target!, index, count, intervalMs, holdMs }
   return actionContent(await tap(ctx, { lease: args.lease, command, request, after: after(args) }))
 }
 

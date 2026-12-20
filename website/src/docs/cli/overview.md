@@ -66,8 +66,6 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | Command | What it does |
 | --- | --- |
 | [`tap`](/docs/cli/tap) | Tap at screenshot coordinates or on text found by OCR, via the AssistiveTouch mouse pointer |
-| [`double-tap`](/docs/cli/double-tap) | Double tap at screenshot coordinates or on text found by OCR, via the AssistiveTouch mouse pointer |
-| [`triple-tap`](/docs/cli/triple-tap) | Triple tap at screenshot coordinates or on text found by OCR, via the AssistiveTouch mouse pointer |
 | [`hold`](/docs/cli/hold) | Press and hold (long press) at screenshot coordinates or on text found by OCR, via the AssistiveTouch mouse pointer |
 | [`swipe`](/docs/cli/swipe) | Swipe a finger like a person from (x1,y1) to (x2,y2) in screenshot coordinates: fast, lifted while moving. For TikTok, feeds, lists, carousels, Home Screen pages |
 | [`hold-drag`](/docs/cli/hold-drag) | Long press at (x1,y1), then drag to (x2,y2) with the button still held: moves items that need a long press first, like Home Screen icons |

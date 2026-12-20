@@ -18,6 +18,8 @@ ghosthand tap --text <text>
 | --- | --- |
 | `--text <text>` | Tap the text line that contains this (case-insensitive; an exact line wins) |
 | `--index <n>` | With --text: pick the nth match, top to bottom (1-based) |
+| `--count <n>` | Taps at the same point, 1-20 (default: 1). 2 is a double tap, 3 a triple tap |
+| `--interval <ms>` | With --count: ms from one press start to the next, 100-1000 (default: a double tap's rhythm, ~360) |
 | `--language <tag>` | OCR language, e.g. it-IT; en-US is always included. Env: GHOSTHAND_LANGUAGE |
 | `--screenshot [path]` | Save a screenshot after the action once the screen stops changing (default: screenshot.png); not available while locked |
 | `--screentext` | Print the OCR text of the screen after the action (`x,y wxh text`, after --screenshot if both); uses --language |
@@ -39,10 +41,14 @@ Rules:
   (Settings &gt; Accessibility &gt; Touch &gt; AssistiveTouch &gt; Always Show Menu off).
 - App Store can show Resume while downloading. Check download/installation state
   before repeating taps; an unchanged label does not prove the click failed.
-- Each press lasts 220...260 ms. Double taps have a 100...150 ms release-to-press gap,
-  with no pointer movement between clicks. Use double-tap to select a word or zoom
-  supported content, triple-tap to select a paragraph; app behavior varies. It is
-  not a VoiceOver gesture or a side-button purchase confirmation.
+- Each press lasts 220...260 ms. --count 2 is a double tap (select a word, zoom
+  supported content), --count 3 a triple tap (select a paragraph); app behavior varies.
+  Taps are 100...150 ms apart (release to press), with no pointer movement between them.
+  It is not a VoiceOver gesture or a side-button purchase confirmation.
+- Gestures that count fast taps (e.g. 10 taps, each within 0.4 s): --count 10
+  --interval 150. One command sends them all; separate tap commands are too slow
+  (each waits for the screen). --interval is from one press start to the next; a
+  press lasts at most half of it.
 - Long press (context menus, previews): `ghosthand hold`. Move an item after a long
   press: `ghosthand hold-drag`.
 First use: pair the Mac from iPhone Settings &gt; Bluetooth (tap the Mac's name, then
@@ -62,6 +68,8 @@ A paired iPhone reconnects in about 2 s after a daemon start.
 ```bash
 $ ghosthand tap -l 42 207 448 --screenshot after.png
 $ ghosthand tap -l 42 --text "General" --screentext
+$ ghosthand tap -l 42 120 300 --count 2 --screenshot after.png  # double tap: select a word
+$ ghosthand tap -l 42 320 795 --count 10 --interval 150  # 10 fast taps (a debug menu)
 ```
 
 ## MCP tool

@@ -56,7 +56,7 @@ const groups: { group: string; icon: string; commands: string[] }[] = [
   {
     group: 'Input',
     icon: 'lucide:pointer',
-    commands: ['tap', 'double-tap', 'triple-tap', 'hold', 'swipe', 'hold-drag', 'scroll', 'key', 'type'],
+    commands: ['tap', 'hold', 'swipe', 'hold-drag', 'scroll', 'key', 'type'],
   },
   { group: 'Tasks', icon: 'lucide:bot', commands: ['task'] },
   {

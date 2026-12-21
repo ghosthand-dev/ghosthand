@@ -439,6 +439,15 @@ export class GhosthandHub extends DurableObject<Env> {
     return this.forwardApi({ slug, request, path: url.pathname + url.search })
   }
 
+  /** Like daemonFetch, to the Mac signed in with `sessionId`: resolved and used in one call. */
+  async sessionFetch(sessionId: string, request: Request): Promise<Response> {
+    await this.refreshExpiredSessions()
+    const mac = this.onlineMacs().find((m) => m.sessionId === sessionId)
+    if (!mac) return problem({ status: 503, code: 'mac-offline', title: 'Mac offline', detail: 'The Mac is offline.' })
+    const url = new URL(request.url)
+    return this.forwardApi({ slug: mac.slug, request, path: url.pathname + url.search })
+  }
+
   private async forwardApi({ slug, request, path }: { slug: string; request: Request; path: string }): Promise<Response> {
     if (Number(request.headers.get('content-length')) > MAX_API_BODY) return tooLarge()
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD'

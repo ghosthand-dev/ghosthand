@@ -143,7 +143,8 @@ function macRow({ mac, phone }: { mac: MacInput; phone: PhoneStatus }): DeviceRo
     ? { state: 'mac-offline', detail: `Wake ${mac.name} and open Ghosthand on it.` }
     : !mac.preview
       ? { state: 'needs-update', detail: `Update ghosthand on ${mac.name} to watch its iPhones here: run npx ghosthand@latest setup on it.` }
-      : stopped ? { state: 'stopped', detail: 'Starts when an agent acquires it.' }
+      // Leased and still stopped: the acquire is booting it.
+      : stopped ? (lease ? { state: 'connecting', detail: 'Starting' } : { state: 'stopped', detail: 'Starts when an agent acquires it.' })
         : phone.step === 'trust' ? { state: 'needs-setup', detail: todo! } : undefined
   return {
     key: `${mac.slug}:${phone.id}`,

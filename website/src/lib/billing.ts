@@ -42,6 +42,9 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const FREE_OFFLINE_DAYS = 7
 /** Pro offline grace after the paid period ends, so a late renewal webhook stops nobody. */
 const PRO_GRACE_DAYS = 3
+/** A trial past its end still counts this long: Stripe charges and sets active at the end, but the
+ *  webhook can be late or lost until the daily reconcile. */
+const TRIAL_GRACE_DAYS = 1
 
 export function isProStatus(status: string): boolean {
   return PRO_STATUSES.some((s) => s === status)
@@ -52,7 +55,7 @@ export function isExistingStatus(status: string): boolean {
 }
 
 export type Plan = 'free' | 'pro'
-const SUBSCRIPTION_KINDS = ['pro', 'cloud_phone', 'virtual_iphone'] as const
+export const SUBSCRIPTION_KINDS = ['pro', 'cloud_phone', 'virtual_iphone'] as const
 export type SubscriptionKind = (typeof SUBSCRIPTION_KINDS)[number]
 
 /** Products and Checkouts carry metadata.kind (cloud_phone, virtual_iphone); old Pro ones have none. */
@@ -124,8 +127,8 @@ export function entitlementFor({ subscriptions, now }: { subscriptions: Subscrip
 
 function virtualAddonFor({ subscriptions, now }: { subscriptions: SubscriptionRow[]; now: Date }): VirtualAddon {
   const rows = subscriptions.filter((s) => s.kind === 'virtual_iphone')
-  // A trial past its end counts as ended even before Stripe's webhook says so.
-  const trialOver = (s: SubscriptionRow) => s.status === 'trialing' && (!s.currentPeriodEnd || s.currentPeriodEnd <= now)
+  // A trial past its end and its grace counts as ended even before Stripe's webhook says so.
+  const trialOver = (s: SubscriptionRow) => s.status === 'trialing' && (!s.currentPeriodEnd || s.currentPeriodEnd.getTime() + TRIAL_GRACE_DAYS * DAY_MS <= now.getTime())
   const allowed = rows.filter((s) => isVirtualIphoneAllowed(s.status) && !trialOver(s))
   const first = allowed[0]
   if (!first) return { macs: 0, trialUsed: rows.length > 0, trialEndsAt: null, notice: null, validUntil: now }
@@ -143,8 +146,8 @@ function virtualAddonFor({ subscriptions, now }: { subscriptions: SubscriptionRo
     trialUsed: true,
     trialEndsAt,
     notice,
-    // Offline, a trial counts until its end only; a paid add-on gets Pro's grace.
-    validUntil: trialEndsAt ?? new Date(Math.max((end ?? now).getTime(), now.getTime()) + PRO_GRACE_DAYS * DAY_MS),
+    // Offline, a trial counts until its end and grace only; a paid add-on gets Pro's grace.
+    validUntil: trialEndsAt ? new Date(trialEndsAt.getTime() + TRIAL_GRACE_DAYS * DAY_MS) : new Date(Math.max((end ?? now).getTime(), now.getTime()) + PRO_GRACE_DAYS * DAY_MS),
   }
 }
 
@@ -205,9 +208,33 @@ export function leaseDecision({ entitlement, devices, phone, mac, kind = 'usb' }
 export function virtualAddonRequired({ addon, macName }: { addon: VirtualAddon; macName?: string }): string {
   const price = `$${VIRTUAL_IPHONE_PRICE_PER_MAC}/month per Mac`
   const where = macName ? ` on ${macName}` : ''
+  // Checkout decides the trial (it also asks Stripe), so this text never promises one.
   return addon.trialUsed
     ? `Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe (${price}) to use them${where}.`
-    : `Virtual iPhones need the virtual iPhone add-on: ${VIRTUAL_IPHONE_TRIAL_DAYS} days free, then ${price}. Start the free trial to use them${where}.`
+    : `Virtual iPhones need the virtual iPhone add-on (${price}, a first subscription starts with ${VIRTUAL_IPHONE_TRIAL_DAYS} days free). Subscribe to use them${where}.`
+}
+
+/** What /subscribe (Pro) and /virtual-iphones/subscribe (the add-on) do. */
+export type PerMacCheckout = { action: 'portal' } | { action: 'reuse'; url: string } | { action: 'checkout'; trial: boolean }
+
+/**
+ * From the org's rows, its subscriptions in Stripe (the webhook can lag) and its open Checkouts:
+ * the portal when one of `kind` exists, the open Checkout of `kind` (two tabs, one subscription),
+ * else a new Checkout. The add-on's trial only once per org: never after any earlier add-on
+ * subscription in Postgres or Stripe.
+ */
+export function perMacCheckout({ kind, local, remote, open }: {
+  kind: 'pro' | 'virtual_iphone'
+  local: { kind: SubscriptionKind }[]
+  remote: { kind: SubscriptionKind; status: string }[]
+  open: { kind: SubscriptionKind; url: string | null }[]
+}): PerMacCheckout {
+  const remoteOfKind = remote.filter((s) => s.kind === kind)
+  if (remoteOfKind.some((s) => isExistingStatus(s.status))) return { action: 'portal' }
+  const reusable = open.find((c) => c.kind === kind && c.url)
+  if (reusable?.url) return { action: 'reuse', url: reusable.url }
+  const trial = kind === 'virtual_iphone' && !local.some((s) => s.kind === kind) && remoteOfKind.length === 0
+  return { action: 'checkout', trial }
 }
 
 /**

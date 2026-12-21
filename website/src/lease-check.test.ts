@@ -104,8 +104,8 @@ test('virtual iPhones: the add-on decides per Mac, and gates the template manife
     "
     manifest 974090a96840: 401 {"message":"unauthorized"}
     iPhone A on studio: free allowed
-    vm-1 on studio: free refused | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on studio. -> /virtual-iphones/subscribe
-    manifest 974090a96840: 402 {"message":"Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them. <origin>/virtual-iphones/subscribe"}
+    vm-1 on studio: free refused | Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them on studio. -> /virtual-iphones/subscribe
+    manifest 974090a96840: 402 {"message":"Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them. <origin>/virtual-iphones/subscribe"}
     vm-1 on studio: free allowed -> /virtual-iphones/subscribe
     vm-2 on studio: free allowed -> /virtual-iphones/subscribe
     iPhone B on studio: free refused | The free plan covers one iPhone: iPhone A. Remove it on the dashboard to switch, or subscribe to Pro ($99/month per Mac) for unlimited iPhones.

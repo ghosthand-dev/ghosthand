@@ -12,7 +12,7 @@ import * as schema from 'db/schema'
 import { getDb, type Org } from '../db.ts'
 import {
   CLOUD_PHONE_ALLOWED_STATUSES, CLOUD_PHONE_PRICE_LOOKUP_KEY, EXISTING_STATUSES, isCloudPhoneAllowed, isExistingStatus, linksCloudPhone,
-  MAX_PAID_MACS, PRO_PRICE_LOOKUP_KEY, STRIPE_PRODUCT_APP, subscriptionKind, type SubscriptionKind,
+  MAX_PAID_MACS, perMacCheckout, PRO_PRICE_LOOKUP_KEY, STRIPE_PRODUCT_APP, SUBSCRIPTION_KINDS, subscriptionKind, type SubscriptionKind,
   VIRTUAL_IPHONE_PRICE_LOOKUP_KEY, VIRTUAL_IPHONE_TRIAL_DAYS,
 } from './billing.ts'
 import { DEFAULT_TEMPLATE } from '../cloud/core.ts'
@@ -76,20 +76,22 @@ export async function subscribeRedirectUrl({ org, email, returnUrl, kind }: { or
   const customerId = await getOrCreateStripeCustomer({ org, email, accountId })
   // The webhook can lag behind a finished Checkout: ask Stripe too. All of them: the trial check needs ended ones.
   const remote = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 }).autoPagingToArray({ limit: 1000 })
-  const remoteOfKind = remote.filter((s) => subscriptionKind(s.metadata) === kind)
-  if (remoteOfKind.some((s) => isExistingStatus(s.status))) return portalUrl({ accountId, customerId, returnUrl, kind })
-  // Two tabs must not become two subscriptions: reuse the open Checkout.
   const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 10 })
-  const reusable = open.data.find((c) => c.mode === 'subscription' && c.metadata?.app === STRIPE_PRODUCT_APP && subscriptionKind(c.metadata) === kind && c.url)
-  if (reusable?.url) return reusable.url
+  const decision = perMacCheckout({
+    kind,
+    local: org.subscriptions,
+    remote: remote.map((s) => ({ kind: subscriptionKind(s.metadata), status: s.status })),
+    open: open.data.filter((c) => c.mode === 'subscription' && c.metadata?.app === STRIPE_PRODUCT_APP).map((c) => ({ kind: subscriptionKind(c.metadata), url: c.url })),
+  })
+  if (decision.action === 'portal') return portalUrl({ accountId, customerId, returnUrl, kind })
+  if (decision.action === 'reuse') return decision.url
+  const { trial } = decision
   const lookupKey = PER_MAC_PRICES[kind]
   const prices = await stripe.prices.list({ lookup_keys: [lookupKey], active: true })
   const price = prices.data[0]
   if (!price) throw new Error(`no active Stripe price with lookup key ${lookupKey}`)
-  // One free week per org, never after an earlier add-on subscription (in Postgres or in Stripe).
-  const trial = kind === 'virtual_iphone' && !org.subscriptions.some((s) => s.kind === kind) && remoteOfKind.length === 0
   const metadata = { orgId: org.orgId, app: STRIPE_PRODUCT_APP, kind }
-  const checkout = await stripe.checkout.sessions.create({
+  const create = (idempotencyKey: string) => stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
     // Priced per Mac: the quantity is the number of paid Macs.
@@ -106,16 +108,17 @@ export async function subscribeRedirectUrl({ org, email, returnUrl, kind }: { or
       metadata,
       ...(trial && { trial_period_days: VIRTUAL_IPHONE_TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } }),
     },
-  }, {
-    // Concurrent requests (double click) get the same session instead of a second one. Per
-    // minute, not per day: a key reused after a cancel returns the completed session's URL.
-    // A trial Checkout keeps one key (Stripe keeps keys 24 h, as long as the session is open), so
-    // racing tabs can never start two trials; after a completed one, the subscription lookup wins.
-    idempotencyKey: trial
-      ? `ghosthand-checkout:${customerId}:${price.id}:trial`
-      : `ghosthand-checkout:${customerId}:${price.id}:paid:${new Date().toISOString().slice(0, 16)}`,
-  })
-  if (!checkout.url) throw new Error('Stripe Checkout session has no URL')
+  }, { idempotencyKey })
+  // Concurrent requests (double click) get the same session instead of a second one. The site's
+  // origin is in the key: preview and production send other URLs, and Stripe refuses a reused
+  // key with another body. A trial keeps one key, so racing tabs never start two trials. Stripe
+  // keeps keys 24 h, so a replay can answer an expired or completed session: then a new one,
+  // keyed by the minute (a completed trial is caught above by the subscription lookup).
+  const key = `ghosthand-checkout:${new URL(returnUrl).origin}:${customerId}:${price.id}:${trial ? 'trial' : 'paid'}`
+  const minute = new Date().toISOString().slice(0, 16)
+  let checkout = await create(trial ? key : `${key}:${minute}`)
+  if (checkout.status !== 'open') checkout = await create(`${key}:${minute}:again`)
+  if (checkout.status !== 'open' || !checkout.url) throw new Error(`Stripe Checkout session ${checkout.id} is ${checkout.status}: try again in a minute`)
   return checkout.url
 }
 
@@ -250,6 +253,19 @@ export type SyncedSubscription = {
 }
 
 /**
+ * The kind of one of our products: its metadata.kind. Only the Pro product predates the field: a
+ * product without it is Pro only when the Pro price belongs to it. Null for anything else, so a
+ * new product created without a kind never mirrors as Pro (source access, paid Macs).
+ */
+async function productKind({ stripe, product }: { stripe: Stripe; product: Stripe.Product }): Promise<SubscriptionKind | null> {
+  const kind = product.metadata.kind
+  if (kind) return SUBSCRIPTION_KINDS.find((k) => k === kind) ?? null
+  const [pro] = (await stripe.prices.list({ lookup_keys: [PRO_PRICE_LOOKUP_KEY], limit: 1 })).data
+  const proProduct = typeof pro?.product === 'string' ? pro.product : pro?.product.id
+  return proProduct === product.id ? 'pro' : null
+}
+
+/**
  * Mirrors one subscription into Postgres. Re-fetches it, because events can arrive out of
  * order. Ignores subscriptions of other apps on the same Stripe account. A cloud phone
  * subscription may also become the one linked to its `cloud_phone` row (see
@@ -270,7 +286,11 @@ export async function syncSubscription({ accountId, subscriptionId }: { accountI
     console.warn(`subscription ${sub.id}: no org for customer ${customerId}`)
     return null
   }
-  const kind = subscriptionKind(product.metadata)
+  const kind = await productKind({ stripe, product })
+  if (!kind) {
+    captureException(new Error(`subscription ${sub.id}: product ${product.id} has no known kind (metadata.kind "${product.metadata.kind ?? ''}")`), { tags: { handler: 'stripe.sync' } })
+    return null
+  }
   const cloudPhoneId = kind === 'cloud_phone' ? sub.metadata.cloudPhoneId : undefined
   if (kind === 'cloud_phone' && !cloudPhoneId) console.warn(`cloud phone subscription ${sub.id} has no metadata.cloudPhoneId`)
   // Read before the upsert: the linked subscription may be this one.

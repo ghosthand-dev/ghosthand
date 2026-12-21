@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { perMacCheckout } from './billing.ts'
 import { cloudPhoneStatus, entitlementFor, linksCloudPhone, leaseDecision, taskDecision, taskMonthStart, type BoundDevice, type SubscriptionKind } from './billing.ts'
 
 const now = new Date('2026-10-27T10:00:00Z')
@@ -160,22 +161,49 @@ test('virtual iPhones: only the add-on decides, per Mac, never the free iPhone o
     show('past_due', [addon('past_due')], [vmac('m1', 0)], 'm1'),
     show('canceling at period end', [addon('active', { cancelAtPeriodEnd: true })], [vmac('m1', 0)], 'm1'),
     show('trial ended (canceled)', [addon('canceled')], [vmac('m1', 0)], 'm1'),
-    show('trial past its end, webhook late', [{ ...addon('trialing'), currentPeriodEnd: new Date(now.getTime() - 60_000) }], [vmac('m1', 0)], 'm1'),
+    show('trial just past its end, webhook late', [{ ...addon('trialing'), currentPeriodEnd: new Date(now.getTime() - 60 * 60_000) }], [vmac('m1', 0)], 'm1'),
+    show('trial past its end and grace', [{ ...addon('trialing'), currentPeriodEnd: new Date(now.getTime() - 25 * 60 * 60_000) }], [vmac('m1', 0)], 'm1'),
     show('trial ended (incomplete_expired)', [addon('incomplete_expired')], [], 'm1'),
   ].join('\n')).toMatchInlineSnapshot(`
     "
-    none: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on mac-m1.
-    free iPhone bound, no add-on: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on mac-m1.
-    pro with a paid Mac, no add-on: pro addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on mac-m1.
-    trialing, first Mac: free addon=1 until=2026-11-08 allowed bind=virtual_mac@0 | notice: The virtual iPhone trial ends on Nov 8, 2026; then the add-on costs $99/month per Mac.
-    trialing, Mac in its slot: free addon=1 until=2026-11-08 allowed bind=- | notice: The virtual iPhone trial ends on Nov 8, 2026; then the add-on costs $99/month per Mac.
+    none: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them on mac-m1.
+    free iPhone bound, no add-on: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them on mac-m1.
+    pro with a paid Mac, no add-on: pro addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them on mac-m1.
+    trialing, first Mac: free addon=1 until=2026-11-09 allowed bind=virtual_mac@0 | notice: The virtual iPhone trial ends on Nov 8, 2026; then the add-on costs $99/month per Mac.
+    trialing, Mac in its slot: free addon=1 until=2026-11-09 allowed bind=- | notice: The virtual iPhone trial ends on Nov 8, 2026; then the add-on costs $99/month per Mac.
     active for 1, second Mac: free addon=1 until=2026-11-11 refused virtual | mac-m2 is not in the virtual iPhone add-on: it pays for 1 Mac (mac-m1). Add a Mac to the add-on in billing, or remove one on the dashboard.
     active for 2, second Mac: free addon=2 until=2026-11-11 allowed bind=virtual_mac@1
     active, paid Pro slot does not count: pro addon=1 until=2026-11-11 refused virtual | mac-m2 is not in the virtual iPhone add-on: it pays for 1 Mac (mac-m1). Add a Mac to the add-on in billing, or remove one on the dashboard.
     past_due: free addon=1 until=2026-11-11 allowed bind=- | notice: Your last payment for virtual iPhones failed. Update the card before Stripe cancels the add-on.
     canceling at period end: free addon=1 until=2026-11-11 allowed bind=- | notice: Virtual iPhones end on Nov 8, 2026: the add-on is canceled.
     trial ended (canceled): free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1.
-    trial past its end, webhook late: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1.
+    trial just past its end, webhook late: free addon=1 until=2026-10-28 allowed bind=- | notice: The virtual iPhone trial ends on Oct 27, 2026; then the add-on costs $99/month per Mac.
+    trial past its end and grace: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1.
     trial ended (incomplete_expired): free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1."
+  `)
+})
+
+test('per-Mac Checkout: portal, reuse, or a new one; the add-on trial once per org', () => {
+  const row = (kind: SubscriptionKind, status = 'active') => ({ kind, status })
+  const cases: [string, Parameters<typeof perMacCheckout>[0]][] = [
+    ['nothing yet', { kind: 'virtual_iphone', local: [], remote: [], open: [] }],
+    ['Pro only', { kind: 'virtual_iphone', local: [row('pro')], remote: [row('pro')], open: [] }],
+    ['webhook late, trialing in Stripe', { kind: 'virtual_iphone', local: [], remote: [row('virtual_iphone', 'trialing')], open: [] }],
+    ['open Checkout of the add-on', { kind: 'virtual_iphone', local: [], remote: [], open: [{ kind: 'pro', url: 'https://pay/pro' }, { kind: 'virtual_iphone', url: 'https://pay/addon' }] }],
+    ['ended trial in Postgres', { kind: 'virtual_iphone', local: [row('virtual_iphone', 'canceled')], remote: [], open: [] }],
+    ['ended trial only in Stripe', { kind: 'virtual_iphone', local: [], remote: [row('virtual_iphone', 'incomplete_expired')], open: [] }],
+    ['Pro, never a trial', { kind: 'pro', local: [], remote: [], open: [] }],
+    ['Pro past_due in Stripe', { kind: 'pro', local: [], remote: [row('pro', 'past_due')], open: [] }],
+  ]
+  expect('\n' + cases.map(([label, input]) => `${label}: ${JSON.stringify(perMacCheckout(input))}`).join('\n')).toMatchInlineSnapshot(`
+    "
+    nothing yet: {"action":"checkout","trial":true}
+    Pro only: {"action":"checkout","trial":true}
+    webhook late, trialing in Stripe: {"action":"portal"}
+    open Checkout of the add-on: {"action":"reuse","url":"https://pay/addon"}
+    ended trial in Postgres: {"action":"checkout","trial":false}
+    ended trial only in Stripe: {"action":"checkout","trial":false}
+    Pro, never a trial: {"action":"checkout","trial":false}
+    Pro past_due in Stripe: {"action":"portal"}"
   `)
 })

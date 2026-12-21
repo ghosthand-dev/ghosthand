@@ -107,10 +107,14 @@ async function authorizeLocalPhone({ claims, signature }: { claims: string; sign
   if (!decision.allowed || decision.bind) {
     return refusal({ code: 'subscription-required', detail: 'Virtual iPhones on this Mac need the virtual iPhone add-on. Manage it on ghosthand.dev/dashboard.', status: 402 })
   }
-  const slug = await getHub(orgId).macOfSession(macSessionId)
-  if (!slug) return refusal({ code: 'phone-offline', detail: 'The Mac of this iPhone is not connected to ghosthand.dev. Try again in a minute.', status: 409 })
-  return { phoneId, orgId, credentialId: `local:${macSessionId}`, device: localPhone({ orgId, slug, phoneId }) }
+  if (!await getHub(orgId).macOfSession(macSessionId)) {
+    return refusal({ code: 'phone-offline', detail: 'The Mac of this iPhone is not connected to ghosthand.dev. Try again in a minute.', status: 409 })
+  }
+  return { phoneId, orgId, credentialId: `local:${macSessionId}`, device: localPhone({ orgId, macSessionId, phoneId }) }
 }
+
+/** An answer of the owner's own Mac that the owner can act on (a 4xx, the Mac offline): not sent to Strada. */
+class MacAnswerError extends HostError {}
 
 const daemonProblem = z.object({ code: z.string().optional(), detail: z.string().optional() })
 const daemonDone = z.object({})
@@ -118,12 +122,14 @@ const daemonApps = z.object({ apps: z.array(z.object({ bundleId: z.string(), nam
 
 /**
  * Store operations on a virtual iPhone of a user's Mac: daemon routes without a lease, through
- * the hub. The daemon checks the phone is its own; a lease holder is not interrupted.
+ * the hub to the Mac of `macSessionId`. The daemon checks the phone is its own; a lease holder
+ * is not interrupted. Tenants reach these routes too (API token, `/macs/<mac>/v1/...`), so they
+ * take no URL: the daemon downloads `file` from its own server's catalog file route.
  *   GET  /v1/phones/{id}/store/apps     -> { apps: [{ bundleId, name?, version? }] }, user apps
  *   POST /v1/phones/{id}/store/open     { bundleId } -> {}
- *   POST /v1/phones/{id}/store/install  { sha256, url, bundleId, name } -> {} once installed
+ *   POST /v1/phones/{id}/store/install  { file, sha256, bundleId, name } -> {} once installed
  */
-function localPhone({ orgId, slug, phoneId }: { orgId: string; slug: string; phoneId: string }): StoreDevice {
+function localPhone({ orgId, macSessionId, phoneId }: { orgId: string; macSessionId: string; phoneId: string }): StoreDevice {
   const call = async <T>({ method, op, body, result, signal }: { method: 'GET' | 'POST'; op: string; body?: object; result: z.ZodType<T>; signal: AbortSignal }): Promise<T | HostError> => {
     const request = new Request(`https://daemon/v1/phones/${encodeURIComponent(phoneId)}/store/${op}`, {
       method, headers: { accept: 'application/json', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
@@ -133,22 +139,25 @@ function localPhone({ orgId, slug, phoneId }: { orgId: string; slug: string; pho
     let onAbort = () => {}
     const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason) })
     signal.addEventListener('abort', onAbort, { once: true })
-    const answered = getHub(orgId).daemonFetch(slug, request)
+    const answered = getHub(orgId).sessionFetch(macSessionId, request)
       .then(async (response) => ({ response, value: await response.json().catch(() => undefined) }))
+    // Nobody awaits it after a cancel: keep its failure from becoming an unhandled rejection.
+    answered.catch(() => {})
     const got = await Promise.race([answered, aborted])
-      .catch((cause) => new HostError(`Mac ${slug} did not answer store ${op} for ${phoneId}`, { cause }))
+      .catch((cause) => new HostError(`the Mac did not answer store ${op} for ${phoneId}`, { cause }))
       .finally(() => signal.removeEventListener('abort', onAbort))
     if (got instanceof Error) return got
     const { response, value } = got
     if (response.ok) {
       const parsed = result.safeParse(value)
-      return parsed.success ? parsed.data : new HostError(`Mac ${slug} answered store ${op} for ${phoneId} with an unreadable body`, { cause: parsed.error })
+      return parsed.success ? parsed.data : new HostError(`the Mac answered store ${op} for ${phoneId} with an unreadable body`, { cause: parsed.error })
     }
     const problem = daemonProblem.safeParse(value)
+    const message = `the Mac answered store ${op} for ${phoneId} with ${response.status} ${problem.data?.code ?? 'no code'}`
     // The daemon is the owner's own Mac: its 4xx detail (phone stopped, unknown phone) may be shown.
-    return new HostError(`Mac ${slug} answered store ${op} for ${phoneId} with ${response.status} ${problem.data?.code ?? 'no code'}`, {
-      status: response.status, reason: response.status < 500 ? problem.data?.detail : undefined,
-    })
+    if (response.status < 500) return new MacAnswerError(message, { status: response.status, reason: problem.data?.detail })
+    if (problem.data?.code === 'mac-offline') return new MacAnswerError(message, { status: response.status })
+    return new HostError(message, { status: response.status })
   }
   return {
     async apps({ signal }) {
@@ -160,7 +169,7 @@ function localPhone({ orgId, slug, phoneId }: { orgId: string; slug: string; pho
       if (value instanceof Error) return value
     },
     async install({ app, signal }) {
-      const value = await call({ method: 'POST', op: 'install', body: { sha256: app.file.sha256, url: app.file.url, bundleId: app.app.bundleId, name: app.app.name }, result: daemonDone, signal })
+      const value = await call({ method: 'POST', op: 'install', body: { file: app.file.name, sha256: app.file.sha256, bundleId: app.app.bundleId, name: app.app.name }, result: daemonDone, signal })
       if (value instanceof Error) return value
     },
   }
@@ -178,7 +187,7 @@ export async function ensurePhoneStore({ phoneId, orgId, signal }: { phoneId: st
 }
 
 function hostFailure(error: HostError, signal: AbortSignal) {
-  if (!signal.aborted) captureException(error, { tags: { handler: 'cloud.store' } })
+  if (!signal.aborted && !(error instanceof MacAnswerError)) captureException(error, { tags: { handler: 'cloud.store' } })
   return refusal({ code: 'phone-unavailable', detail: 'The iPhone could not complete this request. Return to the Store and retry.', status: 502 })
 }
 
@@ -314,7 +323,7 @@ function installStream({ request, target, app }: { request: Request; target: Sto
         // Install a debuggable app only when the caller explicitly requests it.
         const installed = await target.device.install({ app: got, debug: false, signal })
         if (installed instanceof Error) {
-          if (!signal.aborted) captureException(installed, { tags: { handler: 'cloud.phone', command: 'store install' } })
+          if (!signal.aborted && !(installed instanceof MacAnswerError)) captureException(installed, { tags: { handler: 'cloud.phone', command: 'store install' } })
           return fail('internal-error', installed.reason
             ? `the iPhone refused store install: ${installed.reason}`
             : `installation of ${got.app.name} was not confirmed. Check installed apps before retrying; it may have finished on the iPhone.`)

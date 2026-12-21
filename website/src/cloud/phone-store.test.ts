@@ -142,7 +142,7 @@ test('a virtual iPhone token follows its Mac session and the add-on; Store calls
   socket.close()
   expect('\n' + lines.join('\n').replaceAll(new URL(runtime.baseUrl).origin, '<origin>')).toMatchInlineSnapshot(`
     "
-    no add-on: {"status":402,"message":"Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on Studio."}
+    no add-on: {"status":402,"message":"Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them on Studio."}
     authorize: 200 {"phoneId":"vm-1"}
     installed: 200 {"apps":[{"bundleId":"com.zhiliaoapp.musically","version":"40.1.0"}]}
     claims changed: 401 {"code":"store-unlinked","detail":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect.","message":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect."}

@@ -1,6 +1,7 @@
 # Daemon submodule
 
 Active plan: `plans/live-previews.md`. Read it before work on live iPhone previews (Mac app, Devices tab, preview relay).
+Active plan: `cloud/cloud/plans/local-virtual-iphones.md` (private). Read it before work on virtual iPhones on the user's Mac.
 Decisions: `plans/decisions/`. Search them before designing or refactoring.
 Cloud phone plans, decisions and host docs are private: `cloud/cloud/plans/` and `cloud/cloud/docs/`.
 **Before any cloud work, read `cloud/cloud/AGENTS.md` first**: cloud phones, `website/src/cloud/`, the `cloud/` submodule, hosts, the app catalog or VPN exits.

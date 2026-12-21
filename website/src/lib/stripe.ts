@@ -13,6 +13,7 @@ import { getDb, type Org } from '../db.ts'
 import {
   CLOUD_PHONE_ALLOWED_STATUSES, CLOUD_PHONE_PRICE_LOOKUP_KEY, EXISTING_STATUSES, isCloudPhoneAllowed, isExistingStatus, linksCloudPhone,
   MAX_PAID_MACS, PRO_PRICE_LOOKUP_KEY, STRIPE_PRODUCT_APP, subscriptionKind, type SubscriptionKind,
+  VIRTUAL_IPHONE_PRICE_LOOKUP_KEY, VIRTUAL_IPHONE_TRIAL_DAYS,
 } from './billing.ts'
 import { DEFAULT_TEMPLATE } from '../cloud/core.ts'
 import { getCloudPhones } from '../cloud/fleet.ts'
@@ -55,45 +56,64 @@ export async function getOrCreateStripeCustomer({ org, email, accountId }: { org
   return winner.stripeCustomerId
 }
 
+/** Subscriptions priced per Mac, one per org: Pro and the virtual iPhone add-on. */
+export type PerMacKind = 'pro' | 'virtual_iphone'
+
+const PER_MAC_PRICES: Record<PerMacKind, string> = { pro: PRO_PRICE_LOOKUP_KEY, virtual_iphone: VIRTUAL_IPHONE_PRICE_LOOKUP_KEY }
+
 /**
- * Where /subscribe sends the browser: the billing portal when the org already has a Pro
- * subscription (any account, any live status), otherwise a new Checkout. Cloud phone
- * subscriptions are ignored: they never stand for Pro.
+ * Where /subscribe (Pro) and /virtual-iphones/subscribe (the add-on) send the browser: the
+ * billing portal when the org already has that subscription (any account, any live status),
+ * otherwise a new Checkout. Other kinds are ignored: a cloud phone never stands for Pro.
+ * The add-on's Checkout starts a trial with a card, once per org.
  */
-export async function subscribeRedirectUrl({ org, email, returnUrl }: { org: Org; email: string; returnUrl: string }): Promise<string> {
-  const live = org.subscriptions.find((s) => s.kind === 'pro' && isExistingStatus(s.status))
-  if (live) return portalUrl({ accountId: live.stripeAccountId, customerId: live.stripeCustomerId, returnUrl })
+export async function subscribeRedirectUrl({ org, email, returnUrl, kind }: { org: Org; email: string; returnUrl: string; kind: PerMacKind }): Promise<string> {
+  const live = org.subscriptions.find((s) => s.kind === kind && isExistingStatus(s.status))
+  if (live) return portalUrl({ accountId: live.stripeAccountId, customerId: live.stripeCustomerId, returnUrl, kind })
 
   const accountId = checkoutAccountId()
   const stripe = stripeFor(accountId)
   const customerId = await getOrCreateStripeCustomer({ org, email, accountId })
-  // The webhook can lag behind a finished Checkout: ask Stripe too.
-  const remote = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 })
-  if (remote.data.some((s) => subscriptionKind(s.metadata) === 'pro' && isExistingStatus(s.status))) {
-    return portalUrl({ accountId, customerId, returnUrl })
-  }
-  // Two /subscribe tabs must not become two subscriptions: reuse the open Checkout.
+  // The webhook can lag behind a finished Checkout: ask Stripe too. All of them: the trial check needs ended ones.
+  const remote = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 }).autoPagingToArray({ limit: 1000 })
+  const remoteOfKind = remote.filter((s) => subscriptionKind(s.metadata) === kind)
+  if (remoteOfKind.some((s) => isExistingStatus(s.status))) return portalUrl({ accountId, customerId, returnUrl, kind })
+  // Two tabs must not become two subscriptions: reuse the open Checkout.
   const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 10 })
-  const reusable = open.data.find((c) => c.mode === 'subscription' && c.metadata?.app === STRIPE_PRODUCT_APP && subscriptionKind(c.metadata) === 'pro' && c.url)
+  const reusable = open.data.find((c) => c.mode === 'subscription' && c.metadata?.app === STRIPE_PRODUCT_APP && subscriptionKind(c.metadata) === kind && c.url)
   if (reusable?.url) return reusable.url
-  const prices = await stripe.prices.list({ lookup_keys: [PRO_PRICE_LOOKUP_KEY], active: true })
+  const lookupKey = PER_MAC_PRICES[kind]
+  const prices = await stripe.prices.list({ lookup_keys: [lookupKey], active: true })
   const price = prices.data[0]
-  if (!price) throw new Error(`no active Stripe price with lookup key ${PRO_PRICE_LOOKUP_KEY}`)
+  if (!price) throw new Error(`no active Stripe price with lookup key ${lookupKey}`)
+  // One free week per org, never after an earlier add-on subscription (in Postgres or in Stripe).
+  const trial = kind === 'virtual_iphone' && !org.subscriptions.some((s) => s.kind === kind) && remoteOfKind.length === 0
+  const metadata = { orgId: org.orgId, app: STRIPE_PRODUCT_APP, kind }
   const checkout = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
-    // Pro is priced per Mac: the quantity is the number of paid Macs.
+    // Priced per Mac: the quantity is the number of paid Macs.
     line_items: [{ price: price.id, quantity: 1, adjustable_quantity: { enabled: true, minimum: 1, maximum: MAX_PAID_MACS } }],
     success_url: returnUrl,
     cancel_url: returnUrl,
     allow_promotion_codes: true,
     client_reference_id: org.orgId,
-    metadata: { orgId: org.orgId, app: STRIPE_PRODUCT_APP, kind: 'pro' },
-    subscription_data: { metadata: { orgId: org.orgId, app: STRIPE_PRODUCT_APP, kind: 'pro' } },
+    // Card required, also for the trial (plans/decisions/virtual-iphone-addon.md).
+    payment_method_collection: 'always',
+    ...(kind === 'virtual_iphone' && { payment_method_types: ['card'] }),
+    metadata,
+    subscription_data: {
+      metadata,
+      ...(trial && { trial_period_days: VIRTUAL_IPHONE_TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } }),
+    },
   }, {
     // Concurrent requests (double click) get the same session instead of a second one. Per
     // minute, not per day: a key reused after a cancel returns the completed session's URL.
-    idempotencyKey: `ghosthand-checkout:${customerId}:${price.id}:${new Date().toISOString().slice(0, 16)}`,
+    // A trial Checkout keeps one key (Stripe keeps keys 24 h, as long as the session is open), so
+    // racing tabs can never start two trials; after a completed one, the subscription lookup wins.
+    idempotencyKey: trial
+      ? `ghosthand-checkout:${customerId}:${price.id}:trial`
+      : `ghosthand-checkout:${customerId}:${price.id}:paid:${new Date().toISOString().slice(0, 16)}`,
   })
   if (!checkout.url) throw new Error('Stripe Checkout session has no URL')
   return checkout.url
@@ -206,13 +226,16 @@ export async function deleteAbandonedCloudPhones(): Promise<number> {
  * The portal opens our own configuration (metadata.app = ghosthand): the account's default
  * belongs to Playwriter too. Ours lets customers change the number of paid Macs (1-50) of the
  * Pro price, cancel at period end, and update cards and invoices. Made once per Stripe account
- * with the API; see docs/plans/pricing-and-repo-split.md (Task 8).
+ * with the API; see docs/plans/pricing-and-repo-split.md (Task 8). The add-on has its own
+ * (metadata.kind = virtual_iphone, scripts/stripe-virtual-iphone.ts): listed in one
+ * configuration, a customer could switch a Pro subscription to the add-on price.
  */
-export async function portalUrl({ accountId, customerId, returnUrl }: { accountId: string; customerId: string; returnUrl: string }): Promise<string> {
+export async function portalUrl({ accountId, customerId, returnUrl, kind }: { accountId: string; customerId: string; returnUrl: string; kind?: SubscriptionKind }): Promise<string> {
   const stripe = stripeFor(accountId)
   const configurations = await stripe.billingPortal.configurations.list({ active: true, limit: 100 })
-  const configuration = configurations.data.find((c) => c.metadata?.app === STRIPE_PRODUCT_APP)
-  if (!configuration) throw new Error(`no active billing portal configuration with metadata.app=${STRIPE_PRODUCT_APP} on Stripe account ${accountId}`)
+  const configKind = kind === 'virtual_iphone' ? kind : undefined
+  const configuration = configurations.data.find((c) => c.metadata?.app === STRIPE_PRODUCT_APP && c.metadata?.kind === configKind)
+  if (!configuration) throw new Error(`no active billing portal configuration with metadata.app=${STRIPE_PRODUCT_APP} kind=${configKind ?? '(none)'} on Stripe account ${accountId}`)
   const portal = await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl, configuration: configuration.id })
   return portal.url
 }

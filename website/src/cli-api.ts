@@ -5,6 +5,7 @@
 //          ── POST /api/cli/login/token ──▶ pending | approved (+ token) | denied | expired
 //          ── GET  /api/cli/account ──────▶ plan, paid Macs, notice   (Bearer token)
 //          ── POST /api/cli/lease-check ──▶ may this iPhone on this Mac be leased? (Bearer token)
+//          ── GET  /api/cli/virtual-templates/:id ▶ template manifest, with the add-on only
 //          ── POST /api/cli/logout ───────▶ revokes the token          (Bearer token)
 //          ── POST /api/cli/tokens ───────▶ new API token for scripts  (Bearer token)
 //          ── DELETE /api/cli/tokens/:id ─▶ revokes an API token       (Bearer token)
@@ -24,7 +25,7 @@ import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import pg from 'pg'
 import { getAuth, getBaseUrl, getCallerUserId, getDb, getPersonalOrg, getSessionStrict, type Org } from './db.ts'
-import { entitlementFor, leaseDecision, taskDecision, taskMonthStart, type DeviceRef, type LeaseDecision } from './lib/billing.ts'
+import { entitlementFor, leaseDecision, taskDecision, taskMonthStart, virtualAddonRequired, type DeviceRef, type LeaseDecision, type PhoneKind } from './lib/billing.ts'
 import { abortMultipartUpload, completeMultipartUpload, createUpload, parseUploadId, startMultipartUpload, uploadPart } from './uploads.ts'
 import { getTask, TASK_LEASE_PATTERN } from './task.ts'
 import { TaskPhone } from './task-agent.ts'
@@ -76,18 +77,27 @@ const deviceRef = z.object({
   id: z.string().regex(/^[0-9a-f]{64}$/),
   name: z.string().trim().min(1).max(100),
 })
+const leasePhone = deviceRef.extend({
+  /** Daemons before virtual iPhones send no kind: a USB iPhone. */
+  kind: z.enum(['usb', 'virtual']).default('usb'),
+})
+/** Template ids of virtual iPhones: hex, as the template publisher names them. */
+const templateId = z.string().regex(/^[0-9a-f]{12,64}$/)
+/** Manifests sit in the private RELEASES bucket (the publisher's `templates/` folder); chunks go to a public bucket. */
+const templateManifestKey = (id: string) => `templates/${id}.json`
 const PG_UNIQUE_VIOLATION = '23505'
 /** Two Macs racing for the same slot: one insert wins, the other decides again. */
 const LEASE_CHECK_ATTEMPTS = 3
 
 /** Decides with `leaseDecision` and binds the device it asks for; on a lost race, reloads and decides again. */
-async function checkLease({ userId, phone, mac }: { userId: string; phone: DeviceRef; mac: DeviceRef }) {
+async function checkLease({ userId, phone, mac, kind }: { userId: string; phone: DeviceRef; mac: DeviceRef; kind: PhoneKind }) {
   const db = getDb()
   for (let attempt = 1; ; attempt++) {
     const org = await getPersonalOrg(userId)
     const entitlement = entitlementFor({ subscriptions: org.subscriptions, now: new Date() })
-    const decision: LeaseDecision = leaseDecision({ entitlement, devices: org.devices, phone, mac })
+    const decision: LeaseDecision = leaseDecision({ entitlement, devices: org.devices, phone, mac, kind })
     if (!decision.allowed || !decision.bind) return { org, entitlement, decision }
+    // Only the free iPhone binds the phone; paid and add-on slots bind the Mac.
     const device = decision.bind.kind === 'phone' ? phone : mac
     try {
       await db.insert(schema.orgDevice)
@@ -189,24 +199,50 @@ export const cliApp = new Spiceflow({ basePath: '/api/cli' })
     method: 'POST',
     path: '/lease-check',
     detail: { hide: true },
-    request: z.object({ phone: deviceRef, mac: deviceRef }),
+    request: z.object({ phone: leasePhone, mac: deviceRef }),
     async handler({ request }) {
       const session = await getSessionStrict(request)
       if (!session) throw json({ error: 'unauthorized' }, { status: 401 })
       const body = await request.json()
       const phone = { hash: body.phone.id, name: body.phone.name }
       const mac = { hash: body.mac.id, name: body.mac.name }
-      const { org, entitlement, decision } = await checkLease({ userId: session.userId, phone, mac })
+      const kind = body.phone.kind
+      const { org, entitlement, decision } = await checkLease({ userId: session.userId, phone, mac, kind })
       if (!decision.allowed) trackEvent('device_limit_reached', { org_id: org.orgId, plan: entitlement.plan, limit: decision.limit }, { userId: session.userId })
+      // A virtual iPhone answers for the add-on: its notice, offline time and Checkout.
+      const virtual = kind === 'virtual'
       return {
         allowed: decision.allowed,
         plan: entitlement.plan,
-        notice: entitlement.notice,
+        notice: virtual ? entitlement.virtual.notice : entitlement.notice,
         message: decision.allowed ? null : decision.message,
-        validUntil: entitlement.validUntil.toISOString(),
-        subscribeUrl: new URL('/subscribe', getBaseUrl()).toString(),
+        validUntil: (virtual ? entitlement.virtual.validUntil : entitlement.validUntil).toISOString(),
+        subscribeUrl: new URL(virtual ? '/virtual-iphones/subscribe' : '/subscribe', getBaseUrl()).toString(),
         dashboardUrl: new URL('/dashboard', getBaseUrl()).toString(),
       }
+    },
+  })
+  // The manifest of a virtual iPhone template, for the daemon's create: signed in (Mac session
+  // or API token) with the add-on trialing or active. Only the manifest is gated; the chunks it
+  // lists are read by sha256 with no Worker call (cloud/cloud/plans/decisions/local-virtual-templates.md).
+  .route({
+    method: 'GET',
+    path: '/virtual-templates/:id',
+    detail: { hide: true },
+    async handler({ request, params }) {
+      const { org } = await requireCaller(request)
+      const id = templateId.safeParse(params.id)
+      if (!id.success) throw json({ message: 'invalid template id' }, { status: 400 })
+      const addon = entitlementFor({ subscriptions: org.subscriptions, now: new Date() }).virtual
+      if (!addon.macs) {
+        const subscribeUrl = new URL('/virtual-iphones/subscribe', getBaseUrl()).toString()
+        throw json({ message: `${virtualAddonRequired({ addon })} ${subscribeUrl}` }, { status: 402 })
+      }
+      const manifest = await env.RELEASES.get(templateManifestKey(id.data))
+      if (!manifest) throw json({ message: `no virtual iPhone template ${id.data}` }, { status: 404 })
+      return new Response(manifest.body, {
+        headers: { 'content-type': 'application/json', 'content-length': String(manifest.size), etag: manifest.httpEtag, 'cache-control': 'private, no-store' },
+      })
     },
   })
   .route({

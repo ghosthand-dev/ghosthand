@@ -3,7 +3,10 @@
 
 import type { ReactNode } from 'react'
 import { Head, Link } from 'spiceflow/react'
-import { CLOUD_PHONE_PRICE, formatDay, PRO_PRICE_PER_MAC, type CloudPhoneStatus, type Entitlement } from '../lib/billing.ts'
+import {
+  CLOUD_PHONE_PRICE, formatDay, PRO_PRICE_PER_MAC, VIRTUAL_IPHONE_PRICE_PER_MAC,
+  type CloudPhoneStatus, type DeviceKind, type Entitlement, type VirtualAddon,
+} from '../lib/billing.ts'
 import { cn } from '../lib/utils.ts'
 import { AccountTabs, CopyField, QuickStart, RowAction, SignOutButton, SourceAccessForm, SubscribeLink } from './account-client.tsx'
 import { PRIMARY, SECONDARY } from './button-styles.ts'
@@ -99,8 +102,8 @@ export type DashboardMac = MacSession & { slug: string | null; online: boolean }
 
 type Subscription = { status: string; currentPeriodEnd: Date | null; cancelAtPeriodEnd: boolean; paidMacs: number }
 
-/** A device bound by lease-check: the free iPhone or a paid Mac slot. */
-export type DashboardDevice = { orgDeviceId: string; kind: 'phone' | 'mac'; name: string; slot: number; boundAt: Date }
+/** A device bound by lease-check: the free iPhone, a paid Mac slot or a virtual iPhone add-on slot. */
+export type DashboardDevice = { orgDeviceId: string; kind: DeviceKind; name: string; slot: number; boundAt: Date }
 
 /** The org's GitHub account for the daemon repo, once requested. */
 export type DashboardSourceAccess = { login: string; repoUrl: string; invitationsUrl: string }
@@ -149,10 +152,39 @@ function PlanStatus({ entitlement, subscription }: { entitlement: Entitlement; s
   )
 }
 
+/** Badge of a bound device: paid while its slot is below its subscriptions' quantity. */
+function deviceLabel({ device, paidMacs, virtualMacs }: { device: DashboardDevice; paidMacs: number; virtualMacs: number }): { label: string; tone?: 'good' | 'bad' } {
+  switch (device.kind) {
+    case 'phone': return { label: 'Free iPhone' }
+    case 'mac': return device.slot < paidMacs ? { label: 'Paid Mac', tone: 'good' } : { label: 'Mac, not paid', tone: 'bad' }
+    case 'virtual_mac': return device.slot < virtualMacs ? { label: 'Virtual iPhones', tone: 'good' } : { label: 'Virtual iPhones, not paid', tone: 'bad' }
+  }
+}
+
+/** Virtual iPhone add-on, once the org started it: trial or renewal, and its portal. */
+function VirtualAddonStatus({ addon }: { addon: VirtualAddon }) {
+  const macs = `${addon.macs} ${addon.macs === 1 ? 'Mac' : 'Macs'}`
+  const status = !addon.macs
+    ? { badge: 'Ended', tone: 'bad' as const, detail: 'Virtual iPhones cannot be leased. Subscribe again to use them.' }
+    : addon.trialEndsAt
+      ? { badge: 'Free trial', tone: 'good' as const, detail: `Free until ${formatDay(addon.trialEndsAt)}, then $${VIRTUAL_IPHONE_PRICE_PER_MAC * addon.macs} per month for ${macs}.` }
+      : { badge: macs, tone: 'good' as const, detail: `Virtual iPhones on ${macs}, $${VIRTUAL_IPHONE_PRICE_PER_MAC * addon.macs} per month.` }
+  return (
+    <div className='flex flex-col gap-4'>
+      <div className='flex items-center gap-2'>
+        <Badge tone={status.tone}>{status.badge}</Badge>
+        <p className='text-sm text-pretty text-muted-foreground'>{addon.notice ?? status.detail}</p>
+      </div>
+      <a href='/virtual-iphones/subscribe' className={cn(SECONDARY, 'w-auto px-5')}>{addon.macs ? 'Manage add-on' : 'Subscribe'}</a>
+    </div>
+  )
+}
+
 /** The free iPhone and the paid Macs, each with Remove to switch. */
-function BoundDevices({ devices, paidMacs, removeDevice }: {
+function BoundDevices({ devices, paidMacs, virtualMacs, removeDevice }: {
   devices: DashboardDevice[]
   paidMacs: number
+  virtualMacs: number
   removeDevice: (formData: FormData) => Promise<void>
 }) {
   if (!devices.length) {
@@ -165,15 +197,14 @@ function BoundDevices({ devices, paidMacs, removeDevice }: {
   return (
     <ul className='flex flex-col divide-y divide-border rounded-xl border border-border'>
       {devices.map((device) => {
-        const paid = device.kind === 'mac' && device.slot < paidMacs
-        const label = device.kind === 'phone' ? 'Free iPhone' : paid ? 'Paid Mac' : 'Mac, not paid'
+        const { label, tone } = deviceLabel({ device, paidMacs, virtualMacs })
         return (
           <li key={device.orgDeviceId} className='flex items-center gap-4 px-4 py-3.5'>
             <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
               <span className='truncate text-sm font-medium text-foreground'>{device.name}</span>
               <span className='text-xs text-muted-foreground'>Since {formatDay(device.boundAt)}</span>
             </div>
-            <Badge tone={device.kind === 'mac' ? (paid ? 'good' : 'bad') : undefined}>{label}</Badge>
+            <Badge tone={tone}>{label}</Badge>
             <RowAction action={removeDevice} name='orgDeviceId' value={device.orgDeviceId} pendingText='Removing…'>Remove</RowAction>
           </li>
         )
@@ -371,8 +402,14 @@ export function DashboardPage({
         title='iPhones and paid Macs'
         description='Bound on their first lease. Remove one to switch: the next lease binds again.'
       >
-        <BoundDevices devices={devices} paidMacs={entitlement.paidMacs} removeDevice={removeDevice} />
+        <BoundDevices devices={devices} paidMacs={entitlement.paidMacs} virtualMacs={entitlement.virtual.macs} removeDevice={removeDevice} />
       </Section>
+
+      {entitlement.virtual.trialUsed ? (
+        <Section title='Virtual iPhones' description={`iPhones that run on your own Mac, $${VIRTUAL_IPHONE_PRICE_PER_MAC} per month per Mac. Billed apart from the plan.`}>
+          <VirtualAddonStatus addon={entitlement.virtual} />
+        </Section>
+      ) : null}
 
       <Section title='Source code' description='Read-only access to the Swift daemon and the private skills on GitHub.'>
         <SourceAccess isPro={isPro} access={sourceAccess} request={requestSourceAccess} remove={removeSourceAccess} />

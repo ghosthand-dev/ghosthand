@@ -63,6 +63,7 @@ export async function startTestRuntime({ publicUrl }: { publicUrl?: (origin: str
     r2_buckets: [
       { binding: 'UPLOADS', bucket_name: 'security-test' },
       { binding: 'CATALOG', bucket_name: 'catalog-test' },
+      { binding: 'RELEASES', bucket_name: 'releases-test' },
     ],
     // Cloud hosts: instead of the Workers VPC, a plain fetch to the scripted host's local address.
     services: [{ binding: 'HOSTS', service: 'ghosthand-security-test', entrypoint: 'TestHosts' }],

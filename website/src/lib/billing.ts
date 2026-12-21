@@ -10,9 +10,19 @@
 //
 // Cloud phones are separate subscriptions (kind cloud_phone, $49/month each). They never
 // make an org Pro; an allowed one only lifts the Free task limit.
+//
+// Virtual iPhones on the user's own Mac need the add-on (kind virtual_iphone): $99/month per
+// Mac (Stripe quantity), 7-day trial with a card, on Free or Pro. A Mac takes an add-on slot
+// (org_device kind virtual_mac) on its first virtual iPhone lease; virtual iPhones never bind
+// a phone row, so they never take Free's one iPhone. plans/decisions/virtual-iphone-addon.md
 
 export const PRO_PRICE_LOOKUP_KEY = 'ghosthand_pro_monthly'
 export const CLOUD_PHONE_PRICE_LOOKUP_KEY = 'ghosthand_cloud_phone_monthly'
+export const VIRTUAL_IPHONE_PRICE_LOOKUP_KEY = 'ghosthand_virtual_iphone_monthly'
+/** USD per Mac per month for the virtual iPhone add-on (the Stripe price; only for page text). */
+export const VIRTUAL_IPHONE_PRICE_PER_MAC = 99
+/** Free days before the first charge; once per org, with a card. */
+export const VIRTUAL_IPHONE_TRIAL_DAYS = 7
 /** USD per cloud phone per month (the Stripe price; only for page text). */
 export const CLOUD_PHONE_PRICE = 49
 /** Products of other apps share the Stripe account; ours have metadata.app = ghosthand. */
@@ -42,11 +52,19 @@ export function isExistingStatus(status: string): boolean {
 }
 
 export type Plan = 'free' | 'pro'
-export type SubscriptionKind = 'pro' | 'cloud_phone'
+const SUBSCRIPTION_KINDS = ['pro', 'cloud_phone', 'virtual_iphone'] as const
+export type SubscriptionKind = (typeof SUBSCRIPTION_KINDS)[number]
 
-/** Products and Checkouts of cloud phones carry metadata.kind = cloud_phone; Pro has none. */
+/** Products and Checkouts carry metadata.kind (cloud_phone, virtual_iphone); old Pro ones have none. */
 export function subscriptionKind(metadata: Record<string, string> | null | undefined): SubscriptionKind {
-  return metadata?.kind === 'cloud_phone' ? 'cloud_phone' : 'pro'
+  return SUBSCRIPTION_KINDS.find((kind) => kind === metadata?.kind) ?? 'pro'
+}
+
+/** Stripe statuses that keep the add-on: trialing is the free week, past_due Stripe still retrying. */
+export const VIRTUAL_IPHONE_ALLOWED_STATUSES = ['active', 'trialing', 'past_due'] as const
+
+export function isVirtualIphoneAllowed(status: string | null | undefined): boolean {
+  return VIRTUAL_IPHONE_ALLOWED_STATUSES.some((s) => s === status)
 }
 
 export type Entitlement = {
@@ -61,6 +79,20 @@ export type Entitlement = {
   notice: string | null
   /** The daemon caches an allowed iPhone until then when ghosthand.dev is unreachable. */
   validUntil: Date
+  /** The virtual iPhone add-on, apart from the plan. */
+  virtual: VirtualAddon
+}
+
+export type VirtualAddon = {
+  /** Subscription quantity of the allowed add-on (trial included): Macs that may run virtual iPhones. */
+  macs: number
+  /** The org had an add-on subscription before, so Checkout gives no second trial. */
+  trialUsed: boolean
+  /** End of the free week while trialing. */
+  trialEndsAt: Date | null
+  notice: string | null
+  /** Offline cache of an allowed virtual iPhone, like `validUntil`. */
+  validUntil: Date
 }
 
 type SubscriptionRow = { kind: SubscriptionKind; status: string; cancelAtPeriodEnd: boolean; currentPeriodEnd: Date | null; paidMacs: number }
@@ -68,8 +100,9 @@ type SubscriptionRow = { kind: SubscriptionKind; status: string; cancelAtPeriodE
 export function entitlementFor({ subscriptions, now }: { subscriptions: SubscriptionRow[]; now: Date }): Entitlement {
   const pro = subscriptions.filter((s) => s.kind === 'pro' && isProStatus(s.status))
   const cloudPhones = subscriptions.filter((s) => s.kind === 'cloud_phone' && isCloudPhoneAllowed(s.status)).length
+  const virtual = virtualAddonFor({ subscriptions, now })
   if (!pro.length) {
-    return { plan: 'free', paidMacs: 0, cloudPhones, sourceAccess: false, notice: null, validUntil: new Date(now.getTime() + FREE_OFFLINE_DAYS * DAY_MS) }
+    return { plan: 'free', paidMacs: 0, cloudPhones, sourceAccess: false, notice: null, validUntil: new Date(now.getTime() + FREE_OFFLINE_DAYS * DAY_MS), virtual }
   }
   const first = pro[0]!
   const notice = first.status === 'past_due'
@@ -85,29 +118,61 @@ export function entitlementFor({ subscriptions, now }: { subscriptions: Subscrip
     sourceAccess: true,
     notice,
     validUntil: new Date(Math.max(periodEnd.getTime(), now.getTime()) + PRO_GRACE_DAYS * DAY_MS),
+    virtual,
   }
 }
 
-export type DeviceKind = 'phone' | 'mac'
+function virtualAddonFor({ subscriptions, now }: { subscriptions: SubscriptionRow[]; now: Date }): VirtualAddon {
+  const rows = subscriptions.filter((s) => s.kind === 'virtual_iphone')
+  // A trial past its end counts as ended even before Stripe's webhook says so.
+  const trialOver = (s: SubscriptionRow) => s.status === 'trialing' && (!s.currentPeriodEnd || s.currentPeriodEnd <= now)
+  const allowed = rows.filter((s) => isVirtualIphoneAllowed(s.status) && !trialOver(s))
+  const first = allowed[0]
+  if (!first) return { macs: 0, trialUsed: rows.length > 0, trialEndsAt: null, notice: null, validUntil: now }
+  const end = first.currentPeriodEnd
+  const trialEndsAt = first.status === 'trialing' ? end : null
+  const notice = first.status === 'past_due'
+    ? 'Your last payment for virtual iPhones failed. Update the card before Stripe cancels the add-on.'
+    : first.cancelAtPeriodEnd && end
+      ? `Virtual iPhones end on ${formatDay(end)}: the add-on is canceled.`
+      : trialEndsAt
+        ? `The virtual iPhone trial ends on ${formatDay(trialEndsAt)}; then the add-on costs $${VIRTUAL_IPHONE_PRICE_PER_MAC}/month per Mac.`
+        : null
+  return {
+    macs: allowed.reduce((sum, s) => sum + s.paidMacs, 0),
+    trialUsed: true,
+    trialEndsAt,
+    notice,
+    // Offline, a trial counts until its end only; a paid add-on gets Pro's grace.
+    validUntil: trialEndsAt ?? new Date(Math.max((end ?? now).getTime(), now.getTime()) + PRO_GRACE_DAYS * DAY_MS),
+  }
+}
+
+export type DeviceKind = 'phone' | 'mac' | 'virtual_mac'
 export type BoundDevice = { kind: DeviceKind; deviceHash: string; name: string; slot: number }
 export type DeviceRef = { hash: string; name: string }
+/** usb: a real iPhone on the Mac; virtual: a virtual iPhone running on the Mac. */
+export type PhoneKind = 'usb' | 'virtual'
 
 export type LeaseDecision =
   | { allowed: true; bind: { kind: DeviceKind; slot: number } | null }
-  | { allowed: false; limit: 'phone' | 'mac'; message: string }
+  | { allowed: false; limit: 'phone' | 'mac' | 'virtual'; message: string }
 
 /**
  * May this iPhone on this Mac be leased? A paid Mac (slot below `paidMacs`) takes any
  * iPhone, and the one free iPhone works on any Mac. Another iPhone on an unpaid Mac binds
  * this Mac to a free paid slot, if one is left. `bind` is the slot to upsert for this device first; it can lose a race
- * (unique slot), then the caller decides again.
+ * (unique slot), then the caller decides again. A virtual iPhone follows only the add-on
+ * (`virtualLeaseDecision`).
  */
-export function leaseDecision({ entitlement, devices, phone, mac }: {
+export function leaseDecision({ entitlement, devices, phone, mac, kind = 'usb' }: {
   entitlement: Entitlement
   devices: BoundDevice[]
   phone: DeviceRef
   mac: DeviceRef
+  kind?: PhoneKind
 }): LeaseDecision {
+  if (kind === 'virtual') return virtualLeaseDecision({ addon: entitlement.virtual, devices, mac })
   const macs = devices.filter((d) => d.kind === 'mac')
   const thisMac = macs.find((d) => d.deviceHash === mac.hash)
   if (thisMac && thisMac.slot < entitlement.paidMacs) return { allowed: true, bind: null }
@@ -133,6 +198,36 @@ export function leaseDecision({ entitlement, devices, phone, mac }: {
     limit: 'phone',
     message: `The free plan covers one iPhone: ${freePhone.name}. Remove it on the dashboard to switch, `
       + `or subscribe to Pro ($99/month per Mac) for unlimited iPhones.`,
+  }
+}
+
+/** Why an org without the add-on cannot use virtual iPhones, without links: callers add them. */
+export function virtualAddonRequired({ addon, macName }: { addon: VirtualAddon; macName?: string }): string {
+  const price = `$${VIRTUAL_IPHONE_PRICE_PER_MAC}/month per Mac`
+  const where = macName ? ` on ${macName}` : ''
+  return addon.trialUsed
+    ? `Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe (${price}) to use them${where}.`
+    : `Virtual iPhones need the virtual iPhone add-on: ${VIRTUAL_IPHONE_TRIAL_DAYS} days free, then ${price}. Start the free trial to use them${where}.`
+}
+
+/**
+ * May a virtual iPhone run on this Mac? Only the add-on decides: a Mac in an add-on slot
+ * (below `addon.macs`) runs any number of them; another Mac takes a free slot. Never binds
+ * the phone, so the Free plan's one iPhone and Pro's paid Macs are untouched.
+ */
+function virtualLeaseDecision({ addon, devices, mac }: { addon: VirtualAddon; devices: BoundDevice[]; mac: DeviceRef }): LeaseDecision {
+  if (addon.macs === 0) return { allowed: false, limit: 'virtual', message: virtualAddonRequired({ addon, macName: mac.name }) }
+  const macs = devices.filter((d) => d.kind === 'virtual_mac')
+  const thisMac = macs.find((d) => d.deviceHash === mac.hash)
+  if (thisMac && thisMac.slot < addon.macs) return { allowed: true, bind: null }
+  const freeSlot = firstFreeSlot(macs, addon.macs)
+  if (freeSlot !== null) return { allowed: true, bind: { kind: 'virtual_mac', slot: freeSlot } }
+  const paid = macs.filter((d) => d.slot < addon.macs).map((d) => d.name)
+  return {
+    allowed: false,
+    limit: 'virtual',
+    message: `${mac.name} is not in the virtual iPhone add-on: it pays for ${plural(addon.macs, 'Mac')} (${paid.join(', ')}). `
+      + 'Add a Mac to the add-on in billing, or remove one on the dashboard.',
   }
 }
 

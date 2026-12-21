@@ -16,15 +16,16 @@ async function newAccount() {
 
 const id = (name: string) => crypto.createHash('sha256').update(`ghosthand-device:${name}`).digest('hex')
 
-async function check(token: string, phone: string, mac: string) {
+async function check(token: string, phone: string, mac: string, kind?: 'usb' | 'virtual') {
   const response = await runtime.worker.fetch('/api/cli/lease-check', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ phone: { id: id(phone), name: phone }, mac: { id: id(mac), name: mac } }),
+    body: JSON.stringify({ phone: { id: id(phone), name: phone, kind }, mac: { id: id(mac), name: mac } }),
   })
   expect(response.status, await response.clone().text()).toBe(200)
-  const body = await response.json() as { allowed: boolean; plan: string; message: string | null }
-  return `${phone} on ${mac}: ${body.plan} ${body.allowed ? 'allowed' : `refused | ${body.message}`}`
+  const body = await response.json() as { allowed: boolean; plan: string; message: string | null; subscribeUrl: string }
+  const link = kind === 'virtual' ? ` -> ${new URL(body.subscribeUrl).pathname}` : ''
+  return `${phone} on ${mac}: ${body.plan} ${body.allowed ? 'allowed' : `refused | ${body.message}`}${link}`
 }
 
 async function subscribe(orgId: string, paidMacs: number) {
@@ -58,6 +59,67 @@ test('free binds one iPhone; Pro takes any iPhone on its paid Mac', async () => 
     iPhone C on studio: pro allowed
     iPhone C on laptop: pro refused | laptop is not a paid Mac: the plan pays for 1 Mac (studio). Here only the free iPhone (iPhone A) can be leased. Add a Mac in billing, or remove one on the dashboard.
     iPhone A on laptop: pro allowed"
+  `)
+})
+
+test('virtual iPhones: the add-on decides per Mac, and gates the template manifest', async () => {
+  const { user, session } = await newAccount()
+  const templateId = '974090a96840'
+  await runtime.env.RELEASES.put(`templates/${templateId}.json`, JSON.stringify({ id: templateId, chunks: [] }))
+  const manifest = async (token: string | null, template = templateId) => {
+    const response = await runtime.worker.fetch(`/api/cli/virtual-templates/${template}`, { headers: token ? { authorization: `Bearer ${token}` } : {} })
+    const text = await response.text()
+    return `manifest ${template}: ${response.status} ${text.replace(/https?:\/\/[^/]+/, '<origin>')}`
+  }
+  const addon = async (status: string, paidMacs = 1) => {
+    await runtime.sql(
+      `INSERT INTO subscription (subscription_id, org_id, stripe_account_id, stripe_customer_id, price_id, product_id, status, paid_macs, kind, current_period_end, created_at, updated_at)
+       VALUES ('sub_addon_' || $1, $1, 'acct_test', 'cus_test', 'price_addon', 'prod_addon', $2, ${paidMacs}, 'virtual_iphone', now() + interval '7 days', now(), now())
+       ON CONFLICT (subscription_id) DO UPDATE SET status = excluded.status, paid_macs = excluded.paid_macs`,
+      [user.id, status],
+    )
+  }
+  const lines = [
+    await manifest(null),
+    await check(session.token, 'iPhone A', 'studio'),
+    await check(session.token, 'vm-1', 'studio', 'virtual'),
+    await manifest(session.token),
+  ]
+  await addon('trialing')
+  lines.push(
+    await check(session.token, 'vm-1', 'studio', 'virtual'),
+    await check(session.token, 'vm-2', 'studio', 'virtual'),
+    await check(session.token, 'iPhone B', 'studio'),
+    await check(session.token, 'vm-3', 'laptop', 'virtual'),
+    await manifest(session.token),
+    await manifest(session.token, 'aaaaaaaaaaaa'),
+    await manifest(session.token, '..%2Fsecret'),
+  )
+  await addon('canceled')
+  lines.push(await check(session.token, 'vm-1', 'studio', 'virtual'), await manifest(session.token))
+  await addon('active', 2)
+  lines.push(await check(session.token, 'vm-3', 'laptop', 'virtual'), await manifest(session.token))
+  lines.push(...(await runtime.sql(`SELECT kind, slot FROM org_device WHERE org_id = $1 ORDER BY kind, slot`, [user.id])).map((row) => `bound ${row.kind}@${row.slot}`))
+  expect('\n' + lines.join('\n')).toMatchInlineSnapshot(`
+    "
+    manifest 974090a96840: 401 {"message":"unauthorized"}
+    iPhone A on studio: free allowed
+    vm-1 on studio: free refused | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on studio. -> /virtual-iphones/subscribe
+    manifest 974090a96840: 402 {"message":"Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them. <origin>/virtual-iphones/subscribe"}
+    vm-1 on studio: free allowed -> /virtual-iphones/subscribe
+    vm-2 on studio: free allowed -> /virtual-iphones/subscribe
+    iPhone B on studio: free refused | The free plan covers one iPhone: iPhone A. Remove it on the dashboard to switch, or subscribe to Pro ($99/month per Mac) for unlimited iPhones.
+    vm-3 on laptop: free refused | laptop is not in the virtual iPhone add-on: it pays for 1 Mac (studio). Add a Mac to the add-on in billing, or remove one on the dashboard. -> /virtual-iphones/subscribe
+    manifest 974090a96840: 200 {"id":"974090a96840","chunks":[]}
+    manifest aaaaaaaaaaaa: 404 {"message":"no virtual iPhone template aaaaaaaaaaaa"}
+    manifest ..%2Fsecret: 400 {"message":"invalid template id"}
+    vm-1 on studio: free refused | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on studio. -> /virtual-iphones/subscribe
+    manifest 974090a96840: 402 {"message":"Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them. <origin>/virtual-iphones/subscribe"}
+    vm-3 on laptop: free allowed -> /virtual-iphones/subscribe
+    manifest 974090a96840: 200 {"id":"974090a96840","chunks":[]}
+    bound phone@0
+    bound virtual_mac@0
+    bound virtual_mac@1"
   `)
 })
 

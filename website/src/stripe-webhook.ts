@@ -6,6 +6,7 @@
 // Pro subscriptions sync the daemon repo access; cloud phone subscriptions may relink their
 // cloud_phone row (syncSubscription). A phone's access is its linked subscription's status,
 // read at every lease and command, so nothing else needs telling.
+// The virtual iPhone add-on is only mirrored: lease-check reads it.
 
 import { env } from 'cloudflare:workers'
 import { Spiceflow } from 'spiceflow'
@@ -67,6 +68,8 @@ export const stripeWebhookApp = new Spiceflow({ basePath: '/api/stripe' })
       })
       return new Response('ok')
     }
+    // The add-on is read at every virtual iPhone lease-check: nothing else to tell.
+    if (synced.kind === 'virtual_iphone') return new Response('ok')
     const phone = synced.cloudPhone
     if (!phone) return new Response('ok')
     const [before, after] = [cloudPhoneStatus(phone.before), cloudPhoneStatus(phone.after)]

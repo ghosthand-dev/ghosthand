@@ -62,9 +62,9 @@ export type WebsiteEvents = {
   /** The latest Mac installer was found and its download response started. */
   download_started: { version: string }
   api_token_created: {}
-  /** /subscribe: Checkout or the billing portal. */
-  subscribe_opened: { org_id: string }
-  /** The Stripe webhook mirrored a subscription change. `kind`: pro or cloud_phone. */
+  /** /subscribe (kind pro) or /virtual-iphones/subscribe (kind virtual_iphone): Checkout or the billing portal. */
+  subscribe_opened: { org_id: string; kind: string }
+  /** The Stripe webhook mirrored a subscription change. `kind`: pro, cloud_phone or virtual_iphone. */
   subscription_updated: { org_id: string; kind: string; status: string; cancel_at_period_end: boolean }
   /** /cloud-phones/new opened Checkout or the portal. `existing`: renew or manage a phone, not rent a new one. */
   cloud_phone_checkout_opened: { org_id: string; cloud_phone_id: string; existing: boolean }
@@ -78,10 +78,10 @@ export type WebsiteEvents = {
   /** A person opened a live preview of a remote Mac iPhone or a cloud iPhone. */
   device_preview_opened: { org_id: string; cloud: boolean }
   mac_signed_out: {}
-  /** lease-check bound the free iPhone (kind phone) or a paid Mac (kind mac). */
+  /** lease-check bound the free iPhone (kind phone), a paid Mac (kind mac) or an add-on Mac (kind virtual_mac). */
   device_bound: { org_id: string; kind: string; slot: number }
   device_removed: { org_id: string; kind: string }
-  /** lease-check refused a lease: `limit` phone (free plan) or mac (no paid Mac slot left). */
+  /** lease-check refused a lease: `limit` phone (free plan), mac (no paid Mac slot left) or virtual (no add-on or no add-on slot). */
   device_limit_reached: { org_id: string; plan: string; limit: string }
   /** A free org asked for a task prompt past FREE_TASKS_PER_MONTH. */
   task_limit_reached: { org_id: string; used: number }

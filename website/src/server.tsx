@@ -9,6 +9,7 @@
 //   /download          Mac installer page (download.mdx)
 //   /download/ghosthand.pkg, /releases/:file   public installers and release manifest (R2)
 //   /login /device /consent /dashboard /subscribe     account pages
+//   /virtual-iphones/subscribe   Checkout with the trial, or the portal, of the virtual iPhone add-on
 //   /dashboard/devices  every iPhone of the account, the selected one live (devices-page.tsx)
 //   /admin/fleet       cloud fleet for CLOUD_ADMINS (cloud/admin.ts loadFleetView), 404 for others
 //   /cloud-phones/new  Checkout for a cloud iPhone, renew (?phone=) or its portal
@@ -378,8 +379,19 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
     const session = await getSession(request)
     if (!session) throw redirect(router.href('/login', { callbackURL: '/subscribe' }))
     const org = await getPersonalOrg(session.userId)
-    const url = await subscribeRedirectUrl({ org, email: session.user.email, returnUrl: new URL('/dashboard', getBaseUrl()).toString() })
-    trackEvent('subscribe_opened', { org_id: org.orgId }, { userId: session.userId })
+    const url = await subscribeRedirectUrl({ org, email: session.user.email, returnUrl: new URL('/dashboard', getBaseUrl()).toString(), kind: 'pro' })
+    trackEvent('subscribe_opened', { org_id: org.orgId, kind: 'pro' }, { userId: session.userId })
+    throw redirect(url)
+  })
+
+  // The virtual iPhone add-on, for the daemon's lease-check refusals: Checkout with the free
+  // week (once per org, card required), or its portal when subscribed. Works without Pro.
+  .get('/virtual-iphones/subscribe', async ({ request }) => {
+    const session = await getSession(request)
+    if (!session) throw redirect(router.href('/login', { callbackURL: '/virtual-iphones/subscribe' }))
+    const org = await getPersonalOrg(session.userId)
+    const url = await subscribeRedirectUrl({ org, email: session.user.email, returnUrl: new URL('/dashboard', getBaseUrl()).toString(), kind: 'virtual_iphone' })
+    trackEvent('subscribe_opened', { org_id: org.orgId, kind: 'virtual_iphone' }, { userId: session.userId })
     throw redirect(url)
   })
 

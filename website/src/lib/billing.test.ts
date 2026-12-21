@@ -136,3 +136,46 @@ test('lease decision: one free iPhone anywhere, any iPhone on a paid Mac', () =>
     pro, slot 0 removed, Mac in slot 1 moves down: allowed bind=mac@0"
   `)
 })
+
+test('virtual iPhones: only the add-on decides, per Mac, never the free iPhone or Pro slots', () => {
+  const addon = (status: string, { paidMacs = 1, cancelAtPeriodEnd = false } = {}) => sub(status, { kind: 'virtual_iphone', paidMacs, cancelAtPeriodEnd })
+  const phone = (hash: string): BoundDevice => ({ kind: 'phone', deviceHash: hash, name: `iPhone ${hash}`, slot: 0 })
+  const mac = (hash: string, slot: number): BoundDevice => ({ kind: 'mac', deviceHash: hash, name: `mac-${hash}`, slot })
+  const vmac = (hash: string, slot: number): BoundDevice => ({ kind: 'virtual_mac', deviceHash: hash, name: `mac-${hash}`, slot })
+  const show = (label: string, subscriptions: ReturnType<typeof sub>[], devices: BoundDevice[], m: string) => {
+    const e = entitlementFor({ subscriptions, now })
+    const d = leaseDecision({ entitlement: e, devices, phone: { hash: 'vm1', name: 'Virtual 1' }, mac: { hash: m, name: `mac-${m}` }, kind: 'virtual' })
+    const result = d.allowed ? `allowed bind=${d.bind ? `${d.bind.kind}@${d.bind.slot}` : '-'}` : `refused ${d.limit} | ${d.message}`
+    return `${label}: ${e.plan} addon=${e.virtual.macs} until=${e.virtual.validUntil.toISOString().slice(0, 10)} ${result}${e.virtual.notice ? ` | notice: ${e.virtual.notice}` : ''}`
+  }
+  expect('\n' + [
+    show('none', [], [], 'm1'),
+    show('free iPhone bound, no add-on', [], [phone('a')], 'm1'),
+    show('pro with a paid Mac, no add-on', [sub('active')], [phone('a'), mac('m1', 0)], 'm1'),
+    show('trialing, first Mac', [addon('trialing')], [phone('a')], 'm1'),
+    show('trialing, Mac in its slot', [addon('trialing')], [phone('a'), vmac('m1', 0)], 'm1'),
+    show('active for 1, second Mac', [addon('active')], [vmac('m1', 0)], 'm2'),
+    show('active for 2, second Mac', [addon('active', { paidMacs: 2 })], [vmac('m1', 0)], 'm2'),
+    show('active, paid Pro slot does not count', [addon('active'), sub('active')], [mac('m2', 0), vmac('m1', 0)], 'm2'),
+    show('past_due', [addon('past_due')], [vmac('m1', 0)], 'm1'),
+    show('canceling at period end', [addon('active', { cancelAtPeriodEnd: true })], [vmac('m1', 0)], 'm1'),
+    show('trial ended (canceled)', [addon('canceled')], [vmac('m1', 0)], 'm1'),
+    show('trial past its end, webhook late', [{ ...addon('trialing'), currentPeriodEnd: new Date(now.getTime() - 60_000) }], [vmac('m1', 0)], 'm1'),
+    show('trial ended (incomplete_expired)', [addon('incomplete_expired')], [], 'm1'),
+  ].join('\n')).toMatchInlineSnapshot(`
+    "
+    none: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on mac-m1.
+    free iPhone bound, no add-on: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on mac-m1.
+    pro with a paid Mac, no add-on: pro addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on mac-m1.
+    trialing, first Mac: free addon=1 until=2026-11-08 allowed bind=virtual_mac@0 | notice: The virtual iPhone trial ends on Nov 8, 2026; then the add-on costs $99/month per Mac.
+    trialing, Mac in its slot: free addon=1 until=2026-11-08 allowed bind=- | notice: The virtual iPhone trial ends on Nov 8, 2026; then the add-on costs $99/month per Mac.
+    active for 1, second Mac: free addon=1 until=2026-11-11 refused virtual | mac-m2 is not in the virtual iPhone add-on: it pays for 1 Mac (mac-m1). Add a Mac to the add-on in billing, or remove one on the dashboard.
+    active for 2, second Mac: free addon=2 until=2026-11-11 allowed bind=virtual_mac@1
+    active, paid Pro slot does not count: pro addon=1 until=2026-11-11 refused virtual | mac-m2 is not in the virtual iPhone add-on: it pays for 1 Mac (mac-m1). Add a Mac to the add-on in billing, or remove one on the dashboard.
+    past_due: free addon=1 until=2026-11-11 allowed bind=- | notice: Your last payment for virtual iPhones failed. Update the card before Stripe cancels the add-on.
+    canceling at period end: free addon=1 until=2026-11-11 allowed bind=- | notice: Virtual iPhones end on Nov 8, 2026: the add-on is canceled.
+    trial ended (canceled): free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1.
+    trial past its end, webhook late: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1.
+    trial ended (incomplete_expired): free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1."
+  `)
+})

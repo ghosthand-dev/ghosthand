@@ -6,6 +6,7 @@
 //          ── GET  /api/cli/account ──────▶ plan, paid Macs, notice   (Bearer token)
 //          ── POST /api/cli/lease-check ──▶ may this iPhone on this Mac be leased? (Bearer token)
 //          ── GET  /api/cli/virtual-templates/:id ▶ template manifest, with the add-on only
+//          ── GET  /api/cli/virtual-runtimes/:file ▶ virtual iPhone runtime zip, with the add-on only
 //          ── POST /api/cli/virtual-phones/:id/store-token ▶ Store token of a virtual iPhone (Mac session)
 //          ── POST /api/cli/logout ───────▶ revokes the token          (Bearer token)
 //          ── POST /api/cli/tokens ───────▶ new API token for scripts  (Bearer token)
@@ -87,6 +88,16 @@ const leasePhone = deviceRef.extend({
 const templateId = z.string().regex(/^[0-9a-f]{12,64}$/)
 /** Manifests sit in the private RELEASES bucket (the publisher's `templates/` folder); chunks go to a public bucket. */
 const templateManifestKey = (id: string) => `templates/${id}.json`
+/** Runtime zips at the root of RELEASES, as the fork's packaging names them: `vm-runtime-<ver>-<build>-<commit>.zip`. */
+const RUNTIME_FILE = /^vm-runtime-\d+\.\d+\.\d+-[0-9A-Za-z.-]+\.zip$/
+
+/** The virtual iPhone add-on must be trialing, active or past_due: 402 with the subscribe link otherwise. */
+function requireVirtualAddon(org: Org): void {
+  const addon = entitlementFor({ subscriptions: org.subscriptions, now: new Date() }).virtual
+  if (addon.macs) return
+  const subscribeUrl = new URL('/virtual-iphones/subscribe', getBaseUrl()).toString()
+  throw json({ message: `${virtualAddonRequired({ addon })} ${subscribeUrl}` }, { status: 402 })
+}
 const PG_UNIQUE_VIOLATION = '23505'
 /** Two Macs racing for the same slot: one insert wins, the other decides again. */
 const LEASE_CHECK_ATTEMPTS = 3
@@ -235,15 +246,29 @@ export const cliApp = new Spiceflow({ basePath: '/api/cli' })
       const { org } = await requireCaller(request)
       const id = templateId.safeParse(params.id)
       if (!id.success) throw json({ message: 'invalid template id' }, { status: 400 })
-      const addon = entitlementFor({ subscriptions: org.subscriptions, now: new Date() }).virtual
-      if (!addon.macs) {
-        const subscribeUrl = new URL('/virtual-iphones/subscribe', getBaseUrl()).toString()
-        throw json({ message: `${virtualAddonRequired({ addon })} ${subscribeUrl}` }, { status: 402 })
-      }
+      requireVirtualAddon(org)
       const manifest = await env.RELEASES.get(templateManifestKey(id.data))
       if (!manifest) throw json({ message: `no virtual iPhone template ${id.data}` }, { status: 404 })
       return new Response(manifest.body, {
         headers: { 'content-type': 'application/json', 'content-length': String(manifest.size), etag: manifest.httpEtag, 'cache-control': 'private, no-store' },
+      })
+    },
+  })
+  // The runtime that runs virtual iPhones, for the daemon's first start: gated like the template
+  // manifest, since it runs iOS. The daemon pins the file name and sha256 in its build.
+  // /releases/:file never serves it (RELEASE_FILE only matches Ghosthand-*).
+  .route({
+    method: 'GET',
+    path: '/virtual-runtimes/:file',
+    detail: { hide: true },
+    async handler({ request, params }) {
+      const { org } = await requireCaller(request)
+      if (!RUNTIME_FILE.test(params.file)) throw json({ message: 'invalid runtime file name' }, { status: 400 })
+      requireVirtualAddon(org)
+      const object = await env.RELEASES.get(params.file)
+      if (!object) throw json({ message: `no virtual iPhone runtime ${params.file}` }, { status: 404 })
+      return new Response(object.body, {
+        headers: { 'content-type': 'application/zip', 'content-length': String(object.size), etag: object.httpEtag, 'cache-control': 'private, no-store' },
       })
     },
   })

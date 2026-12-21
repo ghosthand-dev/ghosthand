@@ -71,6 +71,14 @@ test('virtual iPhones: the add-on decides per Mac, and gates the template manife
     const text = await response.text()
     return `manifest ${template}: ${response.status} ${text.replace(/https?:\/\/[^/]+/, '<origin>')}`
   }
+  const runtimeFile = 'vm-runtime-3.1.1-74-8382b1d1.zip'
+  await runtime.env.RELEASES.put(runtimeFile, 'zip bytes')
+  const runtimeZip = async (token: string | null, file = runtimeFile, path = '/api/cli/virtual-runtimes/') => {
+    const response = await runtime.worker.fetch(`${path}${file}`, { headers: token ? { authorization: `Bearer ${token}` } : {} })
+    const text = await response.text()
+    const type = response.status === 200 ? ` ${response.headers.get('content-type')} ${response.headers.get('content-length')} bytes:` : ''
+    return `runtime ${path}${file}: ${response.status}${type} ${text.replace(/https?:\/\/[^/]+/, '<origin>').slice(0, 80)}`
+  }
   const addon = async (status: string, paidMacs = 1) => {
     await runtime.sql(
       `INSERT INTO subscription (subscription_id, org_id, stripe_account_id, stripe_customer_id, price_id, product_id, status, paid_macs, kind, current_period_end, created_at, updated_at)
@@ -84,6 +92,8 @@ test('virtual iPhones: the add-on decides per Mac, and gates the template manife
     await check(session.token, 'iPhone A', 'studio'),
     await check(session.token, 'vm-1', 'studio', 'virtual'),
     await manifest(session.token),
+    await runtimeZip(null),
+    await runtimeZip(session.token),
   ]
   await addon('trialing')
   lines.push(
@@ -94,9 +104,13 @@ test('virtual iPhones: the add-on decides per Mac, and gates the template manife
     await manifest(session.token),
     await manifest(session.token, 'aaaaaaaaaaaa'),
     await manifest(session.token, '..%2Fsecret'),
+    await runtimeZip(session.token),
+    await runtimeZip(session.token, 'vm-runtime-9.9.9-1-aaaa.zip'),
+    await runtimeZip(session.token, 'templates%2F974090a96840.json'),
+    await runtimeZip(null, runtimeFile, '/releases/'),
   )
   await addon('canceled')
-  lines.push(await check(session.token, 'vm-1', 'studio', 'virtual'), await manifest(session.token))
+  lines.push(await check(session.token, 'vm-1', 'studio', 'virtual'), await manifest(session.token), await runtimeZip(session.token))
   await addon('active', 2)
   lines.push(await check(session.token, 'vm-3', 'laptop', 'virtual'), await manifest(session.token))
   lines.push(...(await runtime.sql(`SELECT kind, slot FROM org_device WHERE org_id = $1 ORDER BY kind, slot`, [user.id])).map((row) => `bound ${row.kind}@${row.slot}`))
@@ -106,6 +120,8 @@ test('virtual iPhones: the add-on decides per Mac, and gates the template manife
     iPhone A on studio: free allowed
     vm-1 on studio: free refused | Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them on studio. -> /virtual-iphones/subscribe
     manifest 974090a96840: 402 {"message":"Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a first subscription starts with 7 days free). Subscribe to use them. <origin>/virtual-iphones/subscribe"}
+    runtime /api/cli/virtual-runtimes/vm-runtime-3.1.1-74-8382b1d1.zip: 401 {"message":"unauthorized"}
+    runtime /api/cli/virtual-runtimes/vm-runtime-3.1.1-74-8382b1d1.zip: 402 {"message":"Virtual iPhones need the virtual iPhone add-on ($99/month per Mac, a
     vm-1 on studio: free allowed -> /virtual-iphones/subscribe
     vm-2 on studio: free allowed -> /virtual-iphones/subscribe
     iPhone B on studio: free refused | The free plan covers one iPhone: iPhone A. Remove it on the dashboard to switch, or subscribe to Pro ($99/month per Mac) for unlimited iPhones.
@@ -113,8 +129,13 @@ test('virtual iPhones: the add-on decides per Mac, and gates the template manife
     manifest 974090a96840: 200 {"id":"974090a96840","chunks":[]}
     manifest aaaaaaaaaaaa: 404 {"message":"no virtual iPhone template aaaaaaaaaaaa"}
     manifest ..%2Fsecret: 400 {"message":"invalid template id"}
+    runtime /api/cli/virtual-runtimes/vm-runtime-3.1.1-74-8382b1d1.zip: 200 application/zip 9 bytes: zip bytes
+    runtime /api/cli/virtual-runtimes/vm-runtime-9.9.9-1-aaaa.zip: 404 {"message":"no virtual iPhone runtime vm-runtime-9.9.9-1-aaaa.zip"}
+    runtime /api/cli/virtual-runtimes/templates%2F974090a96840.json: 400 {"message":"invalid runtime file name"}
+    runtime /releases/vm-runtime-3.1.1-74-8382b1d1.zip: 404 Not Found
     vm-1 on studio: free refused | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on studio. -> /virtual-iphones/subscribe
     manifest 974090a96840: 402 {"message":"Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them. <origin>/virtual-iphones/subscribe"}
+    runtime /api/cli/virtual-runtimes/vm-runtime-3.1.1-74-8382b1d1.zip: 402 {"message":"Virtual iPhones need the virtual iPhone add-on, and it is not active
     vm-3 on laptop: free allowed -> /virtual-iphones/subscribe
     manifest 974090a96840: 200 {"id":"974090a96840","chunks":[]}
     bound phone@0

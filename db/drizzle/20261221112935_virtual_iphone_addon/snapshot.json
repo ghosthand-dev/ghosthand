@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "bb918a59-d527-48ad-828a-12224e7ec45b",
+  "prevIds": [
+    "8e8c65af-f01a-45ed-896d-1573d6c2ce87"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "org_device_kind"
+      ],
+      "writes": [
+        "s|enum|public.org_device_kind"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "subscription_kind"
+      ],
+      "writes": [
+        "s|enum|public.subscription_kind"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"org_device_kind\"]",
+      "set": {
+        "values": [
+          "phone",
+          "mac",
+          "virtual_mac"
+        ]
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"subscription_kind\"]",
+      "set": {
+        "values": [
+          "pro",
+          "cloud_phone",
+          "virtual_iphone"
+        ]
+      }
+    }
+  ]
+}

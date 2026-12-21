@@ -4,10 +4,10 @@
 //   user ──< apikey                                  (tokens for scripts: HTTP API through the Mac tunnel)
 //   user ──< oauth_consent, oauth_*_token >── oauth_client   (remote MCP OAuth; jwks signs tokens)
 //   user ──< org_member >── org ──< stripe_customer  one per (org, Stripe account)
-//                               ──< subscription     mirrored from Stripe webhooks (kind pro | cloud_phone)
+//                               ──< subscription     mirrored from Stripe webhooks (kind pro | cloud_phone | virtual_iphone)
 //                               ──< cloud_phone      rented virtual iPhones, one subscription each, and their
 //                                                    cloud_lease rows; they run on cloud_host Macs
-//                               ──< org_device       the free iPhone and the paid Macs
+//                               ──< org_device       the free iPhone, the paid Macs and the add-on Macs
 //                               ──< task_run         one row per phone task prompt (Free monthly limit)
 //                               ──  source_access    GitHub account with read access to the daemon repo
 //
@@ -339,7 +339,8 @@ export const stripeCustomer = p.pgTable('stripe_customer', {
   p.uniqueIndex('stripe_customer_org_account_unique').on(table.orgId, table.stripeAccountId),
 ])
 
-export const subscriptionKind = p.pgEnum('subscription_kind', ['pro', 'cloud_phone'])
+/** pro: the plan; cloud_phone: one rented cloud phone; virtual_iphone: the virtual iPhone add-on, per Mac. */
+export const subscriptionKind = p.pgEnum('subscription_kind', ['pro', 'cloud_phone', 'virtual_iphone'])
 
 /** Mirror of a Stripe subscription, upserted by the webhook. */
 export const subscription = p.pgTable('subscription', {
@@ -353,7 +354,7 @@ export const subscription = p.pgTable('subscription', {
   status: p.text('status').notNull(),
   currentPeriodEnd: timestamp('current_period_end'),
   cancelAtPeriodEnd: p.boolean('cancel_at_period_end').notNull().default(false),
-  /** The Stripe quantity: Pro is priced per Mac. */
+  /** The Stripe quantity: Pro and the virtual iPhone add-on are priced per Mac. */
   paidMacs: p.integer('paid_macs').notNull().default(1),
   /** From the product metadata: only `pro` counts for the plan; `cloud_phone` pays one cloud phone. */
   kind: subscriptionKind('kind').notNull().default('pro'),
@@ -483,13 +484,14 @@ export const cloudLease = p.pgTable('cloud_lease', {
 
 // ── plan limits ─────────────────────────────────────────────────────
 
-export const orgDeviceKind = p.pgEnum('org_device_kind', ['phone', 'mac'])
+export const orgDeviceKind = p.pgEnum('org_device_kind', ['phone', 'mac', 'virtual_mac'])
 
 /**
- * A device bound to the org's plan by `lease-check`: the free iPhone (kind phone) and the
- * paid Macs (kind mac). Ids are SHA-256 hashes made on the Mac; raw UDIDs never arrive.
- * `slot` is unique per kind, so two Macs racing for the last slot cannot both insert;
- * a Mac is paid while its slot is below the subscription's `paidMacs`.
+ * A device bound to the org's plan by `lease-check`: the free iPhone (kind phone), the
+ * paid Macs (kind mac) and the Macs in the virtual iPhone add-on (kind virtual_mac). Ids
+ * are SHA-256 hashes made on the Mac; raw UDIDs never arrive. Virtual iPhones bind only
+ * their Mac, never a phone row. `slot` is unique per kind, so two Macs racing for the last
+ * slot cannot both insert; a Mac is paid while its slot is below its subscriptions' quantity.
  */
 export const orgDevice = p.pgTable('org_device', {
   orgDeviceId: p.text('org_device_id').primaryKey().$defaultFn(() => ulid()),

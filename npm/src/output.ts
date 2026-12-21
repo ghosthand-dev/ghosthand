@@ -34,6 +34,11 @@ function bluetoothLabel(link: T.BluetoothLink | undefined): string {
   return `  (bluetooth ${state}${link.pointer ? `, ${link.pointer} pointer` : ''})`
 }
 
+/** Same text as `virtualLabel` in the daemon's MCP list. */
+function virtualLabel(running: boolean | undefined): string {
+  return running === false ? '  (virtual, stopped: starts on acquire)' : '  (virtual)'
+}
+
 /** Same text as the cloud MCP list (website/src/cloud/mcp.ts). */
 function cloudStateLabel(c: T.CloudPhoneState): string {
   if (!c.subscriptionActive) return '  [subscription ended: renew on the dashboard]'
@@ -43,7 +48,7 @@ function cloudStateLabel(c: T.CloudPhoneState): string {
 
 export function deviceLine(d: T.Device): string {
   const model = d.model ? `  ${d.modelName ? `${d.modelName} (${d.model})` : d.model}` : ''
-  const control = d.cloud ? cloudStateLabel(d.cloud) : d.xctest ? `  (xctest ${d.xctest.state})` : bluetoothLabel(d.bluetooth)
+  const control = d.cloud ? cloudStateLabel(d.cloud) : d.control === 'virtual' ? virtualLabel(d.running) : d.xctest ? `  (xctest ${d.xctest.state})` : bluetoothLabel(d.bluetooth)
   return `${d.id}  ${d.name}${model}${d.iosVersion ? ` iOS ${d.iosVersion}` : ''}${d.phoneNumber ? `  ${d.phoneNumber}` : ''}`
     + `${d.locked ? '  [locked]' : ''}${control}${d.lease ? `  [leased by ${describeLease(d.lease)}]` : ''}`
 }
@@ -152,6 +157,7 @@ export function randomLines(values: T.RandomValue[]): string {
 }
 
 export function controlLines(c: T.ControlState): string {
+  if (c.control === 'virtual') return 'virtual'
   if (!c.xctest) return 'bluetooth'
   return `xctest, runner ${c.xctest.state}, team ${c.xctest.team}${c.xctest.error ? `\n${c.xctest.error}` : ''}`
 }

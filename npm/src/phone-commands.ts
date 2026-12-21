@@ -794,7 +794,7 @@ cli
   .usage('record start <path>')
   .option('--fps <n>', 'Frame rate cap, 1 up to the iPhone\'s rate (usually 60). Default: every frame')
   .option('--max-duration <s>', 'Stop by itself after this many seconds, 1-3600 (default: 300)')
-  .option('--audio', 'Request app sound on cloud iPhones. USB iPhones include sound by default')
+  .option('--audio', 'Request app sound on cloud and virtual iPhones. USB iPhones include sound by default')
   .option('--no-audio', 'Record the screen only, no sound')
   .example('ghosthand record start -l cloud:42 demo.mp4 --audio')
   .example('ghosthand record start -l 42 /tmp/demo.mov')
@@ -813,7 +813,8 @@ cli
     const body: T.RecordingStartRequest = {
       path: cloud ? '/recording.mp4' : output, fps: number({ raw: options.fps, flag: 'fps' }),
       maxDurationSeconds: number({ raw: options.maxDuration, flag: 'max-duration' }) ?? DEFAULT_RECORDING_S,
-      audio: cloud ? options.audio === true : !options.noAudio,
+      // Unset: each kind picks its default (USB with sound, cloud and virtual iPhones silent), as MCP does.
+      audio: options.audio === true ? true : options.noAudio ? false : undefined,
     }
     const r = await ok(api.startRecording({ client, path: { lease }, body }))
     if (cloud) {

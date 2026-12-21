@@ -5,7 +5,7 @@ import { goke, UserError } from 'goke'
 import dedent from 'string-dedent'
 import * as api from './generated/daemon/sdk.gen.ts'
 import type * as T from './generated/daemon/types.gen.ts'
-import { isLocal, localClient, ok, requireMac, runApp, saveAccount, savedAccount, server, serverFetch, stderrLog } from './client.ts'
+import { isLocal, localClient, ok, okResponse, requireMac, runApp, saveAccount, savedAccount, server, serverFetch, stderrLog, streamed, streamResult } from './client.ts'
 import { accountLines } from './output.ts'
 import { APP_WINDOW_DETAILS, OPTION_HELP, REMOTE_MCP_DETAILS } from './manual.ts'
 
@@ -342,5 +342,51 @@ cli
   .example('ghosthand daemon update')
   .example('ghosthand daemon update --auto off')
   .action(() => inApp('daemon update'))
+
+// Virtual iPhones on this Mac. Hidden (no help, manual, MCP or docs) until their release, and
+// called by path: the SDK comes from website/openapi.yaml, which gets these routes at release.
+// TODO: unhide, write their help and use the SDK with the docs task of the local virtual iPhones plan.
+type VirtualCreate = { id: string; name: string; stage: string; detail: string; error?: string }
+
+async function virtualClient(command: string) {
+  requireMac(command)
+  return localClient()
+}
+
+cli
+  .command('virtual create', 'Create a virtual iPhone on this Mac')
+  .option('--name <name>', 'Its name, e.g. "Test iPhone"')
+  .hidden()
+  .action(async (options) => {
+    const client = await virtualClient('virtual create')
+    const { response } = await okResponse(client.post({ url: '/v1/virtual-iphones', body: { name: options.name }, ...streamed }))
+    const created = await streamResult<VirtualCreate>(response)
+    console.log(`${created.id}  ${created.name}  (running)`)
+  })
+
+cli
+  .command('virtual start <phone>', 'Start a virtual iPhone of this Mac')
+  .hidden()
+  .action(async (phone: string) => {
+    const client = await virtualClient('virtual start')
+    const { response } = await okResponse(client.post({ url: '/v1/virtual-iphones/{phone}/start', path: { phone }, ...streamed }))
+    console.log((await streamResult<T.Message>(response)).message)
+  })
+
+cli
+  .command('virtual stop <phone>', 'Stop a virtual iPhone of this Mac')
+  .hidden()
+  .action(async (phone: string) => {
+    const client = await virtualClient('virtual stop')
+    console.log(((await ok(client.post({ url: '/v1/virtual-iphones/{phone}/stop', path: { phone } }))) as T.Message).message)
+  })
+
+cli
+  .command('virtual delete <phone>', 'Delete a virtual iPhone of this Mac and its data')
+  .hidden()
+  .action(async (phone: string) => {
+    const client = await virtualClient('virtual delete')
+    console.log(((await ok(client.delete({ url: '/v1/virtual-iphones/{phone}', path: { phone } }))) as T.Message).message)
+  })
 
 export default cli

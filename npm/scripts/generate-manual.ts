@@ -20,7 +20,8 @@ function swiftString(text: string, indent: string): string {
   return `#"""\n${text}\n"""#`.replace(/^/gm, (_, offset) => (offset === 0 ? '' : indent))
 }
 
-const commands = cli.commands.filter((c) => c.name && !GOKE_COMMANDS.includes(c.name))
+// Hidden commands are not released yet: no MCP tool or docs page.
+const commands = cli.commands.filter((c) => c.name && !c._hidden && !GOKE_COMMANDS.includes(c.name))
 const entries = commands.map((c) => {
   const [description = '', ...rest] = c.description.split('\n\n')
   const i = '      '

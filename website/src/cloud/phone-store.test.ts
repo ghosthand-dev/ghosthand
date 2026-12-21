@@ -64,3 +64,98 @@ test('Store credentials bind a current phone, org and environment; revocation su
   expect((await auth(replacementToken)).status).toBe(401)
   expect(await runtime.sql('SELECT * FROM cloud_lease WHERE cloud_phone_id = $1', [phoneId])).toEqual([])
 })
+
+test('a virtual iPhone token follows its Mac session and the add-on; Store calls reach the Mac without a lease', async () => {
+  const newSession = async (userId?: string) => await (await runtime.worker.fetch(`/__test/session${userId ? `?userId=${userId}` : ''}`, { method: 'POST' })).json() as { user: { id: string }; session: { id: string; token: string } }
+  const owner = await newSession()
+  const orgId = owner.user.id
+  // A signed-in Mac on the tunnel that answers the daemon's Store routes and records them.
+  const upstream = await runtime.worker.fetch('/tunnel/upstream', {
+    headers: { upgrade: 'websocket', authorization: `Bearer ${owner.session.token}`, 'user-agent': 'ghosthand/test (Studio)' },
+  })
+  const socket = upstream.webSocket!
+  socket.accept()
+  const calls: string[] = []
+  const accepted = new Promise<void>((resolve) => socket.addEventListener('message', (event) => {
+    const message = JSON.parse(String(event.data)) as { type: string; id: string; method: string; path: string }
+    if (message.type === 'accepted') resolve()
+    if (message.type !== 'request') return
+    calls.push(`${message.method} ${message.path}`)
+    const apps = message.path === '/v1/phones/vm-1/store/apps'
+    const body = apps ? { apps: [{ bundleId: 'com.zhiliaoapp.musically', name: 'TikTok', version: '40.1.0' }] } : { code: 'not-found', detail: 'no such virtual iPhone' }
+    socket.send(JSON.stringify({ type: 'response', id: message.id, status: apps ? 200 : 404, headers: { 'content-type': 'application/json' } }))
+    socket.send(JSON.stringify({ type: 'chunk', id: message.id, data: Buffer.from(JSON.stringify(body)).toString('base64') }))
+    socket.send(JSON.stringify({ type: 'end', id: message.id }))
+  }))
+  await accepted
+
+  const mac = { id: crypto.createHash('sha256').update('ghosthand-device:studio').digest('hex'), name: 'Studio' }
+  const mint = async (sessionToken: string, phone = 'vm-1') => {
+    const response = await runtime.worker.fetch(`/api/cli/virtual-phones/${encodeURIComponent(phone)}/store-token`, {
+      method: 'POST', headers: { authorization: `Bearer ${sessionToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ mac }),
+    })
+    const body = await response.json() as { token?: string; apiUrl?: string; message?: string }
+    return { status: response.status, ...body }
+  }
+  const store = async (token: string, path = '/__test/store-authorize') => {
+    const response = await runtime.worker.fetch(path, { headers: { authorization: `Bearer ${token}` } })
+    return `${response.status} ${await response.text()}`
+  }
+  const addon = (status: string) => runtime.sql(
+    `INSERT INTO subscription (subscription_id, org_id, stripe_account_id, stripe_customer_id, price_id, product_id, status, paid_macs, kind, current_period_end, created_at, updated_at)
+     VALUES ('sub_vph_' || $1, $1, 'test', 'test', 'test', 'test', $2, 1, 'virtual_iphone', now() + interval '7 days', now(), now())
+     ON CONFLICT (subscription_id) DO UPDATE SET status = excluded.status`,
+    [orgId, status],
+  )
+
+  const lines = [`no add-on: ${JSON.stringify(await mint(owner.session.token))}`]
+  await addon('trialing')
+  const minted = await mint(owner.session.token)
+  expect(minted.apiUrl).toBe(new URL(runtime.baseUrl).origin)
+  const token = minted.token!
+  const [claims, signature] = token.slice('ghs_vph_'.length).split('.')
+  const otherPhone = Buffer.from(Buffer.from(claims!, 'base64url').toString().replace('"vm-1"', '"vm-2"')).toString('base64url')
+  lines.push(
+    `authorize: ${await store(token)}`,
+    `installed: ${await store(token, '/api/phone-store/installed')}`,
+    `claims changed: ${await store(`ghs_vph_${otherPhone}.${signature}`)}`,
+    `bad phone id: ${JSON.stringify(await mint(owner.session.token, 'vm 1'))}`,
+    `no session: ${JSON.stringify(await mint('not-a-session'))}`,
+  )
+  // Removed on the dashboard: the free slot is not taken by an old token, only by a new one.
+  await runtime.sql("DELETE FROM org_device WHERE org_id = $1 AND kind = 'virtual_mac'", [orgId])
+  lines.push(`Mac removed: ${await store(token)}`)
+  const reminted = (await mint(owner.session.token)).token!
+  lines.push(`after remint: ${await store(reminted)}`, `old token again: ${await store(token)}`)
+  await addon('canceled')
+  lines.push(`add-on ended: ${await store(token)}`, `mint after end: ${JSON.stringify(await mint(owner.session.token))}`)
+  await addon('active')
+  // Another session of the same account, never on the tunnel: its Mac is offline.
+  const offline = await newSession(orgId)
+  const offlineToken = (await mint(offline.session.token)).token!
+  lines.push(`Mac offline: ${await store(offlineToken)}`)
+  const stranger = await newSession()
+  await runtime.sql('UPDATE session SET user_id = $1 WHERE id = $2', [stranger.user.id, offline.session.id])
+  lines.push(`session now of another account: ${await store(offlineToken)}`)
+  await runtime.sql('DELETE FROM session WHERE id = $1', [owner.session.id])
+  lines.push(`Mac signed out: ${await store(token)}`, `calls: ${calls.join(', ')}`)
+  socket.close()
+  expect('\n' + lines.join('\n').replaceAll(new URL(runtime.baseUrl).origin, '<origin>')).toMatchInlineSnapshot(`
+    "
+    no add-on: {"status":402,"message":"Virtual iPhones need the virtual iPhone add-on: 7 days free, then $99/month per Mac. Start the free trial to use them on Studio."}
+    authorize: 200 {"phoneId":"vm-1"}
+    installed: 200 {"apps":[{"bundleId":"com.zhiliaoapp.musically","version":"40.1.0"}]}
+    claims changed: 401 {"code":"store-unlinked","detail":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect.","message":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect."}
+    bad phone id: {"status":400,"message":"invalid virtual iPhone id"}
+    no session: {"status":401,"message":"unauthorized"}
+    Mac removed: 402 {"code":"subscription-required","detail":"Virtual iPhones on this Mac need the virtual iPhone add-on. Manage it on ghosthand.dev/dashboard.","message":"Virtual iPhones on this Mac need the virtual iPhone add-on. Manage it on ghosthand.dev/dashboard."}
+    after remint: 200 {"phoneId":"vm-1"}
+    old token again: 200 {"phoneId":"vm-1"}
+    add-on ended: 402 {"code":"subscription-required","detail":"Virtual iPhones on this Mac need the virtual iPhone add-on. Manage it on ghosthand.dev/dashboard.","message":"Virtual iPhones on this Mac need the virtual iPhone add-on. Manage it on ghosthand.dev/dashboard."}
+    mint after end: {"status":402,"message":"Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on Studio."}
+    Mac offline: 409 {"code":"phone-offline","detail":"The Mac of this iPhone is not connected to ghosthand.dev. Try again in a minute.","message":"The Mac of this iPhone is not connected to ghosthand.dev. Try again in a minute."}
+    session now of another account: 401 {"code":"store-unlinked","detail":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect.","message":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect."}
+    Mac signed out: 401 {"code":"store-unlinked","detail":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect.","message":"Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect."}
+    calls: GET /v1/phones/vm-1/store/apps"
+  `)
+})

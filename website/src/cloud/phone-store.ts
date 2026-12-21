@@ -2,14 +2,17 @@
 // A credential identifies an untrusted phone, not an app. Each service must authorize its own
 // operations; today only installed apps, catalog installs and opening them. No lease writes.
 // Revocation persists across bootstrap. Only an authenticated owner can explicitly reissue.
-import { getCatalogApp, phoneStoreApp, phoneStoreCatalog, type HostError } from '@ghosthand/cloud'
+// A virtual iPhone on a user's Mac has no row: its token is signed over the Mac's session, and
+// its operations go through the hub to that Mac (cloud/cloud/plans/decisions/local-virtual-store.md).
+import { getCatalogApp, HostError, phoneStoreApp, phoneStoreCatalog, type Phone } from '@ghosthand/cloud'
 import { env } from 'cloudflare:workers'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import { Spiceflow, json } from 'spiceflow'
 import { z } from 'zod'
 import { getBaseUrl, getCallerUserId, getDb, getPersonalOrg } from '../db.ts'
-import { isCloudPhoneAllowed } from '../lib/billing.ts'
+import { entitlementFor, isCloudPhoneAllowed, leaseDecision } from '../lib/billing.ts'
+import { getHub } from '../tunnel.ts'
 import { captureException, spiceflowTracer } from '../telemetry.ts'
 import { CATALOG_FILES_PATH, FLEET_IOS } from './core.ts'
 import { hostAt } from './fleet.ts'
@@ -19,6 +22,11 @@ const INSTALL_TIMEOUT_MS = 60 * 60_000
 const BOOTSTRAP_TIMEOUT_MS = 120_000
 const KEEPALIVE_MS = 15_000
 const TOKEN_PATTERN = /^Bearer ghs_(cph_[a-zA-Z0-9_]+)\.([0-9a-f]{64})$/
+const LOCAL_TOKEN_PATTERN = /^Bearer ghs_vph_([A-Za-z0-9_-]{1,1000})\.([0-9a-f]{64})$/
+/** Machine ids of virtual iPhones, as the daemon names them. */
+export const VIRTUAL_PHONE_ID = z.string().regex(/^[A-Za-z0-9._-]{1,100}$/)
+const localClaims = z.object({ orgId: z.string().min(1), macSessionId: z.string().min(1), macHash: z.string().regex(/^[0-9a-f]{64}$/), phoneId: VIRTUAL_PHONE_ID })
+export type LocalPhoneClaims = z.infer<typeof localClaims>
 const phones = schema.cloudPhone
 const onMetadataError = (error: Error) => captureException(error, { tags: { handler: 'cloud.store.metadata' } })
 type Credential = typeof phones.$inferSelect
@@ -36,12 +44,27 @@ async function phoneToken(row: Credential): Promise<string> {
   return `ghs_${row.cloudPhoneId}.${hex(new Uint8Array(mac))}`
 }
 
+const localTokenData = (claims: string) => new TextEncoder().encode(JSON.stringify([
+  'ghosthand-local-phone', 1, env.ENVIRONMENT, new URL(getBaseUrl()).origin, claims,
+]))
+const base64url = (text: string) => btoa(String.fromCodePoint(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const fromBase64url = (text: string) => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.codePointAt(0)!))
+
+/** A virtual iPhone's Store token. Only the Worker signs; claims are readable, never trusted unsigned. */
+export async function localPhoneToken(claims: LocalPhoneClaims): Promise<string> {
+  const encoded = base64url(JSON.stringify(claims))
+  const mac = await crypto.subtle.sign('HMAC', await signingKey(), localTokenData(encoded))
+  return `ghs_vph_${encoded}.${hex(new Uint8Array(mac))}`
+}
+
 function refusal({ code, detail, status }: { code: string; detail: string; status: number }) {
   return json({ code, detail, message: detail }, { status, headers: { 'cache-control': 'no-store' } })
 }
 
 /** No caller-supplied phone/org target. Every operation resolves the credential's current row. */
-export async function authorizePhone(request: Request) {
+export async function authorizePhone(request: Request): Promise<StoreTarget | Response> {
+  const local = LOCAL_TOKEN_PATTERN.exec(request.headers.get('authorization') ?? '')
+  if (local) return authorizeLocalPhone({ claims: local[1]!, signature: local[2]! })
   const match = TOKEN_PATTERN.exec(request.headers.get('authorization') ?? '')
   if (!match) return refusal({ code: 'store-unlinked', detail: 'This iPhone is not linked to the Store. Acquire it again to finish setup.', status: 401 })
   const phone = await getDb().query.cloudPhone.findFirst({
@@ -58,6 +81,89 @@ export async function authorizePhone(request: Request) {
     return refusal({ code: 'phone-offline', detail: 'This iPhone is offline. Acquire it again, then retry.', status: 409 })
   }
   return { phoneId: phone.cloudPhoneId, orgId: phone.orgId, credentialId: phone.phoneCredentialId, device: hostAt(phone.host.address).phone(phone.cloudPhoneId) }
+}
+
+/** What a Store route may do on the phone of a token, cloud or local. */
+type StoreDevice = Pick<Phone, 'apps' | 'open' | 'install'>
+type StoreTarget = { phoneId: string; orgId: string; credentialId: string; device: StoreDevice }
+
+/** Checks the current state, never the token alone: the Mac's session, its org and the add-on. */
+async function authorizeLocalPhone({ claims, signature }: { claims: string; signature: string }): Promise<StoreTarget | Response> {
+  const invalid = () => refusal({ code: 'store-unlinked', detail: 'Store access changed. Sign the Mac in to ghosthand again, then acquire this iPhone to reconnect.', status: 401 })
+  const bytes = Uint8Array.from(signature.match(/../g)!, (byte) => Number.parseInt(byte, 16))
+  if (!await crypto.subtle.verify('HMAC', await signingKey(), bytes, localTokenData(claims))) return invalid()
+  const parsed = localClaims.safeParse(JSON.parse(fromBase64url(claims)))
+  if (!parsed.success) return invalid()
+  const { orgId, macSessionId, macHash, phoneId } = parsed.data
+  const session = await getDb().query.session.findFirst({ where: { id: macSessionId, expiresAt: { gt: new Date() } } })
+  if (!session) return invalid()
+  const org = await getPersonalOrg(session.userId)
+  if (org.orgId !== orgId) return invalid()
+  // The same rule as lease-check, without binding: the Mac must already hold a paid slot. A Mac
+  // removed on the dashboard would get a free slot here; it waits for its next token instead.
+  const entitlement = entitlementFor({ subscriptions: org.subscriptions, now: new Date() })
+  const mac = { hash: macHash, name: 'this Mac' }
+  const decision = leaseDecision({ entitlement, devices: org.devices, phone: mac, mac, kind: 'virtual' })
+  if (!decision.allowed || decision.bind) {
+    return refusal({ code: 'subscription-required', detail: 'Virtual iPhones on this Mac need the virtual iPhone add-on. Manage it on ghosthand.dev/dashboard.', status: 402 })
+  }
+  const slug = await getHub(orgId).macOfSession(macSessionId)
+  if (!slug) return refusal({ code: 'phone-offline', detail: 'The Mac of this iPhone is not connected to ghosthand.dev. Try again in a minute.', status: 409 })
+  return { phoneId, orgId, credentialId: `local:${macSessionId}`, device: localPhone({ orgId, slug, phoneId }) }
+}
+
+const daemonProblem = z.object({ code: z.string().optional(), detail: z.string().optional() })
+const daemonDone = z.object({})
+const daemonApps = z.object({ apps: z.array(z.object({ bundleId: z.string(), name: z.string().optional(), version: z.string().optional() })) })
+
+/**
+ * Store operations on a virtual iPhone of a user's Mac: daemon routes without a lease, through
+ * the hub. The daemon checks the phone is its own; a lease holder is not interrupted.
+ *   GET  /v1/phones/{id}/store/apps     -> { apps: [{ bundleId, name?, version? }] }, user apps
+ *   POST /v1/phones/{id}/store/open     { bundleId } -> {}
+ *   POST /v1/phones/{id}/store/install  { sha256, url, bundleId, name } -> {} once installed
+ */
+function localPhone({ orgId, slug, phoneId }: { orgId: string; slug: string; phoneId: string }): StoreDevice {
+  const call = async <T>({ method, op, body, result, signal }: { method: 'GET' | 'POST'; op: string; body?: object; result: z.ZodType<T>; signal: AbortSignal }): Promise<T | HostError> => {
+    const request = new Request(`https://daemon/v1/phones/${encodeURIComponent(phoneId)}/store/${op}`, {
+      method, headers: { accept: 'application/json', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    })
+    if (signal.aborted) return new HostError(`store ${op} for ${phoneId} was cancelled`, { cause: signal.reason })
+    // AbortSignal does not cross Durable Object RPC: stop waiting instead.
+    let onAbort = () => {}
+    const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason) })
+    signal.addEventListener('abort', onAbort, { once: true })
+    const answered = getHub(orgId).daemonFetch(slug, request)
+      .then(async (response) => ({ response, value: await response.json().catch(() => undefined) }))
+    const got = await Promise.race([answered, aborted])
+      .catch((cause) => new HostError(`Mac ${slug} did not answer store ${op} for ${phoneId}`, { cause }))
+      .finally(() => signal.removeEventListener('abort', onAbort))
+    if (got instanceof Error) return got
+    const { response, value } = got
+    if (response.ok) {
+      const parsed = result.safeParse(value)
+      return parsed.success ? parsed.data : new HostError(`Mac ${slug} answered store ${op} for ${phoneId} with an unreadable body`, { cause: parsed.error })
+    }
+    const problem = daemonProblem.safeParse(value)
+    // The daemon is the owner's own Mac: its 4xx detail (phone stopped, unknown phone) may be shown.
+    return new HostError(`Mac ${slug} answered store ${op} for ${phoneId} with ${response.status} ${problem.data?.code ?? 'no code'}`, {
+      status: response.status, reason: response.status < 500 ? problem.data?.detail : undefined,
+    })
+  }
+  return {
+    async apps({ signal }) {
+      const value = await call({ method: 'GET', op: 'apps', result: daemonApps, signal })
+      return value instanceof Error ? value : value.apps.map((app) => ({ ...app, system: false }))
+    },
+    async open({ bundleId, signal }) {
+      const value = await call({ method: 'POST', op: 'open', body: { bundleId }, result: daemonDone, signal })
+      if (value instanceof Error) return value
+    },
+    async install({ app, signal }) {
+      const value = await call({ method: 'POST', op: 'install', body: { sha256: app.file.sha256, url: app.file.url, bundleId: app.app.bundleId, name: app.app.name }, result: daemonDone, signal })
+      if (value instanceof Error) return value
+    },
+  }
 }
 
 /** Called after acquire: the phone's template has the Store, this delivers its current link.
@@ -172,7 +278,7 @@ async function ownerOrg({ request, phoneId }: { request: Request; phoneId: strin
 }
 
 /** The host downloads the cached catalog file and installs it. Access is checked again before install. */
-function installStream({ request, target, app }: { request: Request; target: Exclude<Awaited<ReturnType<typeof authorizePhone>>, Response>; app: string }): Response {
+function installStream({ request, target, app }: { request: Request; target: StoreTarget; app: string }): Response {
   const cancelled = new AbortController()
   const signal = AbortSignal.any([request.signal, cancelled.signal, AbortSignal.timeout(INSTALL_TIMEOUT_MS)])
   const encoder = new TextEncoder()
@@ -210,7 +316,7 @@ function installStream({ request, target, app }: { request: Request; target: Exc
         if (installed instanceof Error) {
           if (!signal.aborted) captureException(installed, { tags: { handler: 'cloud.phone', command: 'store install' } })
           return fail('internal-error', installed.reason
-            ? `the cloud iPhone refused store install: ${installed.reason}`
+            ? `the iPhone refused store install: ${installed.reason}`
             : `installation of ${got.app.name} was not confirmed. Check installed apps before retrying; it may have finished on the iPhone.`)
         }
         emit('result', {})

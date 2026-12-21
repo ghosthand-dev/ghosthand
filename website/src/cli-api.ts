@@ -6,6 +6,7 @@
 //          ── GET  /api/cli/account ──────▶ plan, paid Macs, notice   (Bearer token)
 //          ── POST /api/cli/lease-check ──▶ may this iPhone on this Mac be leased? (Bearer token)
 //          ── GET  /api/cli/virtual-templates/:id ▶ template manifest, with the add-on only
+//          ── POST /api/cli/virtual-phones/:id/store-token ▶ Store token of a virtual iPhone (Mac session)
 //          ── POST /api/cli/logout ───────▶ revokes the token          (Bearer token)
 //          ── POST /api/cli/tokens ───────▶ new API token for scripts  (Bearer token)
 //          ── DELETE /api/cli/tokens/:id ─▶ revokes an API token       (Bearer token)
@@ -31,6 +32,7 @@ import { getTask, TASK_LEASE_PATTERN } from './task.ts'
 import { TaskPhone } from './task-agent.ts'
 import { captureException, trackEvent } from './telemetry.ts'
 import { catalogFile } from '@ghosthand/cloud'
+import { localPhoneToken, VIRTUAL_PHONE_ID } from './cloud/phone-store.ts'
 import { env } from 'cloudflare:workers'
 
 const CLIENT_ID = 'ghosthand'
@@ -243,6 +245,27 @@ export const cliApp = new Spiceflow({ basePath: '/api/cli' })
       return new Response(manifest.body, {
         headers: { 'content-type': 'application/json', 'content-length': String(manifest.size), etag: manifest.httpEtag, 'cache-control': 'private, no-store' },
       })
+    },
+  })
+  // The daemon writes this token into a virtual iPhone at every start, so its Store app can sign
+  // in. Signed over the Mac's session: signing the Mac out revokes it. Binds the add-on slot like
+  // lease-check (cloud/cloud/plans/decisions/local-virtual-store.md).
+  .route({
+    method: 'POST',
+    path: '/virtual-phones/:phoneId/store-token',
+    detail: { hide: true },
+    request: z.object({ mac: deviceRef }),
+    async handler({ request, params }) {
+      const session = await getSessionStrict(request)
+      if (!session) throw json({ message: 'unauthorized' }, { status: 401 })
+      const phoneId = VIRTUAL_PHONE_ID.safeParse(params.phoneId)
+      if (!phoneId.success) throw json({ message: 'invalid virtual iPhone id' }, { status: 400 })
+      const { mac } = await request.json()
+      const ref = { hash: mac.id, name: mac.name }
+      const { org, decision } = await checkLease({ userId: session.userId, phone: ref, mac: ref, kind: 'virtual' })
+      if (!decision.allowed) throw json({ message: decision.message }, { status: 402 })
+      const token = await localPhoneToken({ orgId: org.orgId, macSessionId: session.sessionId, macHash: mac.id, phoneId: phoneId.data })
+      return { apiUrl: new URL(getBaseUrl()).origin, token }
     },
   })
   .route({

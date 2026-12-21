@@ -2749,12 +2749,14 @@ components:
             $ref: '#/components/schemas/Device'
     Control:
       type: string
-      enum: [bluetooth, xctest]
+      enum: [bluetooth, xctest, virtual]
       description: |
         How input reaches the iPhone. `bluetooth` (default): the Mac is a Bluetooth mouse and
         keyboard; screenshots come from USB screen capture. `xctest`: WebDriverAgent, an XCUITest
         runner, taps, types and takes screenshots (they show dialogs that USB capture hides).
         Needs Xcode, Developer Mode and UI Automation. No passcode unlock, mute or keyboard shortcuts.
+        `virtual`: a virtual iPhone that runs on this Mac; no cable, Bluetooth or Xcode. It plays
+        no sound, has no media keys, and `lock` pauses it.
     XCTestRunner:
       type: object
       required: [team, state]
@@ -2806,7 +2808,7 @@ components:
           $ref: '#/components/schemas/XCTestRunner'
         id:
           type: string
-          description: USB capture device id, or the id of a cloud iPhone (`cph_...`). Pass it as `device` to `POST /v1/leases`.
+          description: USB capture device id, the id of a virtual iPhone, or the id of a cloud iPhone (`cph_...`). Pass it as `device` to `POST /v1/leases`.
         mac:
           type: string
           description: |
@@ -2837,6 +2839,9 @@ components:
           $ref: '#/components/schemas/BluetoothLink'
         lease:
           $ref: '#/components/schemas/LeaseInfo'
+        running:
+          type: boolean
+          description: Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute.
         cloud:
           $ref: '#/components/schemas/CloudPhoneState'
     CloudPhoneState:
@@ -2907,7 +2912,7 @@ components:
           description: Settings > Privacy & Security > Developer Mode, read over USB. XCTest mode needs it. Absent on iOS 15 and when unknown.
         id:
           type: string
-          description: USB lockdown id (UDID). Not the id of `/v1/devices`; that is `captureId`.
+          description: USB lockdown id (UDID), or the id of a virtual iPhone. Not the id of `/v1/devices`; that is `captureId`.
         captureId:
           type: string
           description: Screen capture id, the one `list` prints and `acquire -d` takes. Absent until screen capture shows the iPhone and it is matched to its USB device.
@@ -2945,6 +2950,9 @@ components:
           $ref: '#/components/schemas/BluetoothLink'
         lease:
           $ref: '#/components/schemas/LeaseInfo'
+        running:
+          type: boolean
+          description: Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute.
         waiting:
           type: array
           description: Clients running `ghosthand wait` for this iPhone, oldest first

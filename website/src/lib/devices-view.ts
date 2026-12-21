@@ -65,7 +65,7 @@ export type Lease = { label?: string; reason: string; acquiredAt: number; lastUs
 export type Blocked = { state: PreviewState; detail: string }
 
 export type Connection =
-  | { kind: 'mac'; macName: string; slug: string; online: boolean; control: 'bluetooth' | 'xctest'; bluetooth?: BluetoothState }
+  | { kind: 'mac'; macName: string; slug: string; online: boolean; control: PhoneStatus['control']; bluetooth?: BluetoothState; running?: boolean }
   | { kind: 'cloud'; online: boolean; power: CloudInput['state'] }
 
 export type DeviceRow = {
@@ -134,14 +134,17 @@ function macRow({ mac, phone }: { mac: MacInput; phone: PhoneStatus }): DeviceRo
     lastCommand: phone.lease.lastCommand,
     expiresAt: time(phone.lease.expiresAt),
   }
-  const state: DeviceState = !mac.online ? 'offline' : lease ? 'in-use' : stepState(phone.step)
+  // A stopped virtual iPhone is like a stopped cloud iPhone: a viewer never starts it.
+  const stopped = phone.control === 'virtual' && phone.running === false
+  const state: DeviceState = !mac.online ? 'offline' : lease ? 'in-use' : stopped ? 'stopped' : stepState(phone.step)
   const todo = STEP_TODO[phone.step]
   // Without Trust there is no USB screen at all; other steps still have one.
   const blocked: Blocked | undefined = !mac.online
     ? { state: 'mac-offline', detail: `Wake ${mac.name} and open Ghosthand on it.` }
     : !mac.preview
       ? { state: 'needs-update', detail: `Update ghosthand on ${mac.name} to watch its iPhones here: run npx ghosthand@latest setup on it.` }
-      : phone.step === 'trust' ? { state: 'needs-setup', detail: todo! } : undefined
+      : stopped ? { state: 'stopped', detail: 'Starts when an agent acquires it.' }
+        : phone.step === 'trust' ? { state: 'needs-setup', detail: todo! } : undefined
   return {
     key: `${mac.slug}:${phone.id}`,
     source: mac.slug,
@@ -157,8 +160,9 @@ function macRow({ mac, phone }: { mac: MacInput; phone: PhoneStatus }): DeviceRo
     // The overlay already says it when the step blocks the screen.
     todo: mac.online && !lease && !blocked ? todo : undefined,
     blocked,
-    connection: { kind: 'mac', macName: mac.name, slug: mac.slug, online: mac.online, control: phone.control, bluetooth: phone.bluetooth?.state },
-    ids: [
+    connection: { kind: 'mac', macName: mac.name, slug: mac.slug, online: mac.online, control: phone.control, bluetooth: phone.bluetooth?.state, running: phone.running },
+    // A virtual iPhone has one id: the daemon sends it as both id and capture id.
+    ids: phone.control === 'virtual' ? [{ label: 'Phone id', value: phone.id }] : [
       { label: 'UDID', value: phone.id },
       ...(phone.captureId ? [{ label: 'Capture id', value: phone.captureId }] : []),
     ],

@@ -165,6 +165,7 @@ function AgentCard({ row, now }: { row: DeviceRow; now: number }) {
 }
 
 const BLUETOOTH_LABEL = { connected: 'Connected', disconnected: 'Reconnecting', notPaired: 'Not paired' } satisfies Record<BluetoothState, string>
+const CONTROL_LABEL = { bluetooth: 'Bluetooth', xctest: 'XCTest', virtual: 'Virtual iPhone' } satisfies Record<Extract<DeviceRow['connection'], { kind: 'mac' }>['control'], string>
 const POWER_LABEL = { running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped' } satisfies Record<CloudInput['state'], string>
 
 function ConnectionCard({ row }: { row: DeviceRow }) {
@@ -185,8 +186,9 @@ function ConnectionCard({ row }: { row: DeviceRow }) {
         <span className='truncate'>{connection.macName}</span>
         <code className='font-mono text-xs text-muted-foreground'>{connection.slug}</code>
       </Field>
-      <Field label='Control'>{connection.control === 'xctest' ? 'XCTest' : 'Bluetooth'}</Field>
+      <Field label='Control'>{CONTROL_LABEL[connection.control]}</Field>
       {connection.control === 'bluetooth' && connection.bluetooth ? <Field label='Bluetooth'>{BLUETOOTH_LABEL[connection.bluetooth]}</Field> : null}
+      {connection.control === 'virtual' ? <Field label='Power'>{connection.running === false ? 'Stopped' : 'Running'}</Field> : null}
     </Card>
   )
 }

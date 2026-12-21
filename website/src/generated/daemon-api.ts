@@ -1402,9 +1402,11 @@ export interface components {
          *     keyboard; screenshots come from USB screen capture. `xctest`: WebDriverAgent, an XCUITest
          *     runner, taps, types and takes screenshots (they show dialogs that USB capture hides).
          *     Needs Xcode, Developer Mode and UI Automation. No passcode unlock, mute or keyboard shortcuts.
+         *     `virtual`: a virtual iPhone that runs on this Mac; no cable, Bluetooth or Xcode. It plays
+         *     no sound, has no media keys, and `lock` pauses it.
          * @enum {string}
          */
-        Control: "bluetooth" | "xctest";
+        Control: "bluetooth" | "xctest" | "virtual";
         /** @description WebDriverAgent on this iPhone. Present only in XCTest mode. */
         XCTestRunner: {
             /** @description Apple team id that signs the runner, e.g. `92MF9DG2LR` */
@@ -1436,7 +1438,7 @@ export interface components {
         Device: {
             control: components["schemas"]["Control"];
             xctest?: components["schemas"]["XCTestRunner"];
-            /** @description USB capture device id, or the id of a cloud iPhone (`cph_...`). Pass it as `device` to `POST /v1/leases`. */
+            /** @description USB capture device id, the id of a virtual iPhone, or the id of a cloud iPhone (`cph_...`). Pass it as `device` to `POST /v1/leases`. */
             id: string;
             /**
              * @description Slug of the Mac the iPhone is plugged into, e.g. `studio`, or `cloud` for a cloud
@@ -1459,6 +1461,8 @@ export interface components {
             assistiveTouch?: boolean;
             bluetooth?: components["schemas"]["BluetoothLink"];
             lease?: components["schemas"]["LeaseInfo"];
+            /** @description Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute. */
+            running?: boolean;
             cloud?: components["schemas"]["CloudPhoneState"];
         };
         /** @description Only on cloud iPhones (Mac `cloud`), rented on https://ghosthand.dev/dashboard. */
@@ -1508,7 +1512,7 @@ export interface components {
             xctest?: components["schemas"]["XCTestRunner"];
             /** @description Settings > Privacy & Security > Developer Mode, read over USB. XCTest mode needs it. Absent on iOS 15 and when unknown. */
             developerMode?: boolean;
-            /** @description USB lockdown id (UDID). Not the id of `/v1/devices`; that is `captureId`. */
+            /** @description USB lockdown id (UDID), or the id of a virtual iPhone. Not the id of `/v1/devices`; that is `captureId`. */
             id: string;
             /** @description Screen capture id, the one `list` prints and `acquire -d` takes. Absent until screen capture shows the iPhone and it is matched to its USB device. */
             captureId?: string;
@@ -1538,6 +1542,8 @@ export interface components {
             assistiveTouch?: boolean;
             bluetooth?: components["schemas"]["BluetoothLink"];
             lease?: components["schemas"]["LeaseInfo"];
+            /** @description Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute. */
+            running?: boolean;
             /** @description Clients running `ghosthand wait` for this iPhone, oldest first */
             waiting: components["schemas"]["Waiter"][];
             /**

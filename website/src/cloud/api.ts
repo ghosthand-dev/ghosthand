@@ -806,6 +806,7 @@ type RouteInput<R> = { ctx: Ctx; request: Request; query: URLSearchParams; param
 type Route<R> = ((input: RouteInput<R>) => Promise<Response | CloudProblem | object>) | { unsupported: string }
 
 const NO_MAC = 'cloud iPhones have no Mac: this route belongs to a Mac\'s daemon'
+const VIRTUAL_ON_MAC = 'virtual iPhones are made on a Mac: call this on the Mac (`/macs/<mac>/v1/...`); cloud iPhones are rented on https://ghosthand.dev/dashboard'
 
 /** Every daemon route: a missing or unknown one fails tsc, so a new daemon route needs a decision here. */
 const ROUTES: { [R in DaemonRoute]: Route<R> } = {
@@ -927,6 +928,13 @@ const ROUTES: { [R in DaemonRoute]: Route<R> } = {
   },
   'GET /v1/phones': { unsupported: NO_MAC },
   'PUT /v1/phones/{phone}/control': { unsupported: NO_MAC },
+  'GET /v1/phones/{phone}/store/apps': { unsupported: NO_MAC },
+  'POST /v1/phones/{phone}/store/open': { unsupported: NO_MAC },
+  'POST /v1/phones/{phone}/store/install': { unsupported: NO_MAC },
+  'POST /v1/virtual-iphones': { unsupported: VIRTUAL_ON_MAC },
+  'POST /v1/virtual-iphones/{phone}/start': { unsupported: VIRTUAL_ON_MAC },
+  'POST /v1/virtual-iphones/{phone}/stop': { unsupported: VIRTUAL_ON_MAC },
+  'DELETE /v1/virtual-iphones/{phone}': { unsupported: VIRTUAL_ON_MAC },
   'POST /v1/phones/{phone}/key': { unsupported: NO_MAC },
   'POST /v1/phones/{phone}/type': { unsupported: NO_MAC },
   'POST /v1/phones/{phone}/tap': { unsupported: NO_MAC },

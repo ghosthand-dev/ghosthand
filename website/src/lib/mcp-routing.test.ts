@@ -310,7 +310,7 @@ describe('routeMcpCall', () => {
           "_meta": undefined,
           "cacheScope": "private",
           "resultType": "complete",
-          "tools": 45,
+          "tools": 47,
           "ttlMs": 300000,
         },
         "unsupported": {

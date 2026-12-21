@@ -70,6 +70,7 @@ const groups: { group: string; icon: string; commands: string[] }[] = [
     icon: 'lucide:folder-open',
     commands: ['file list', 'file pull', 'file push', 'file remove', 'photo list', 'photo pull', 'photo delete', 'upload', 'app list', 'app uninstall'],
   },
+  { group: 'Virtual iPhones', icon: 'lucide:monitor-smartphone', commands: ['virtual create', 'virtual start', 'virtual stop', 'virtual delete'] },
   { group: 'Setup and account', icon: 'lucide:user-round', commands: ['setup', 'setup status', 'account', 'account login', 'account logout', 'dashboard'] },
   { group: 'Tunnel and scripts', icon: 'lucide:cable', commands: ['tunnel url', 'tunnel revoke'] },
   { group: 'Daemon', icon: 'lucide:server', commands: ['daemon start', 'daemon stop', 'daemon restart', 'daemon status', 'daemon update'] },

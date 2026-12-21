@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand list"
 sidebarTitle: "list"
-description: "List iPhones on USB (this Mac and the account's other Macs) and the account's cloud iPhones"
+description: "List iPhones on USB and virtual iPhones (this Mac and the account's other Macs), and the account's cloud iPhones"
 ---
 
 ## Usage
@@ -15,7 +15,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Only iPhones on a USB cable are listed; a phone near the Mac over Bluetooth or
+Of real iPhones, only those on a USB cable are listed; a phone near the Mac over Bluetooth or
 Wi-Fi is not (macOS gives its screen only over USB). The iPhones are grouped by Mac,
 always under a `mac <slug>:` header (`this Mac:` while signed out). Each line:
   &lt;id&gt;  &lt;name&gt;  &lt;model&gt; iOS &lt;version&gt;  &lt;phone number&gt;  [locked]  (bluetooth &lt;state&gt;, &lt;pointer&gt; pointer)
@@ -26,6 +26,9 @@ always under a `mac <slug>:` header (`this Mac:` while signed out). Each line:
   - `(stopped, starts on acquire)`: `acquire` starts it first, which can take a minute.
   - `(machine offline: try again later)`: `acquire` fails until its machine is back.
   - `[subscription ended: renew on the dashboard]`: `acquire` fails until it is renewed.
+- Virtual iPhones: iOS running on a Mac (`virtual create --help`), listed under that Mac
+  with `(virtual)`, or `(virtual, stopped: starts on acquire)`: `acquire` starts it
+  first (about 30 s). One still being created is a warning line with its progress.
 - Other Macs: while this Mac is signed in, list also shows the iPhones of every other
   online Mac of the account. `acquire -d <id>` takes one on its Mac and prints a lease
   like studio:42; every command then works from here. `daemon status` shows this

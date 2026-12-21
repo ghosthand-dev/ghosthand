@@ -6,8 +6,8 @@ import dedent from 'string-dedent'
 import * as api from './generated/daemon/sdk.gen.ts'
 import type * as T from './generated/daemon/types.gen.ts'
 import { isLocal, localClient, ok, okResponse, requireMac, runApp, saveAccount, savedAccount, server, serverFetch, stderrLog, streamed, streamResult } from './client.ts'
-import { accountLines } from './output.ts'
-import { APP_WINDOW_DETAILS, OPTION_HELP, REMOTE_MCP_DETAILS } from './manual.ts'
+import { accountLines, virtualCreateLines } from './output.ts'
+import { APP_WINDOW_DETAILS, OPTION_HELP, REMOTE_MCP_DETAILS, VIRTUAL_IPHONE_DETAILS } from './manual.ts'
 
 const LOGIN_POLL_MS = 1_000
 const TUNNEL_WAIT_MS = 10_000
@@ -343,50 +343,73 @@ cli
   .example('ghosthand daemon update --auto off')
   .action(() => inApp('daemon update'))
 
-// Virtual iPhones on this Mac. Hidden (no help, manual, MCP or docs) until their release, and
-// called by path: the SDK comes from website/openapi.yaml, which gets these routes at release.
-// TODO: unhide, write their help and use the SDK with the docs task of the local virtual iPhones plan.
-type VirtualCreate = { id: string; name: string; stage: string; detail: string; error?: string }
-
-async function virtualClient(command: string) {
-  requireMac(command)
-  return localClient()
-}
+cli.section('Virtual iPhones')
 
 cli
-  .command('virtual create', 'Create a virtual iPhone on this Mac')
-  .option('--name <name>', 'Its name, e.g. "Test iPhone"')
-  .hidden()
-  .action(async (options) => {
-    const client = await virtualClient('virtual create')
-    const { response } = await okResponse(client.post({ url: '/v1/virtual-iphones', body: { name: options.name }, ...streamed }))
-    const created = await streamResult<VirtualCreate>(response)
-    console.log(`${created.id}  ${created.name}  (running)`)
+  .command('virtual create', dedent`
+    Create a virtual iPhone on this Mac. Answers at once; \`list\` shows its progress, then the phone
+
+    A virtual iPhone runs iOS on this Mac, with no cable and no Bluetooth. Once \`list\` shows
+    it as \`(virtual)\`, it works like a USB iPhone: \`acquire -d <id>\`, then the same commands.
+    ${VIRTUAL_IPHONE_DETAILS}
+    - Progress: while it is made, \`list\` prints a warning line for it, e.g. "Test iPhone
+      (vm-1a2b3c4d) is being created: downloading 4.1 of 11.5 GB". Poll \`list\` every 30
+      seconds. Never create again while one runs: that makes a second phone. A failed create
+      is a warning line too; then create again (the download resumes).
+    - The first create on a Mac downloads the phone template, about 12 GB (about 15 minutes at
+      100 Mbit/s), and needs about 50 GB of free disk. Later creates download nothing and take
+      about a minute. A daemon restart continues a create.
+    - The add-on is checked first, so a Mac without it downloads nothing. A note about a
+      free trial goes to the user.
+  `)
+  .option('--name <name>', 'Its name, e.g. "Test iPhone" (default: Virtual iPhone <n>)')
+  .example('ghosthand virtual create --name "Test iPhone"')
+  .action(async (options, { console }) => {
+    requireMac('virtual create')
+    const created = await ok(api.createVirtualIPhone({ client: await localClient(), body: { name: options.name } }))
+    console.log(virtualCreateLines(created))
   })
 
 cli
-  .command('virtual start <phone>', 'Start a virtual iPhone of this Mac')
-  .hidden()
-  .action(async (phone: string) => {
-    const client = await virtualClient('virtual start')
-    const { response } = await okResponse(client.post({ url: '/v1/virtual-iphones/{phone}/start', path: { phone }, ...streamed }))
+  .command('virtual start <phone>', dedent`
+    Start a stopped virtual iPhone of this Mac. \`acquire\` also starts it
+
+    Answers once it is ready, about 30 seconds. Needs the virtual iPhone add-on, like
+    \`acquire\`. Refused while a lease holds it.
+    ${VIRTUAL_IPHONE_DETAILS}
+  `)
+  .example('ghosthand virtual start vm-1a2b3c4d')
+  .action(async (phone, options, { console }) => {
+    requireMac('virtual start')
+    const { response } = await okResponse(api.startVirtualIPhone({ client: await localClient(), path: { phone }, ...streamed }))
     console.log((await streamResult<T.Message>(response)).message)
   })
 
 cli
-  .command('virtual stop <phone>', 'Stop a virtual iPhone of this Mac')
-  .hidden()
-  .action(async (phone: string) => {
-    const client = await virtualClient('virtual stop')
-    console.log(((await ok(client.post({ url: '/v1/virtual-iphones/{phone}/stop', path: { phone } }))) as T.Message).message)
+  .command('virtual stop <phone>', dedent`
+    Stop a virtual iPhone of this Mac to free its memory; its apps and data stay
+
+    Refused while a lease holds it (\`device-leased\`): release it first. \`virtual start\` or
+    \`acquire\` starts it again in about 30 seconds. Under a lease, \`lock\` only pauses it.
+  `)
+  .example('ghosthand virtual stop vm-1a2b3c4d')
+  .action(async (phone, options, { console }) => {
+    requireMac('virtual stop')
+    console.log((await ok(api.stopVirtualIPhone({ client: await localClient(), path: { phone } }))).message)
   })
 
 cli
-  .command('virtual delete <phone>', 'Delete a virtual iPhone of this Mac and its data')
-  .hidden()
-  .action(async (phone: string) => {
-    const client = await virtualClient('virtual delete')
-    console.log(((await ok(client.delete({ url: '/v1/virtual-iphones/{phone}', path: { phone } }))) as T.Message).message)
+  .command('virtual delete <phone>', dedent`
+    Delete a virtual iPhone of this Mac and all its data. Cannot be undone
+
+    Ask the user before deleting a phone you did not create in this task. Refused while a
+    lease holds it. Also stops a create that still runs; its template download stays for a
+    day, for the next create.
+  `)
+  .example('ghosthand virtual delete vm-1a2b3c4d')
+  .action(async (phone, options, { console }) => {
+    requireMac('virtual delete')
+    console.log((await ok(api.deleteVirtualIPhone({ client: await localClient(), path: { phone } }))).message)
   })
 
 export default cli

@@ -58,6 +58,8 @@ const DEFAULT_WAIT_S = 600
 const SECOND_MS = 1_000
 const MAX_INLINE_FILE_BYTES = 16 * 1024 * 1024
 
+const VIRTUAL_ON_MAC = 'virtual iPhones are made on a Mac: pass mac with the name of a Mac; cloud iPhones are rented on https://ghosthand.dev/dashboard'
+
 /** Tools a cloud iPhone cannot do, with the one-line reason the agent reads. */
 export const UNSUPPORTED_TOOLS = {
   assistivetouch: 'cloud iPhones take touches directly; there is no AssistiveTouch pointer',
@@ -67,6 +69,10 @@ export const UNSUPPORTED_TOOLS = {
   logs: 'the system log is not available on cloud iPhones',
   setup: 'cloud iPhones need no setup: call list, then acquire one',
   account: 'the account runs on a Mac; see https://ghosthand.dev/dashboard for cloud iPhones',
+  'virtual-create': VIRTUAL_ON_MAC,
+  'virtual-start': VIRTUAL_ON_MAC,
+  'virtual-stop': VIRTUAL_ON_MAC,
+  'virtual-delete': VIRTUAL_ON_MAC,
 } satisfies Partial<Record<McpToolName, string>>
 
 type UnsupportedTool = keyof typeof UNSUPPORTED_TOOLS

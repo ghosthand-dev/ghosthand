@@ -49,7 +49,7 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 
 | Command | What it does |
 | --- | --- |
-| [`list`](/docs/cli/list) | List iPhones on USB (this Mac and the account's other Macs) and the account's cloud iPhones |
+| [`list`](/docs/cli/list) | List iPhones on USB and virtual iPhones (this Mac and the account's other Macs), and the account's cloud iPhones |
 | [`acquire`](/docs/cli/acquire) | Take exclusive use of an iPhone for a task. Prints a short lease id; pass it explicitly with -l to every other command |
 | [`wait`](/docs/cli/wait) | Wait until another lease on the iPhone ends, then acquire it. Use only after `acquire` said it is busy and you decided to wait |
 | [`release`](/docs/cli/release) | End the lease from -l or GHOSTHAND_LEASE, so another client can acquire the iPhone |
@@ -118,6 +118,15 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | [`upload`](/docs/cli/upload) | Upload a file to a 1-day link for Safari on the iPhone: Save puts a photo or video in Photos, Copy puts the text of a .txt on the clipboard |
 | [`app list`](/docs/cli/app-list) | List installed apps over USB, with where each icon is on the Home Screen |
 | [`app uninstall`](/docs/cli/app-uninstall) | Uninstall an app and its data over USB, like Remove App &gt; Delete App |
+
+### Virtual iPhones
+
+| Command | What it does |
+| --- | --- |
+| [`virtual create`](/docs/cli/virtual-create) | Create a virtual iPhone on this Mac. Answers at once; `list` shows its progress, then the phone |
+| [`virtual start`](/docs/cli/virtual-start) | Start a stopped virtual iPhone of this Mac. `acquire` also starts it |
+| [`virtual stop`](/docs/cli/virtual-stop) | Stop a virtual iPhone of this Mac to free its memory; its apps and data stay |
+| [`virtual delete`](/docs/cli/virtual-delete) | Delete a virtual iPhone of this Mac and all its data. Cannot be undone |
 
 ### Setup and account
 

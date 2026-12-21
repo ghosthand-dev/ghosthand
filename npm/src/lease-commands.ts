@@ -70,9 +70,9 @@ cli.section('Leases')
 
 cli
   .command('list', dedent`
-    List iPhones on USB (this Mac and the account's other Macs) and the account's cloud iPhones
+    List iPhones on USB and virtual iPhones (this Mac and the account's other Macs), and the account's cloud iPhones
 
-    Only iPhones on a USB cable are listed; a phone near the Mac over Bluetooth or
+    Of real iPhones, only those on a USB cable are listed; a phone near the Mac over Bluetooth or
     Wi-Fi is not (macOS gives its screen only over USB). The iPhones are grouped by Mac,
     always under a \`mac <slug>:\` header (\`this Mac:\` while signed out). Each line:
       <id>  <name>  <model> iOS <version>  <phone number>  [locked]  (bluetooth <state>, <pointer> pointer)
@@ -83,6 +83,9 @@ cli
       - \`(stopped, starts on acquire)\`: \`acquire\` starts it first, which can take a minute.
       - \`(machine offline: try again later)\`: \`acquire\` fails until its machine is back.
       - \`[subscription ended: renew on the dashboard]\`: \`acquire\` fails until it is renewed.
+    - Virtual iPhones: iOS running on a Mac (\`virtual create --help\`), listed under that Mac
+      with \`(virtual)\`, or \`(virtual, stopped: starts on acquire)\`: \`acquire\` starts it
+      first (about 30 s). One still being created is a warning line with its progress.
     - Other Macs: while this Mac is signed in, list also shows the iPhones of every other
       online Mac of the account. \`acquire -d <id>\` takes one on its Mac and prints a lease
       like studio:42; every command then works from here. \`daemon status\` shows this
@@ -125,7 +128,8 @@ cli
     }
     const result = await ok(api.listDevices({ client: await localClient() }))
     for (const warning of result.warnings ?? []) process.stderr.write(`warning: ${warning}\n`)
-    console.log(deviceListLines(result.devices))
+    // Empty only while a virtual iPhone is being created (a warning); the daemon's MCP says the same.
+    console.log(result.devices.length ? deviceListLines(result.devices) : 'no iPhone')
   })
 
 cli

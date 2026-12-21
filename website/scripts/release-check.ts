@@ -10,7 +10,8 @@
 //            latest.json ─▶ pkg + zip (notarized, version) ─▶ npm dist-tag ─▶ npx --version,
 //            docs and skill served == this checkout, seeded fuzz (no 5xx, no 2xx past auth)
 //   account  local daemon (unix socket) ─▶ temporary API token ─▶ GET /macs ─▶ each online
-//            Mac: daemon version, devices, invalid-lease fuzz ─▶ .txt upload page ─▶ revoke ─▶ 401
+//            Mac: daemon version, devices, invalid-lease fuzz ─▶ virtual iPhone template manifest
+//            and runtime == the daemon's pins ─▶ .txt upload page ─▶ revoke ─▶ 401
 //   phone    acquire (never force) ─▶ info, png, jpeg+screentext, waitText hit and timeout,
 //            wake key + settled screenshot ─▶ [task] ─▶ release
 //
@@ -227,6 +228,9 @@ async function publicChecks(tmp: string) {
       ['/api/cli/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'release-check-1', lease: 'studio:1', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] }) }, 401],
       ['/macs', {}, 401],
       ['/macs', { headers: { origin: 'https://evil.example' } }, 403],
+      // Virtual iPhone downloads: names in the right shape, so only the session check answers.
+      ['/api/cli/virtual-templates/b0f683aea45c', {}, 401],
+      ['/api/cli/virtual-runtimes/vm-runtime-3.1.1-74-8382b1d1.zip', {}, 401],
       ['/tunnel/upstream', {}, 426],
     ]
     for (const [path, init, status] of cases) {
@@ -414,6 +418,28 @@ async function accountChecks(seed: number): Promise<{ token: string; macs: { slu
       const offline = await http(`/macs/release-check-nonexistent/v1/daemon`, { headers: { authorization: `Bearer ${session!.token}` } })
       expect(offline.status === 503 && (await json(offline)).code === 'mac-offline', `unknown Mac: ${offline.status}`)
       return `${paths.length + 1} requests; only read routes, on lease numbers no Mac has given out`
+    })
+  }
+
+  // A real Mac: the cloud has no daemon pins.
+  const mac = session.macs.find((m) => m.slug !== 'cloud')
+  if (mac) {
+    await check(`mac ${mac.slug}: virtual iPhone template and runtime match its daemon`, async () => {
+      const overview = await tunnelClient(session!.token, mac.slug).GET('/v1/phones')
+      const pins = overview.data?.virtual
+      if (!pins?.template) throw new Warn(`GET /v1/phones: ${overview.response.status}, no virtual iPhone pins (older daemon)`)
+      const auth = { authorization: `Bearer ${session!.token}` }
+      const manifest = await http(`/api/cli/virtual-templates/${pins.template.id}`, { headers: auth })
+      if (manifest.status === 402) throw new Skip('this account has no virtual iPhone add-on')
+      expect(manifest.status === 200, `template manifest ${pins.template.id}: ${manifest.status} ${await manifest.clone().text()}`)
+      const hash = createHash('sha256').update(new Uint8Array(await manifest.arrayBuffer())).digest('hex')
+      expect(hash === pins.template.manifestSha256, `template manifest sha256 ${hash}, the daemon pins ${pins.template.manifestSha256}`)
+      // Headers only: the zip is large, and the daemon checks its sha256 itself.
+      const runtime = await http(`/api/cli/virtual-runtimes/${pins.runtime.file}`, { headers: auth })
+      const size = Number(runtime.headers.get('content-length'))
+      await runtime.body?.cancel()
+      expect(runtime.status === 200 && size > MIN_ASSET_BYTES, `runtime ${pins.runtime.file}: ${runtime.status}, ${size} bytes`)
+      return `template ${pins.template.id}, runtime ${pins.runtime.file} (${(size / 1e6).toFixed(0)} MB)`
     })
   }
 

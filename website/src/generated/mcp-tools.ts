@@ -315,6 +315,22 @@ export type McpToolArgs = {
     "device"?: string
     "mac"?: string
   }
+  "virtual-create": {
+    "mac"?: string
+    "name"?: string
+  }
+  "virtual-start": {
+    "mac"?: string
+    "phone": string
+  }
+  "virtual-stop": {
+    "mac"?: string
+    "phone": string
+  }
+  "virtual-delete": {
+    "mac"?: string
+    "phone": string
+  }
 }
 
 export type McpToolName = keyof McpToolArgs

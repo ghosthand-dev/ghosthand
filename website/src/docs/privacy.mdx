@@ -28,6 +28,10 @@ passcodes stay between your Mac and your iPhone. The daemon sends your session t
 to check your plan when an agent takes a lease on an iPhone (with the hashed iPhone and Mac
 ids and their names), and usage telemetry (below).
 
+**Virtual iPhones** on your Mac keep their disks, apps, files and screens on your Mac. The
+daemon downloads the virtual iPhone software and the phone template through ghosthand.dev,
+with your session token. Deleting a virtual iPhone deletes its disk.
+
 Remote commands pass through ghosthand.dev. While your Mac is
 signed in, the daemon keeps a connection to ghosthand.dev, and MCP calls and their results,
 including screenshots, pass through it without being stored. We keep only each Mac's name,

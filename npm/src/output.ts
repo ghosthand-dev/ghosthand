@@ -39,6 +39,11 @@ function virtualLabel(running: boolean | undefined): string {
   return running === false ? '  (virtual, stopped: starts on acquire)' : '  (virtual)'
 }
 
+/** `virtual create`. Same text as `virtualCreateLines` in the daemon's MCP. */
+export function virtualCreateLines(c: T.VirtualIPhoneCreate): string {
+  return `creating ${c.name} (${c.id}): ${c.detail}. \`list\` shows its progress, then the phone once it is ready${c.notice ? `\nnote: ${c.notice}` : ''}`
+}
+
 /** Same text as the cloud MCP list (website/src/cloud/mcp.ts). */
 function cloudStateLabel(c: T.CloudPhoneState): string {
   if (!c.subscriptionActive) return '  [subscription ended: renew on the dashboard]'

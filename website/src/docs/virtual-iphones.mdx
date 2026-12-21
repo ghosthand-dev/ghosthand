@@ -1,0 +1,77 @@
+---
+$schema: https://holocron.so/frontmatter.json
+title: "Virtual iPhones: iOS on your Mac, no cable"
+sidebarTitle: "Virtual iPhones"
+description: "Run virtual iPhones on your own Mac and control them with the same ghosthand CLI, MCP and API as a USB iPhone. Requirements, the add-on, create, start, stop and delete."
+icon: lucide:monitor-smartphone
+prompt: |
+  Docs page for virtual iPhones on the user's own Mac, from @/npm/src/mac-commands.ts,
+  @/npm/src/manual.ts (VIRTUAL_IPHONE_DETAILS) and @/website/src/lib/billing.ts (add-on price
+  and trial). Neutral words only: say "virtual iPhone", never how it runs.
+---
+
+import { VIRTUAL_IPHONE_PRICE_PER_MAC, VIRTUAL_IPHONE_TRIAL_DAYS } from '../lib/billing.ts'
+
+A **virtual iPhone** runs iOS on your Mac. It needs no cable, no Bluetooth and no setup on a phone. Your agents control it with the same commands as a USB iPhone.
+
+```bash
+ghosthand virtual create --name "Test iPhone"   # answers at once
+ghosthand list                                  # its progress, then "Test iPhone  (virtual)"
+ghosthand acquire -d vm-1a2b3c4d --label ses_123 --reason "test the signup flow"
+ghosthand screenshot -l 42 -o s.png
+```
+
+## Requirements
+
+| Need | Details |
+| --- | --- |
+| Add-on | The virtual iPhone add-on, **${VIRTUAL_IPHONE_PRICE_PER_MAC} per month per Mac**. A first subscription starts with **{VIRTUAL_IPHONE_TRIAL_DAYS} days free**. Works on Free and Pro. |
+| Mac | Apple silicon **M3 or later**, macOS 15.2 or later. |
+| Disk | About 50 GB free for the first one (the phone template plus a reserve). Each phone grows as it is used. |
+| Memory | About 3 GB for each running virtual iPhone, at most half of the Mac's memory. |
+
+**[Start the add-on](/virtual-iphones/subscribe).** The link signs you in with Google if needed, then opens Stripe Checkout. Without the add-on, `virtual create` and `acquire` fail with `subscription-required` and the same link.
+
+Virtual iPhones never use the one iPhone of the Free plan, and a Mac takes an add-on slot on its first virtual iPhone lease. The [dashboard](/dashboard) lists these Macs.
+
+## Create one
+
+**The first create on a Mac downloads the phone template**, about 12 GB. It resumes where it stopped, and a daemon restart continues it. Later creates download nothing and take about a minute.
+
+```bash
+ghosthand virtual create --name "Test iPhone"
+# creating Test iPhone (vm-1a2b3c4d): starting. `list` shows its progress, then the phone once it is ready
+ghosthand list
+# warning: Test iPhone (vm-1a2b3c4d) is being created: downloading 4.1 of 11.5 GB. `list` shows it once it is ready
+```
+
+In the Ghosthand app on the Mac, **Create Virtual iPhone…** does the same and shows the progress.
+
+Over MCP, call `virtual-create`. Pass `mac` when several Macs are online: a virtual iPhone stays on the Mac that made it.
+
+## Use it
+
+Once `list` shows it with `(virtual)`, acquire it like any iPhone. Screenshots, screen text, taps, swipes, typing, files, photos, recordings and app lists work the same.
+
+- **Apps:** open the **App Store** app on the virtual iPhone, search, open the app's page and tap **Get**. It lists the apps ghosthand offers, not Apple's whole store.
+- **Not on virtual iPhones:** `logs`, `assistivetouch`, `rename`, `forget`, media keys and `unmute`. `control` always prints `virtual`.
+
+## Start, stop and delete
+
+```bash
+ghosthand virtual stop vm-1a2b3c4d     # frees its memory; apps and data stay
+ghosthand virtual start vm-1a2b3c4d    # about 30 seconds; acquire also starts it
+ghosthand virtual delete vm-1a2b3c4d   # deletes it and all its data
+```
+
+A stopped virtual iPhone shows in `list` as `(virtual, stopped: starts on acquire)`. Stop and delete are refused while a lease holds the phone.
+
+## Errors
+
+| Code | Meaning | Next step |
+| --- | --- | --- |
+| `subscription-required` | No active add-on | Open the subscribe link, then try again |
+| `unsupported-in-mode` | The Mac is older than M3, or macOS is too old | Use another Mac of the account, or a USB iPhone |
+| `daemon-busy` | Not enough free disk, too many running phones, or the phone is still being created | Free disk space, `virtual stop` another phone, or wait and run `list` |
+
+See also [`virtual create`](/docs/cli/virtual-create) and the [pricing](/docs/pricing).

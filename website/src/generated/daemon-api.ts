@@ -189,6 +189,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/phones/{phone}/store/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Apps of a virtual iPhone, for its Store
+         * @description For the Store app on a virtual iPhone of this Mac, through ghosthand.dev: the user apps.
+         *     No lease, so an agent's lease is not interrupted. 404 for any phone that is not one of
+         *     this Mac's virtual iPhones.
+         */
+        get: operations["listStoreApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/phones/{phone}/store/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open an app on a virtual iPhone, for its Store
+         * @description For the Store app on a virtual iPhone of this Mac. No lease, like `GET /v1/phones/{phone}/store/apps`.
+         */
+        post: operations["openStoreApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/phones/{phone}/store/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install a catalog app on a virtual iPhone, for its Store
+         * @description For the Store app on a virtual iPhone of this Mac. `file` names a catalog file on this
+         *     daemon's own server; it is downloaded once into this Mac's app cache, kept only if it has
+         *     `sha256`, then installed. Answers once installed. No lease, like `GET /v1/phones/{phone}/store/apps`.
+         */
+        post: operations["installStoreApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/virtual-iphones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a virtual iPhone
+         * @description Starts a create in the daemon: the virtual iPhone runtime, the phone template (the first
+         *     create on a Mac downloads about 12 GB, resumed where it stopped), a copy of the template,
+         *     then its first boot. JSON answers at once with its id; `GET /v1/devices` warns with its
+         *     progress and lists the phone once it is ready (about a minute after the download).
+         *     With `Accept: text/event-stream` the request follows it to the end; a closed connection
+         *     stops only the wait. A daemon restart continues it. Needs the virtual iPhone add-on
+         *     (`subscription-required` otherwise), a Mac with Apple silicon M3 or later and macOS
+         *     15.2 or later (`unsupported-in-mode`), and free disk (`daemon-busy`).
+         */
+        post: operations["createVirtualIPhone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/virtual-iphones/{phone}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete virtual iPhone
+         * @description Stops it and deletes its disk; nothing of it can be restored. Refused while a lease
+         *     holds it. A create still running is stopped; its template download stays a day for the
+         *     next create.
+         */
+        delete: operations["deleteVirtualIPhone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/virtual-iphones/{phone}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start virtual iPhone
+         * @description Boots it unless it runs, and answers once it is ready (about 30 s). An acquire starts it
+         *     too. Needs the virtual iPhone add-on, like an acquire (`subscription-required` otherwise).
+         */
+        post: operations["startVirtualIPhone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/virtual-iphones/{phone}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop virtual iPhone
+         * @description A clean shutdown, which frees its memory; its apps and data stay. Refused while a lease
+         *     holds it. `lock` only pauses it, which is faster to resume.
+         */
+        post: operations["stopVirtualIPhone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leases": {
         parameters: {
             query?: never;
@@ -1498,6 +1653,7 @@ export interface components {
              */
             photos?: "authorized" | "notDetermined" | "denied";
             phones: components["schemas"]["PhoneStatus"][];
+            virtual?: components["schemas"]["VirtualIPhones"];
             /**
              * @description Only on the unix socket: iPhones of the account's other online Macs and its cloud
              *     iPhones (`mac` `cloud`), each with `mac` and `macName`, for the control plane. Each
@@ -2071,6 +2227,77 @@ export interface components {
             /** @description File names from `GET photos`, e.g. IMG_0004.PNG */
             names: string[];
         };
+        StoreApps: {
+            apps: components["schemas"]["App"][];
+        };
+        StoreOpenRequest: {
+            bundleId: string;
+        };
+        StoreInstallRequest: {
+            /** @description Catalog file name, `<appStoreId>-<32 hex>.ipa` */
+            file: string;
+            /** @description Lowercase hex SHA-256 of the file */
+            sha256: string;
+            bundleId: string;
+            name: string;
+        };
+        CreateVirtualIPhoneRequest: {
+            /** @description Shown in lists and on ghosthand.dev. Default `Virtual iPhone <n>`. */
+            name?: string;
+        };
+        /** @description A virtual iPhone being created, or the last create that failed. */
+        VirtualIPhoneCreate: {
+            /** @description Its phone id, as `acquire -d` takes it */
+            id: string;
+            name: string;
+            /**
+             * @description `runtime`: downloading the VM runtime (about 65 MB). `template`: downloading or checking
+             *     the template. `clone`: making its disk. `boot`: its first boot. `ready`: done.
+             *     `failed`: see `error`; a new create resumes the template download.
+             * @enum {string}
+             */
+            stage: "runtime" | "template" | "clone" | "boot" | "ready" | "failed";
+            /** @description 0 to 1 within the stage, when known */
+            progress?: number;
+            /** @description One line for people, e.g. `downloading 4.1 of 11.5 GB` */
+            detail: string;
+            error?: string;
+            /** @description Only in the answer of a create. A note on the add-on for the user, e.g. when its free trial ends. */
+            notice?: string;
+        };
+        /** @description Virtual iPhones on this Mac, for the control plane's Create sheet. */
+        VirtualIPhones: {
+            /** @description Why this Mac cannot run virtual iPhones. Absent when it can. */
+            unsupported?: string;
+            /** @description The runtime this daemon runs virtual iPhones on, from `GET /api/cli/virtual-runtimes/<file>` on ghosthand.dev. */
+            runtime: {
+                file: string;
+                sha256: string;
+            };
+            /** @description The phone template new virtual iPhones start from; its manifest is `GET /api/cli/virtual-templates/<id>` on ghosthand.dev. */
+            template: {
+                id: string;
+                manifestSha256: string;
+            };
+            /** @description True when the template is on this Mac, so a create downloads nothing */
+            templateReady: boolean;
+            /**
+             * Format: int64
+             * @description What the first create downloads
+             */
+            downloadBytes: number;
+            /**
+             * Format: int64
+             * @description Disk the template takes; each phone then grows as it is used
+             */
+            diskBytes: number;
+            /** Format: int64 */
+            freeBytes?: number;
+            /** @description The name a create without one gets, e.g. `Virtual iPhone 3` */
+            defaultName: string;
+            creates: components["schemas"]["VirtualIPhoneCreate"][];
+        };
+        Done: Record<string, never>;
         App: {
             bundleId: string;
             name: string;
@@ -2220,7 +2447,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description `id` (USB UDID) from `GET /v1/phones`. */
+        /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
         Phone: string;
         /**
          * @description Coordinate space of images and points, as a fraction of the native screen pixels.
@@ -2402,7 +2629,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `id` (USB UDID) from `GET /v1/phones`. */
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
                 phone: components["parameters"]["Phone"];
             };
             cookie?: never;
@@ -2430,7 +2657,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `id` (USB UDID) from `GET /v1/phones`. */
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
                 phone: components["parameters"]["Phone"];
             };
             cookie?: never;
@@ -2458,7 +2685,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `id` (USB UDID) from `GET /v1/phones`. */
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
                 phone: components["parameters"]["Phone"];
             };
             cookie?: never;
@@ -2486,7 +2713,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `id` (USB UDID) from `GET /v1/phones`. */
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
                 phone: components["parameters"]["Phone"];
             };
             cookie?: never;
@@ -2514,7 +2741,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `id` (USB UDID) from `GET /v1/phones`. */
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
                 phone: components["parameters"]["Phone"];
             };
             cookie?: never;
@@ -2522,6 +2749,185 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Released */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listStoreApps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
+                phone: components["parameters"]["Phone"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User apps */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreApps"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    openStoreApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
+                phone: components["parameters"]["Phone"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreOpenRequest"];
+            };
+        };
+        responses: {
+            /** @description Opened */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    installStoreApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
+                phone: components["parameters"]["Phone"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreInstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Installed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createVirtualIPhone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVirtualIPhoneRequest"];
+            };
+        };
+        responses: {
+            /** @description Started. JSON answers at once; server-sent events (`Accept text/event-stream`) follow it until it is ready. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VirtualIPhoneCreate"];
+                    "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteVirtualIPhone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
+                phone: components["parameters"]["Phone"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startVirtualIPhone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
+                phone: components["parameters"]["Phone"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Running. JSON by default, server-sent events with `Accept text/event-stream`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                    "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopVirtualIPhone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */
+                phone: components["parameters"]["Phone"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped */
             200: {
                 headers: {
                     [name: string]: unknown;

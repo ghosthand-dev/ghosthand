@@ -16,6 +16,7 @@ the agent can pass on, plus a link when one helps. The agent never does setup fo
 | [3. Download page](#3-download-page-human-first) | ghosthand.dev/download | none yet | the setup window |
 | [4. CLI first](#4-cli-first-agent-already-has-a-shell) | `npx ghosthand list` | the user's Mac | `ghosthand setup status` |
 | [5. More iPhones or Macs](#5-a-second-iphone-or-a-second-mac) | `acquire` | any | none: the user subscribes |
+| [6. Virtual iPhones](#6-virtual-iphones-on-the-users-mac) | `virtual create` | the user's Mac, or MCP with `mac` | `list` |
 
 All flows end in the same **setup window** on the Mac. Its screens, in order:
 
@@ -171,6 +172,34 @@ acquire ──> lease-check (website/src/lib/billing.ts: leaseDecision)
 A second Mac just installs Ghosthand and signs in with the same Google account. `list` then
 groups iPhones under each Mac, and leases carry the Mac (`studio:42`).
 
+## 6. Virtual iPhones on the user's Mac
+
+A virtual iPhone runs iOS on the Mac, with no cable. The agent makes one with `virtual create`
+(MCP `virtual-create`, with `mac` when several Macs are online). It needs the virtual iPhone
+add-on, an Apple silicon M3 or later Mac with macOS 15.2 or later, and free disk.
+
+```
+virtual create ──> preflight: chip, macOS ──> disk ──> lease-check (kind virtual) ──> answers at once
+                                                                                      │
+list (warning: "<name> (vm-…) is being created: downloading 4.1 of 11.5 GB") <────────┘
+   ... poll every 30 s ...
+list ("<name>  (virtual)") ──> acquire -d vm-… ──> same commands as a USB iPhone
+```
+
+| State | Who answers | `virtual create`, `virtual start`, `acquire` | `list` | `setup-status` |
+| --- | --- | --- | --- | --- |
+| No add-on, trial never used | daemon, from `/api/cli/lease-check` | `subscription-required`: the add-on price and its free days, Subscribe link (`/virtual-iphones/subscribe`) and Dashboard link, "do not retry in a loop" | unchanged | not checked |
+| Trial or subscription ended | same | `subscription-required`: the add-on is not active, Subscribe link | unchanged | not checked |
+| Trial running, card failed, canceled | same | allowed, with a note for the user: the trial end date, or the problem and the link | unchanged | not checked |
+| Mac older than M3, or macOS too old | daemon (`VirtualPreflight`) | `unsupported-in-mode`: the reason, then use another Mac of the account or a USB iPhone | unchanged | unchanged |
+| Not enough free disk | daemon (`beginCreate`) | `daemon-busy`: the GB needed and free, free some space first | unchanged | unchanged |
+| Too many running for the Mac's RAM | daemon (`VirtualLimits`) | `daemon-busy`: stop one first | unchanged | unchanged |
+| Create in progress | daemon | create answers at once with its id; `acquire -d <id>` gives `daemon-busy` with the progress | a `warning:` line with the progress; `no iPhone` when nothing else is listed | `next`: the progress |
+| Create failed | daemon | `acquire -d <id>` gives `daemon-busy` with the reason | a `warning:` line: create again (the download resumes), `virtual delete <id>` clears it | `next`: the reason |
+
+A first create downloads the phone template (about 12 GB), so it takes minutes. Later creates
+on the same Mac take about a minute. A daemon restart continues a create.
+
 ## Where the text lives
 
 | Text | File |
@@ -182,6 +211,8 @@ groups iPhones under each Mac, and leases carry the Mac (`studio:42`).
 | Plan limit | `website/src/lib/billing.ts` (message), `daemon/Sources/ghosthand/account.swift` (links) |
 | Landing page prompt | `website/src/components/hero-section.tsx` |
 | Ready screen prompt | `daemon/Sources/ghosthand/setup-app.swift` (`copyPrompt`) |
+| Virtual iPhone add-on | `website/src/lib/billing.ts` (`virtualAddonRequired`, notices), `website/src/cli-api.ts` (links) |
+| Virtual iPhone Mac, disk, create progress | `daemon/Sources/ghosthand/virtual-iphones.swift` (`VirtualPreflight.unsupported`, `beginCreate`, `createLine`) |
 
 Change the text there, run `pnpm generate-docs` in `website/` when CLI help changed, and
 update the snapshots in `website/src/lib/mcp-routing.test.ts` and

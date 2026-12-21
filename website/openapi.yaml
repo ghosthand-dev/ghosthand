@@ -145,6 +145,8 @@ tags:
     description: The ghosthand.dev account this Mac is signed in with, and its plan.
   - name: Daemon
     description: The daemon process itself.
+  - name: Virtual iPhones
+    description: Create, start, stop and delete the virtual iPhones of this Mac. These routes need no lease.
 paths:
   /v1/devices:
     get:
@@ -400,6 +402,220 @@ paths:
       responses:
         '200':
           description: Released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/phones/{phone}/store/apps:
+    get:
+      operationId: listStoreApps
+      tags: [Apps]
+      summary: Apps of a virtual iPhone, for its Store
+      description: |
+        For the Store app on a virtual iPhone of this Mac, through ghosthand.dev: the user apps.
+        No lease, so an agent's lease is not interrupted. 404 for any phone that is not one of
+        this Mac's virtual iPhones.
+      parameters:
+        - $ref: '#/components/parameters/Phone'
+      responses:
+        '200':
+          description: User apps
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreApps'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/phones/{phone}/store/open:
+    post:
+      operationId: openStoreApp
+      tags: [Apps]
+      summary: Open an app on a virtual iPhone, for its Store
+      description: For the Store app on a virtual iPhone of this Mac. No lease, like `GET /v1/phones/{phone}/store/apps`.
+      parameters:
+        - $ref: '#/components/parameters/Phone'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreOpenRequest'
+      responses:
+        '200':
+          description: Opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Done'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/phones/{phone}/store/install:
+    post:
+      operationId: installStoreApp
+      tags: [Apps]
+      summary: Install a catalog app on a virtual iPhone, for its Store
+      description: |
+        For the Store app on a virtual iPhone of this Mac. `file` names a catalog file on this
+        daemon's own server; it is downloaded once into this Mac's app cache, kept only if it has
+        `sha256`, then installed. Answers once installed. No lease, like `GET /v1/phones/{phone}/store/apps`.
+      parameters:
+        - $ref: '#/components/parameters/Phone'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreInstallRequest'
+      responses:
+        '200':
+          description: Installed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Done'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/virtual-iphones:
+    post:
+      operationId: createVirtualIPhone
+      tags: [Virtual iPhones]
+      summary: Create a virtual iPhone
+      description: |
+        Starts a create in the daemon: the virtual iPhone runtime, the phone template (the first
+        create on a Mac downloads about 12 GB, resumed where it stopped), a copy of the template,
+        then its first boot. JSON answers at once with its id; `GET /v1/devices` warns with its
+        progress and lists the phone once it is ready (about a minute after the download).
+        With `Accept: text/event-stream` the request follows it to the end; a closed connection
+        stops only the wait. A daemon restart continues it. Needs the virtual iPhone add-on
+        (`subscription-required` otherwise), a Mac with Apple silicon M3 or later and macOS
+        15.2 or later (`unsupported-in-mode`), and free disk (`daemon-busy`).
+      x-holocron:
+        href: /api/create-virtual-iphone
+        metadata:
+          sidebarTitle: Create virtual iPhone
+          title: Create a virtual iPhone on this Mac
+      x-codeSamples:
+        - lang: bash
+          label: CLI
+          source: ghosthand virtual create --name "Test iPhone"
+        - lang: bash
+          label: Socket
+          source: |
+            curl --unix-socket ~/.ghosthand/daemon.sock http://localhost/v1/virtual-iphones \
+              -H 'content-type: application/json' -d '{"name":"Test iPhone"}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVirtualIPhoneRequest'
+      responses:
+        '202':
+          description: Started. JSON answers at once; server-sent events (`Accept text/event-stream`) follow it until it is ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualIPhoneCreate'
+            text/event-stream:
+              schema:
+                type: string
+                description: Events `log` (LogEvent), then `result` (VirtualIPhoneCreate) or `error` (Problem).
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/virtual-iphones/{phone}:
+    delete:
+      operationId: deleteVirtualIPhone
+      tags: [Virtual iPhones]
+      summary: Delete virtual iPhone
+      description: |
+        Stops it and deletes its disk; nothing of it can be restored. Refused while a lease
+        holds it. A create still running is stopped; its template download stays a day for the
+        next create.
+      x-holocron:
+        href: /api/delete-virtual-iphone
+        metadata:
+          sidebarTitle: Delete virtual iPhone
+          title: Delete a virtual iPhone and its data
+      x-codeSamples:
+        - lang: bash
+          label: CLI
+          source: ghosthand virtual delete vm-1a2b3c4d
+        - lang: bash
+          label: Socket
+          source: curl --unix-socket ~/.ghosthand/daemon.sock -X DELETE http://localhost/v1/virtual-iphones/vm-1a2b3c4d
+      parameters:
+        - $ref: '#/components/parameters/Phone'
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/virtual-iphones/{phone}/start:
+    post:
+      operationId: startVirtualIPhone
+      tags: [Virtual iPhones]
+      summary: Start virtual iPhone
+      description: |
+        Boots it unless it runs, and answers once it is ready (about 30 s). An acquire starts it
+        too. Needs the virtual iPhone add-on, like an acquire (`subscription-required` otherwise).
+      x-holocron:
+        href: /api/start-virtual-iphone
+        metadata:
+          sidebarTitle: Start virtual iPhone
+          title: Start a stopped virtual iPhone
+      x-codeSamples:
+        - lang: bash
+          label: CLI
+          source: ghosthand virtual start vm-1a2b3c4d
+        - lang: bash
+          label: Socket
+          source: curl --unix-socket ~/.ghosthand/daemon.sock -X POST http://localhost/v1/virtual-iphones/vm-1a2b3c4d/start
+      parameters:
+        - $ref: '#/components/parameters/Phone'
+      responses:
+        '200':
+          description: Running. JSON by default, server-sent events with `Accept text/event-stream`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+            text/event-stream:
+              schema:
+                type: string
+                description: Events `log` (LogEvent), then `result` (Message) or `error` (Problem).
+        default:
+          $ref: '#/components/responses/Problem'
+  /v1/virtual-iphones/{phone}/stop:
+    post:
+      operationId: stopVirtualIPhone
+      tags: [Virtual iPhones]
+      summary: Stop virtual iPhone
+      description: |
+        A clean shutdown, which frees its memory; its apps and data stay. Refused while a lease
+        holds it. `lock` only pauses it, which is faster to resume.
+      x-holocron:
+        href: /api/stop-virtual-iphone
+        metadata:
+          sidebarTitle: Stop virtual iPhone
+          title: Stop a virtual iPhone to free its memory
+      x-codeSamples:
+        - lang: bash
+          label: CLI
+          source: ghosthand virtual stop vm-1a2b3c4d
+        - lang: bash
+          label: Socket
+          source: curl --unix-socket ~/.ghosthand/daemon.sock -X POST http://localhost/v1/virtual-iphones/vm-1a2b3c4d/stop
+      parameters:
+        - $ref: '#/components/parameters/Phone'
+      responses:
+        '200':
+          description: Stopped
           content:
             application/json:
               schema:
@@ -2442,7 +2658,7 @@ components:
       name: phone
       in: path
       required: true
-      description: '`id` (USB UDID) from `GET /v1/phones`.'
+      description: '`id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it).'
       schema:
         type: string
         minLength: 1
@@ -2889,6 +3105,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PhoneStatus'
+        virtual:
+          $ref: '#/components/schemas/VirtualIPhones'
         remotePhones:
           type: array
           description: |
@@ -3714,6 +3932,123 @@ components:
           items:
             type: string
           description: File names from `GET photos`, e.g. IMG_0004.PNG
+    StoreApps:
+      type: object
+      additionalProperties: false
+      required: [apps]
+      properties:
+        apps:
+          type: array
+          items:
+            $ref: '#/components/schemas/App'
+    StoreOpenRequest:
+      type: object
+      additionalProperties: false
+      required: [bundleId]
+      properties:
+        bundleId:
+          type: string
+    StoreInstallRequest:
+      type: object
+      additionalProperties: false
+      required: [file, sha256, bundleId, name]
+      properties:
+        file:
+          type: string
+          description: Catalog file name, `<appStoreId>-<32 hex>.ipa`
+        sha256:
+          type: string
+          description: Lowercase hex SHA-256 of the file
+        bundleId:
+          type: string
+        name:
+          type: string
+    CreateVirtualIPhoneRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Shown in lists and on ghosthand.dev. Default `Virtual iPhone <n>`.
+    VirtualIPhoneCreate:
+      type: object
+      required: [id, name, stage, detail]
+      description: A virtual iPhone being created, or the last create that failed.
+      properties:
+        id:
+          type: string
+          description: Its phone id, as `acquire -d` takes it
+        name:
+          type: string
+        stage:
+          type: string
+          enum: [runtime, template, clone, boot, ready, failed]
+          description: |
+            `runtime`: downloading the VM runtime (about 65 MB). `template`: downloading or checking
+            the template. `clone`: making its disk. `boot`: its first boot. `ready`: done.
+            `failed`: see `error`; a new create resumes the template download.
+        progress:
+          type: number
+          description: 0 to 1 within the stage, when known
+        detail:
+          type: string
+          description: One line for people, e.g. `downloading 4.1 of 11.5 GB`
+        error:
+          type: string
+        notice:
+          type: string
+          description: Only in the answer of a create. A note on the add-on for the user, e.g. when its free trial ends.
+    VirtualIPhones:
+      type: object
+      required: [templateReady, downloadBytes, diskBytes, defaultName, creates, runtime, template]
+      description: Virtual iPhones on this Mac, for the control plane's Create sheet.
+      properties:
+        unsupported:
+          type: string
+          description: Why this Mac cannot run virtual iPhones. Absent when it can.
+        runtime:
+          type: object
+          required: [file, sha256]
+          description: The runtime this daemon runs virtual iPhones on, from `GET /api/cli/virtual-runtimes/<file>` on ghosthand.dev.
+          properties:
+            file:
+              type: string
+            sha256:
+              type: string
+        template:
+          type: object
+          required: [id, manifestSha256]
+          description: The phone template new virtual iPhones start from; its manifest is `GET /api/cli/virtual-templates/<id>` on ghosthand.dev.
+          properties:
+            id:
+              type: string
+            manifestSha256:
+              type: string
+        templateReady:
+          type: boolean
+          description: True when the template is on this Mac, so a create downloads nothing
+        downloadBytes:
+          type: integer
+          format: int64
+          description: What the first create downloads
+        diskBytes:
+          type: integer
+          format: int64
+          description: Disk the template takes; each phone then grows as it is used
+        freeBytes:
+          type: integer
+          format: int64
+        defaultName:
+          type: string
+          description: The name a create without one gets, e.g. `Virtual iPhone 3`
+        creates:
+          type: array
+          items:
+            $ref: '#/components/schemas/VirtualIPhoneCreate'
+    Done:
+      type: object
+      additionalProperties: false
+      properties: {}
     App:
       type: object
       additionalProperties: false

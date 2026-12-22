@@ -1,5 +1,5 @@
-// /admin/invites: who may rent a cloud iPhone while CLOUD_PHONE_SALES is `invite`, and who left an
-// email to hear when access opens (cloud/access.ts). CLOUD_ADMINS only.
+// /admin/invites: who may rent a cloud iPhone while CLOUD_PHONE_SALES is `invite`, and who is on
+// the waitlist (cloud/access.ts). CLOUD_ADMINS only.
 
 import type { ReactNode } from 'react'
 import { Head, Link, router } from 'spiceflow/react'
@@ -42,9 +42,9 @@ export function InvitesPage({ sales, requested, invited, invite, removeInvite }:
           <InviteForm action={invite} />
         </div>
 
-        <People title='Waiting to hear' empty='Nobody left an email yet.'>
+        <People title='Waitlist' empty='Nobody joined yet.'>
           {requested.map(({ email, requestedAt }) => (
-            <Person key={email} email={email} detail={requestedAt ? `Asked ${formatDay(requestedAt)}` : null}>
+            <Person key={email} email={email} detail={requestedAt ? `Joined ${formatDay(requestedAt)}` : null}>
               <form action={invite}>
                 <input type='hidden' name='email' value={email} />
                 <button type='submit' className='h-8 cursor-pointer rounded-md border border-border px-3 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'>Invite</button>

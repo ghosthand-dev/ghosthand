@@ -128,7 +128,7 @@ test('a cloud iPhone works like a Mac\'s iPhone through REST and MCP, and org B 
   const acquired = { status: streamed.status, body: JSON.parse(/^event: result\ndata: (.*)$/m.exec(await streamed.text())?.[1] ?? 'null') as Record<string, unknown> }
   expect(acquired.status).toBe(201)
   expect({ ...acquired.body, expiresAt: typeof acquired.body.expiresAt }).toEqual({
-    id: 'cloud:1', device: a.phoneId, deviceName: 'Cloud iPhone 1', label: 'ses_a', reason: 'cloud test', idleTimeoutSeconds: 600, expiresAt: 'string',
+    id: 'cloud:1', device: a.phoneId, deviceName: 'Cloud iPhone 1', label: 'ses_a', reason: 'cloud test', idleTimeoutSeconds: 600, expiresAt: 'string', notice: expect.stringContaining('This is a cloud iPhone'),
   })
   const lease = acquired.body.id as string
   // Its sound plays nowhere: mute is true already, unmute cannot be.

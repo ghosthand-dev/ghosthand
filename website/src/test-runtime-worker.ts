@@ -9,7 +9,7 @@ import { uploadsApp } from './uploads.ts'
 import { runAction } from 'spiceflow/testing'
 import { signOutMac } from './actions.tsx'
 
-import { canRentCloudPhone, cloudEmail, inviteToCloud, listCloudAccess, removeCloudInvite, requestCloudAccess } from './cloud/access.ts'
+import { canRentCloudPhone, cloudEmail, inviteToCloud, joinCloudWaitlist, listCloudAccess, removeCloudInvite } from './cloud/access.ts'
 import { cloudAdminApp } from './cloud/admin.ts'
 import { runFleetCron } from './cloud/fleet.ts'
 import { authorizePhone, ensurePhoneStore, phoneStoreAppRoutes } from './cloud/phone-store.ts'
@@ -87,7 +87,7 @@ export default {
     }
     if (url.pathname === '/__test/cloud-access') {
       const email = cloudEmail.parse(url.searchParams.get('email'))
-      const change = { ask: requestCloudAccess, invite: inviteToCloud, remove: removeCloudInvite }[url.searchParams.get('do')!]!
+      const change = { join: joinCloudWaitlist, invite: inviteToCloud, remove: removeCloudInvite }[url.searchParams.get('do')!]!
       await change(email)
       const { requested, invited } = await listCloudAccess()
       return Response.json({ requested: requested.map((row) => row.email), invited: invited.map((row) => row.email) })

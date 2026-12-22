@@ -212,13 +212,13 @@ test('accounts without an invite cannot rent, and USB accounts do not require cl
 test('an invited email can rent cloud iPhones, and only with a verified email', async () => {
   const { user, session } = await newAccount()
   const mayRent = async () => (await (await runtime.worker.fetch('/__test/cloud-sales', { headers: { authorization: `Bearer ${session.token}` } })).json() as { open: boolean }).open
-  const access = async (action: 'ask' | 'invite' | 'remove', email: string) =>
+  const access = async (action: 'join' | 'invite' | 'remove', email: string) =>
     (await runtime.worker.fetch(`/__test/cloud-access?do=${action}&email=${encodeURIComponent(email)}`)).json()
   const email = `invited-${crypto.randomUUID()}@example.com`
   // The account keeps the case of its sign-in; the invite is matched without it.
   await runtime.sql('UPDATE "user" SET email = $2, email_verified = true WHERE id = $1', [user.id, email.replace('invited', 'Invited')])
 
-  expect(await access('ask', email)).toEqual({ requested: [email], invited: [] })
+  expect(await access('join', email)).toEqual({ requested: [email], invited: [] })
   expect(await mayRent()).toBe(false)
   expect(await access('invite', email.toUpperCase())).toEqual({ requested: [], invited: [email] })
   expect(await mayRent()).toBe(true)

@@ -394,7 +394,7 @@ export function DashboardPage({
               </a>
               <span className='text-xs text-muted-foreground'>Cancel anytime. A canceled phone keeps its apps and data.</span>
             </div>
-          ) : <p className='text-sm text-muted-foreground'>New rentals are invitation only. Your phones and their billing stay available.</p>}
+          ) : <p className='text-sm text-muted-foreground'>New cloud iPhones have a waitlist. Your phones and their billing stay available.</p>}
         </Section>
       ) : null}
 

@@ -13,8 +13,8 @@
 //   /dashboard/devices  every iPhone of the account, the selected one live (devices-page.tsx)
 //   /admin/fleet       cloud fleet for CLOUD_ADMINS (cloud/admin.ts loadFleetView), 404 for others
 //   /admin/invites     who may rent cloud iPhones (cloud/access.ts), CLOUD_ADMINS only
-//   /cloud-phones      "invitation only", with the form to hear when access opens
-//   /api/cloud-notice  saves an email from that form
+//   /cloud-phones      the waitlist of cloud iPhones
+//   /api/cloud-waitlist  saves an email on it
 //   /cloud-phones/new  Checkout for a cloud iPhone, renew (?phone=) or its portal
 //   /pricing /privacy /terms /support   301 to their /docs/* pages
 //   /mcp               remote MCP, OAuth; routed to the user's Macs (tunnel.ts, before spiceflow)
@@ -34,7 +34,7 @@ import { isPreviewPath, routePreviewRequest } from './preview.ts'
 import { cliApp } from './cli-api.ts'
 import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
-import { canRentCloudPhone, cloudEmail, listCloudAccess, requestCloudAccess } from './cloud/access.ts'
+import { canRentCloudPhone, cloudEmail, joinCloudWaitlist, listCloudAccess } from './cloud/access.ts'
 import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
 import { getCloudPhones, runFleetCron } from './cloud/fleet.ts'
 import { listDevices as listCloudDevices } from './cloud/api.ts'
@@ -411,38 +411,35 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
     throw redirect(url)
   })
 
-  // Where /cloud-phones/new sends a user without an invite.
+  // The Mac app links here, and /cloud-phones/new sends a user who may not rent.
   .page('/cloud-phones', async ({ request }) => {
     const session = await getSession(request)
     if (session && await canRentCloudPhone(session.userId)) throw redirect('/dashboard')
     const { AuthShell } = await import('./components/account-pages.tsx')
-    const { CloudNoticeForm } = await import('./components/cloud-notice-form.tsx')
+    const { WaitlistForm } = await import('./components/waitlist-form.tsx')
     return (
       <AuthShell
-        title='Invitation only'
-        description={<>
-          Cloud iPhones are not open to everyone yet.{session ? <> <span className='text-foreground'>{session.user.email}</span> has no invite.</> : null}{' '}
-          Leave your email to hear when access opens.
-        </>}
+        title='Join the waitlist'
+        description='Cloud iPhones run real iOS in our cloud, with no Mac. Leave your email and we write to you when access opens.'
       >
-        <CloudNoticeForm defaultEmail={session?.user.email} />
+        <WaitlistForm defaultEmail={session?.user.email} />
         <Link href='/' className='text-sm text-muted-foreground hover:text-foreground'>Use your own iPhones today</Link>
       </AuthShell>
     )
   })
 
-  // The "Notify me" form. Public: the answer never says if the email is known or invited.
+  // The waitlist form. Public: the answer never says if the email is known or invited.
   .route({
     method: 'POST',
-    path: '/api/cloud-notice',
+    path: '/api/cloud-waitlist',
     detail: { hide: true },
     request: z.object({ email: cloudEmail }),
     handler: async ({ request }) => {
       const { email } = await request.json()
-      const { success } = await env.NOTICE_LIMITER.limit({ key: request.headers.get('cf-connecting-ip') ?? 'local' })
+      const { success } = await env.WAITLIST_LIMITER.limit({ key: request.headers.get('cf-connecting-ip') ?? 'local' })
       if (!success) throw json({ message: 'too many tries: wait a minute' }, { status: 429 })
-      await requestCloudAccess(email)
-      trackEvent('cloud_notice_requested', {})
+      await joinCloudWaitlist(email)
+      trackEvent('cloud_waitlist_joined', {})
       return { ok: true }
     },
   })

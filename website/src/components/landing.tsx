@@ -15,15 +15,14 @@
 // Copy rules: prices come from lib/billing.ts. The page is first about the user's own iPhones on
 // their Macs. "Virtual iPhone" is the only name for the ones that run on the user's Mac: say
 // nothing about how they run. Cloud iPhones are real iOS in the cloud: say nothing about how they
-// are hosted, and that they are by invitation (CLOUD_PHONE_SALES, read at build time: the page is
-// prerendered). Never promise when access opens, or that an app accepts the VPN.
+// are hosted. Here they are always a waitlist, whatever CLOUD_PHONE_SALES says, with no link to
+// Checkout. Never promise a position or a date, or that an app accepts the VPN.
 
 import type { ReactNode } from 'react'
-import { env } from 'cloudflare:workers'
 import { Link } from 'spiceflow/react'
 import { CLOUD_PHONE_PRICE, FREE_TASKS_PER_MONTH, PRO_PRICE_PER_MAC, VIRTUAL_IPHONE_PRICE_PER_MAC, VIRTUAL_IPHONE_TRIAL_DAYS } from '../lib/billing.ts'
 import { cn } from '../lib/utils.ts'
-import { CloudNoticeForm } from './cloud-notice-form.tsx'
+import { WaitlistForm } from './waitlist-form.tsx'
 import { AsciiField, SetupPromptButton, VideoPlayback } from './landing-client.tsx'
 import { Icon, Logo } from './icon.tsx'
 import type { IconName, LogoName } from './icons.ts'
@@ -524,7 +523,7 @@ function ProductTile({ id, title, badge, body, facts, link, visual, flip }: { id
   )
 }
 
-function Products({ cloudOpen }: { cloudOpen: boolean }) {
+function Products() {
   return (
     <section id='phones' className='flex scroll-mt-28 flex-col gap-5 pt-20 min-[64rem]:pt-24'>
       <h2 className='sr-only'>Three kinds of iPhone, and the tools for them</h2>
@@ -559,7 +558,7 @@ function Products({ cloudOpen }: { cloudOpen: boolean }) {
         id='cloud'
         flip
         title='Cloud iPhones'
-        badge={cloudOpen ? undefined : INVITATION_ONLY}
+        badge={WAITLIST}
         body='Real iOS in our cloud, reserved for you. No Mac, no cable.'
         facts={[
           ['You need', 'Only your agent'],
@@ -567,7 +566,7 @@ function Products({ cloudOpen }: { cloudOpen: boolean }) {
           ['Apps and data', 'Kept between sessions'],
           ['Price', `$${CLOUD_PHONE_PRICE} per iPhone per month`],
         ]}
-        link={<ArrowLink href='#pricing'>{cloudOpen ? 'See pricing' : 'Hear when access opens'}</ArrowLink>}
+        link={<ArrowLink href='#cloud-pricing'>Join the waitlist</ArrowLink>}
         visual={<CloudVisual />}
       />
       <ProductTile
@@ -800,7 +799,7 @@ const FREE_PLAN = ['Every core feature', 'CLI, MCP and HTTP API', `${FREE_TASKS_
 const PRO_PLAN = ['Unlimited iPhones per Mac', 'Unlimited phone tasks', 'Daemon source access']
 const VIRTUAL_PLAN = ['iPhones that run on your Mac', 'Add-on for Free or Pro', 'Needs a Mac with M3 or later']
 const CLOUD_PLAN = ['Real iOS, reserved for you', 'No Mac needed', 'Mullvad VPN included']
-const INVITATION_ONLY = 'Invitation only'
+const WAITLIST = 'Waitlist'
 
 function PlanList({ items }: { items: string[] }) {
   return (
@@ -816,9 +815,9 @@ function PlanList({ items }: { items: string[] }) {
 }
 
 /** One cell of the pricing grid: name, price for `per`, what it includes, then its call at the bottom. */
-function Plan({ name, badge, price, period = 'per month', per, items, children }: { name: string; badge?: string; price: number; period?: string; per: string; items: string[]; children: ReactNode }) {
+function Plan({ id, name, badge, price, period = 'per month', per, items, children }: { id?: string; name: string; badge?: string; price: number; period?: string; per: string; items: string[]; children: ReactNode }) {
   return (
-    <div className='flex min-w-0 flex-col gap-8 bg-background p-7 sm:p-8'>
+    <div id={id} className='flex min-w-0 scroll-mt-28 flex-col gap-8 bg-background p-7 sm:p-8'>
       <div className='flex min-h-6 items-center gap-2.5'>
         <h3 className='text-[15px] leading-6 font-medium text-foreground'>{name}</h3>
         {badge ? <Badge>{badge}</Badge> : null}
@@ -843,7 +842,7 @@ function PlanNote({ children }: { children: ReactNode }) {
 
 const TEXT_LINK = 'text-foreground/85 underline decoration-white/25 underline-offset-4 hover:decoration-white/70'
 
-function Pricing({ cloudOpen }: { cloudOpen: boolean }) {
+function Pricing() {
   return (
     <section id='pricing' className='grid scroll-mt-28 gap-10 pt-28 min-[64rem]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[64rem]:pt-36'>
       <div className='flex flex-col gap-5 self-start min-[64rem]:sticky min-[64rem]:top-28'>
@@ -867,18 +866,9 @@ function Pricing({ cloudOpen }: { cloudOpen: boolean }) {
           <ButtonLink href='/virtual-iphones/subscribe' plain variant='secondary'>Start the free trial</ButtonLink>
           <PlanNote>Card needed. Cancel within {VIRTUAL_IPHONE_TRIAL_DAYS} days and pay nothing.</PlanNote>
         </Plan>
-        <Plan name='Cloud iPhones' badge={cloudOpen ? undefined : INVITATION_ONLY} price={CLOUD_PHONE_PRICE} per='Per iPhone' items={CLOUD_PLAN}>
-          {cloudOpen ? (
-            <>
-              <ButtonLink href='/cloud-phones/new' plain variant='secondary'>Rent a cloud iPhone</ButtonLink>
-              <PlanNote>Each iPhone is its own subscription.</PlanNote>
-            </>
-          ) : (
-            <>
-              <CloudNoticeForm />
-              <PlanNote>We email you when access opens. Invited? <a href='/cloud-phones/new' className={TEXT_LINK}>Rent a cloud iPhone</a></PlanNote>
-            </>
-          )}
+        <Plan id='cloud-pricing' name='Cloud iPhones' badge={WAITLIST} price={CLOUD_PHONE_PRICE} per='Per iPhone' items={CLOUD_PLAN}>
+          <WaitlistForm />
+          <PlanNote>No card needed. We email you when access opens.</PlanNote>
         </Plan>
       </div>
     </section>
@@ -896,7 +886,7 @@ const FAQ = [
   },
   {
     q: 'How do I get a cloud iPhone?',
-    a: 'Cloud iPhones are by invitation for now. Leave your email under Pricing and we write to you when access opens. An invited account rents one from the dashboard.',
+    a: 'Join the waitlist: leave your email under Pricing. We write to you when access opens. No card needed.',
   },
   {
     q: 'How does a cloud iPhone connect to the internet?',
@@ -956,17 +946,14 @@ function Cta() {
 }
 
 export function LandingPage() {
-  // Public sales only: the page is prerendered, so it cannot know who is invited.
-  const sales: string = env.CLOUD_PHONE_SALES
-  const cloudOpen = sales === 'open'
   return (
     <div className='landing not-prose mx-auto flex w-full flex-col text-foreground lg:max-w-(--grid-max-width)'>
       <Hero />
-      <Products cloudOpen={cloudOpen} />
+      <Products />
       <Features />
       <Runs />
       <Details />
-      <Pricing cloudOpen={cloudOpen} />
+      <Pricing />
       <Faq />
       <Cta />
     </div>

@@ -11,6 +11,7 @@ import { readBounded } from '../lib/read-bounded.ts'
 import type { McpToolArgs, McpToolName } from '../generated/mcp-tools.ts'
 import {
   CLOUD_NAME,
+  CLOUD_LEASE_NOTICE,
   CLOUD_SLUG,
   deletePhotos,
   listPhotos,
@@ -342,7 +343,7 @@ async function acquireTool(ctx: Ctx, args: { reason: string; device?: string; la
   const lease = await acquire(ctx, args)
   if (lease instanceof Error) return lease
   const replaced = lease.replaced ? `took the iPhone from ${describeLease(lease.replaced)}\n` : ''
-  return [text(`${replaced}lease ${lease.id} on ${lease.deviceName} (${lease.phoneId}); it ends after ${lease.idleTimeoutS}s without a call. Pass lease "${lease.id}" to every tool; call release when done.`)]
+  return [text(`${replaced}lease ${lease.id} on ${lease.deviceName} (${lease.phoneId}); it ends after ${lease.idleTimeoutS}s without a call. Pass lease "${lease.id}" to every tool; call release when done.\n${CLOUD_LEASE_NOTICE}`)]
 }
 
 type TapArgs = McpToolArgs['hold'] & { count?: number; intervalMs?: number }

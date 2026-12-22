@@ -484,14 +484,14 @@ export const cloudLease = p.pgTable('cloud_lease', {
 ])
 
 /**
- * Who may rent a cloud iPhone while CLOUD_PHONE_SALES is `invite`, and who asked to be told when
- * it opens: one row per email, so inviting a person who asked is one update. Read by
+ * Who may rent a cloud iPhone while CLOUD_PHONE_SALES is `invite`, and who is on the waitlist:
+ * one row per email, so inviting a person who waits is one update. Read by
  * canRentCloudPhone (website/src/cloud/access.ts), managed on /admin/invites.
  */
 export const cloudAccess = p.pgTable('cloud_access', {
   /** Lower case. An email, not a user: people are invited before they sign up. */
   email: p.text('email').primaryKey(),
-  /** Left their email to be told when access opens. Null: invited without asking. */
+  /** Joined the waitlist. Null: invited without joining it. */
   requestedAt: timestamp('requested_at'),
   /** Null: not invited. */
   invitedAt: timestamp('invited_at'),

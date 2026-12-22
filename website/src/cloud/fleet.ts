@@ -25,6 +25,7 @@ import { getDb } from '../db.ts'
 import { CLOUD_PHONE_ALLOWED_STATUSES, isCloudPhoneAllowed } from '../lib/billing.ts'
 import { captureException, trackEvent } from '../telemetry.ts'
 import type { FleetLeaseRow, FleetRows } from './admin-view.ts'
+import { cloudSales } from './sales.ts'
 import { DEFAULT_START_WAIT_S, HOST_ONLINE_MS, bootExit, place, reconcile, type PhoneState, type Placement } from './scheduler.ts'
 
 const SECOND_MS = 1_000
@@ -40,7 +41,7 @@ const HTTP_CONFLICT = 409
 const RECENT_LEASES = 30
 
 const HOST_OFFLINE_DETAIL = 'the machine that holds this cloud iPhone is offline right now. A cloud iPhone never moves to another machine: tell the user to try again later.'
-const PHONE_LOST_DETAIL = 'the machine of this cloud iPhone no longer has it: its data is lost and cannot be restored. Tell the user to rent a new cloud iPhone on https://ghosthand.dev/dashboard and sign in to its apps again.'
+const phoneLostDetail = () => `the machine of this cloud iPhone no longer has it: its data is lost and cannot be restored. Tell the user to ${cloudSales() === 'closed' ? 'contact support' : 'rent a new cloud iPhone on https://ghosthand.dev/dashboard and sign in to its apps again'}.`
 
 /** Who holds a phone, like the daemon's LeaseInfo. Never the lease number. */
 export type LeaseInfo = { label?: string; reason: string; acquiredAt: number; lastUsedAt: number; lastCommand?: string; expiresAt: number }
@@ -155,7 +156,7 @@ export async function acquire(input: AcquireInput & { signal: AbortSignal }): Pr
     const pushed = advance(input.phoneId)
     waitUntil(pushed)
     const progress = await untilDeadline(pushed, deadline)
-    if (progress?.lost) return { ok: false, code: 'no-device', detail: PHONE_LOST_DETAIL }
+    if (progress?.lost) return { ok: false, code: 'no-device', detail: phoneLostDetail() }
     hostError = progress?.error ?? hostError
     const decision = await decide({ ...input, hostAnswered: progress?.answered ?? false })
     if (decision.kind === 'lease') {

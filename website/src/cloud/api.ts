@@ -29,6 +29,7 @@ import { captureException, startSpan } from '../telemetry.ts'
 import { acquire as acquireLease, hostAt, leaseRestarting, listPhones, release as releaseLease, requestPower, useLease, type FleetPhone, type LeaseInfo, type LeaseTarget, type LeaseView } from './fleet.ts'
 import { DEFAULT_IDLE_TIMEOUT_S } from './scheduler.ts'
 import { ensurePhoneStore } from './phone-store.ts'
+import { cloudSales } from './sales.ts'
 import { CloudProblem, checkWaitText, finishTask, hasText, ocrScreen, pickText, screenSpace, scrollStrokes, templateInfo, type Direction, type Point, type WaitText } from './core.ts'
 
 type Schemas = components['schemas']
@@ -84,7 +85,7 @@ export async function listDevices(ctx: Ctx): Promise<CloudDevice[]> {
 
 /** `device`: a phone id, a name, or `default` (the only one). Like the daemon's device lookup. */
 export function pickDevice({ devices, device }: { devices: CloudDevice[]; device?: string }): CloudDevice | CloudProblem {
-  if (!devices.length) return new CloudProblem('no-device', 'this account has no cloud iPhone. Rent one on https://ghosthand.dev/dashboard.')
+  if (!devices.length) return new CloudProblem('no-device', `this account has no cloud iPhone. ${cloudSales() === 'closed' ? 'Call list for its iPhones' : 'Rent one on https://ghosthand.dev/dashboard'}.`)
   if (!device || device === 'default') {
     if (devices.length === 1) return devices[0]!
     return new CloudProblem('multiple-devices', `this account has ${devices.length} cloud iPhones: pass device (one of: ${devices.map((d) => `${d.phoneId} "${d.name}"`).join(', ')})`)
@@ -113,6 +114,10 @@ export async function acquire(ctx: Ctx, input: AcquireInput): Promise<CloudLease
   const { n, ...lease } = result.lease
   return { ...lease, id: leaseId(n), deviceName: device.name }
 }
+
+/** For the agent, at acquire. The CLI help and the tool descriptions do not name cloud iPhones
+ *  while they are not on sale, but describe virtual iPhones, which work the same. */
+export const CLOUD_LEASE_NOTICE = 'This is a cloud iPhone. Files, photos, recording and apps work as the help says for virtual iPhones. shutdown ends the lease; acquire starts the iPhone again.'
 
 export async function release(ctx: Ctx, lease: string): Promise<string | CloudProblem> {
   const n = parseLease(lease)
@@ -1034,6 +1039,7 @@ function leaseSchema(lease: CloudLease): Schemas['Lease'] {
   return {
     id: lease.id, device: lease.phoneId, deviceName: lease.deviceName, ...(lease.label ? { label: lease.label } : {}), reason: lease.reason,
     idleTimeoutSeconds: lease.idleTimeoutS, expiresAt: iso(lease.expiresAt), ...(lease.replaced ? { replaced: leaseInfoSchema(lease.replaced) } : {}),
+    notice: CLOUD_LEASE_NOTICE,
   }
 }
 

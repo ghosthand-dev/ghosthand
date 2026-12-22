@@ -78,7 +78,7 @@ export function runApp(args: string[]): Promise<number> {
 export function requireMac(command: string): void {
   if (isLocal()) return
   if (command === 'setup' || command === 'setup status') {
-    throw new UserError('setup connects an iPhone over USB to a Mac and runs only there. On this computer: `ghosthand account login` signs in, then `ghosthand list` shows your cloud iPhones and the iPhones of your Macs')
+    throw new UserError('setup connects an iPhone over USB to a Mac and runs only there. On this computer: `ghosthand account login` signs in, then `ghosthand list` shows the iPhones of your Macs')
   }
   throw new UserError(`\`ghosthand ${command}\` manages a Mac with Ghosthand.app and runs only there. From this computer, use the commands that take a lease, or the remote MCP ${MCP_URL} (${MCP_DOCS_URL})`)
 }
@@ -245,7 +245,7 @@ export async function serverFetch({ path: route, method = 'GET', body, auth = tr
 export function leaseId(): string {
   const lease = process.env.GHOSTHAND_LEASE
   if (lease) return lease
-  throw new UserError('this command needs a lease (-l <id>), so two agents never use the same iPhone at once. Run `ghosthand acquire --reason "<your task>"`, which prints an id like studio:42 or cloud:3, then pass -l <id> to this and every other command. Pass it explicitly: tool-call environments may not keep exported variables')
+  throw new UserError('this command needs a lease (-l <id>), so two agents never use the same iPhone at once. Run `ghosthand acquire --reason "<your task>"`, which prints an id like studio:42, then pass -l <id> to this and every other command. Pass it explicitly: tool-call environments may not keep exported variables')
 }
 
 /** The lease and the client that reaches its iPhone: the local daemon, or its Mac through the server. */
@@ -253,7 +253,7 @@ export async function leaseClient(): Promise<{ client: Client; lease: string }> 
   const lease = leaseId()
   if (isLocal()) return { client: await localClient(), lease }
   const mac = /^([a-z0-9-]+):\d+$/.exec(lease)?.[1]
-  if (!mac) throw new UserError(`lease ${lease} has no Mac: pass it exactly as acquire printed it, e.g. cloud:3 or studio:42`)
+  if (!mac) throw new UserError(`lease ${lease} has no Mac: pass it exactly as acquire printed it, e.g. studio:42`)
   return { client: remoteClient(mac), lease }
 }
 

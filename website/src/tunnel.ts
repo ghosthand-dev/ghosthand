@@ -166,9 +166,11 @@ async function handleApiRequest(request: Request): Promise<Response> {
   }
   const org = await getPersonalOrg(userId)
   const url = new URL(request.url)
-  const cloudPath = url.pathname.match(/^\/macs\/cloud(\/v1\/.*)$/)?.[1]
+  const cloud = await hasCloudPhones(org)
+  // Without cloud iPhones, `/macs/cloud/...` is an unknown Mac like any other: the hub answers it.
+  const cloudPath = cloud ? url.pathname.match(/^\/macs\/cloud(\/v1\/.*)$/)?.[1] : undefined
   if (cloudPath) return cloudApi({ orgId: org.orgId, request, path: cloudPath + url.search })
-  return getHub(org.orgId).fetch(new Request(request, { headers: hubHeaders({ source: request.headers, cloud: await hasCloudPhones(org) }) }))
+  return getHub(org.orgId).fetch(new Request(request, { headers: hubHeaders({ source: request.headers, cloud }) }))
 }
 
 /** Paid at least once: pending phones (no subscription yet) are not shown. */

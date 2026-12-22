@@ -166,7 +166,7 @@ test('the CLI signs in without the Mac app and drives a cloud iPhone', async () 
   expect(await run('tap', '-l', '1', '10', '10')).toMatchInlineSnapshot(`
     {
       "code": 1,
-      "stderr": "error: lease 1 has no Mac: pass it exactly as acquire printed it, e.g. cloud:3 or studio:42",
+      "stderr": "error: lease 1 has no Mac: pass it exactly as acquire printed it, e.g. studio:42",
       "stdout": "",
     }
   `)

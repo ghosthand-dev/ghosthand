@@ -1,9 +1,10 @@
 // ghosthand.dev landing page (index.mdx renders it in holocron's custom mode, so the navbar and
 // footer are holocron's). The look follows cursor.com and linear.app: section openers that are a
 // claim plus its gray explanation, hairline borders instead of filled cards, small radii and few
-// loops. The three product tiles are the soft part: large radii, light, mist and drawn cables. The hero picture is a real-time 3D scene (HeroScene, hero-scene.ts). Dark only and
-// neutral: the violet primary is for the main buttons, the shader field (AsciiField) behind the
-// hero text and the closing call, and the light of the hero scene. Everything else is gray.
+// loops. The two product tiles are the soft part: large radii, light and drawn cables.
+// The hero is text on the shader field (AsciiField), with no picture. Dark only and neutral: the
+// violet primary is for the main buttons and the shader field behind the hero text and the
+// closing call. Everything else is gray.
 //
 // Breakpoints: use min-[64rem]: here, never lg:. Holocron sets lg in px, which Tailwind sorts before
 // the rem breakpoints, so an sm: class on the same property would win over lg:.
@@ -11,24 +12,18 @@
 // Phones in the cards are HTML, not recordings: Phone is an iPhone frame and its screens are sized
 // in em, so they scale with the frame.
 //
-// Copy rules: prices come from lib/billing.ts. Cloud iPhones are presented as real iOS in the
-// cloud; say nothing about how they are hosted. Claim only what both kinds of phone can do, or
-// name the kind (files, photos and recording are for your own iPhones).
+// Copy rules: prices come from lib/billing.ts. Cloud iPhones are hidden while they are not ready
+// for everyone: the page is only about the user's own iPhones on their Macs.
 
 import type { ReactNode } from 'react'
-import { env } from 'cloudflare:workers'
 import { Link } from 'spiceflow/react'
-import { CLOUD_PHONE_PRICE, FREE_TASKS_PER_MONTH, MAX_PAID_MACS, PRO_PRICE_PER_MAC } from '../lib/billing.ts'
+import { FREE_TASKS_PER_MONTH, PRO_PRICE_PER_MAC } from '../lib/billing.ts'
 import { cn } from '../lib/utils.ts'
-import { AsciiField, HeroScene, PriceSlider, SetupPromptButton } from './landing-client.tsx'
-import { Icon } from './icon.tsx'
-import type { IconName } from './icons.ts'
+import { AsciiField, SetupPromptButton, VideoPlayback } from './landing-client.tsx'
+import { Icon, Logo } from './icon.tsx'
+import type { IconName, LogoName } from './icons.ts'
 
 const MCP_URL = 'https://ghosthand.dev/mcp'
-const CLOUD_ACCESS_EMAIL = 'tommy@ghosthand.dev'
-/** Slider limits. Past them the page says to write to us (cloud) or to pick the number in Checkout (Pro). */
-const MAX_SLIDER_MACS = 10
-const MAX_SLIDER_CLOUD_PHONES = 20
 
 const BUTTON = {
   primary: 'bg-primary text-primary-foreground hover:opacity-90',
@@ -195,20 +190,47 @@ function LockScreen({ wallpaper }: { wallpaper: Wallpaper }) {
   )
 }
 
-const AGENTS = ['Claude Code', 'Codex', 'Cursor', 'OpenCode', 'Grok', 'ChatGPT', 'Any MCP client']
+// The agents people use most (JetBrains survey 2026, GitHub stars), then MCP for every other client.
+const AGENTS: { name: string; logo: LogoName }[] = [
+  { name: 'Claude Code', logo: 'claude' },
+  { name: 'Codex', logo: 'codex' },
+  { name: 'Cursor', logo: 'cursor' },
+  { name: 'GitHub Copilot', logo: 'copilot' },
+  { name: 'OpenCode', logo: 'opencode' },
+  { name: 'Gemini CLI', logo: 'gemini' },
+  { name: 'Cline', logo: 'cline' },
+  { name: 'Devin', logo: 'devin' },
+  { name: 'Amp', logo: 'amp' },
+  { name: 'Grok', logo: 'grok' },
+  { name: 'ChatGPT', logo: 'openai' },
+  { name: 'MCP', logo: 'mcp' },
+]
 
+/** The agents it works with, as a logo marquee. The track holds the list twice and moves left by
+ *  one list, so the loop has no seam. Screen readers get the first list only. */
 function Agents() {
   return (
-    <div className='flex flex-col items-center gap-x-10 gap-y-4 pt-10 min-[64rem]:flex-row min-[64rem]:justify-between'>
-      <span className='text-[14px] leading-6 text-muted-foreground'>Works with</span>
-      <ul className='m-0 flex list-none flex-wrap justify-center gap-x-8 gap-y-2 p-0 text-[15px] leading-6 font-medium text-foreground/70'>
-        {AGENTS.map((agent) => <li key={agent}>{agent}</li>)}
-      </ul>
+    <div className='flex flex-col items-center gap-7'>
+      <span className='text-[14px] leading-6 text-muted-foreground'>Works with the agent you already use</span>
+      <div className='gh-marquee w-full overflow-hidden'>
+        <div className='gh-marquee-track flex w-max'>
+          {[false, true].map((copy) => (
+            <ul key={String(copy)} aria-hidden={copy || undefined} className='gh-marquee-list m-0 flex shrink-0 list-none items-center gap-10 p-0 pr-10 sm:gap-14 sm:pr-14'>
+              {AGENTS.map((agent) => (
+                <li key={agent.name} className='flex items-center gap-3 text-[16px] leading-7 font-medium tracking-[-0.01em] whitespace-nowrap text-white/55 sm:text-[18px] transition-colors hover:text-white'>
+                  <Logo name={agent.logo} size={22} />
+                  {agent.name}
+                </li>
+              ))}
+            </ul>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
 
-function Hero({ cloudOpen }: { cloudOpen: boolean }) {
+function Hero() {
   return (
     <section className='flex flex-col'>
       {/* The shader field is the background of the text only. */}
@@ -216,17 +238,12 @@ function Hero({ cloudOpen }: { cloudOpen: boolean }) {
         <AsciiField className='[--fade-from:58%]' />
         <div className='relative z-[2] flex flex-col items-center'>
           <Scrim />
-          <a href='#pricing' className='group relative flex items-center gap-2 rounded-full border border-white/[0.12] bg-background/70 py-1 pr-3 pl-1 text-[13px] leading-5 text-foreground/90 no-underline backdrop-blur-md transition-colors hover:border-white/25'>
-            <span className='rounded-full bg-white/[0.1] px-2 py-0.5 text-[11.5px] leading-4 font-medium text-foreground'>{cloudOpen ? 'New' : 'Early access'}</span>
-            Cloud iPhones for ${CLOUD_PHONE_PRICE} a month
-            <Icon name='arrow-right' size={14} className='text-white/50 transition-transform group-hover:translate-x-0.5' />
-          </a>
-          <h1 className='gh-display relative mt-7 max-w-[760px] text-[42px] leading-[1.05] text-balance text-foreground sm:text-[58px] min-[64rem]:text-[68px]'>
+          <h1 className='gh-display relative max-w-[760px] text-[42px] leading-[1.05] text-balance text-foreground sm:text-[58px] min-[64rem]:text-[68px]'>
             Control iPhones <br className='hidden sm:block' />
             with AI agents
           </h1>
           <Lead className='relative mt-5 max-w-[460px] text-[17px] text-balance'>
-            Rent an iPhone in the cloud or plug in your own. Your agent reads the screen, taps and types like a person.
+            Plug your iPhones into a Mac. Your agent reads the screen, taps and types like a person.
           </Lead>
           <div className='relative mt-8 flex flex-wrap items-center justify-center gap-3'>
             <SetupPromptButton />
@@ -235,7 +252,6 @@ function Hero({ cloudOpen }: { cloudOpen: boolean }) {
           <p className='relative mt-5 text-[14px] leading-6 text-muted-foreground'>Free for one iPhone. No jailbreak, no app on the phone.</p>
         </div>
       </div>
-      <HeroScene />
       <Agents />
     </section>
   )
@@ -247,50 +263,10 @@ function PhoneScreen({ screen, wallpaper }: { screen: Screen; wallpaper: Wallpap
   return screen === 'home' ? <HomeScreen wallpaper={wallpaper} /> : <LockScreen wallpaper={wallpaper} />
 }
 
-/** The pictures of the two phone tiles have one size, so the tiles line up. Everything inside is
- *  placed in percent or in the units of this box, so a picture scales with its tile. */
+/** The desk picture's box. Everything inside is placed in percent or in the units of this box,
+ *  so the picture scales with its tile. */
 const PICTURE = { width: 548, height: 440 }
 const PICTURE_BOX = 'relative mx-auto aspect-[548/440] w-full max-w-[560px]'
-
-/** Cloud iPhones from the back row to the front: center x, top and width in percent of the picture. */
-const CLOUD_PHONES: { x: number; top: number; width: number; depth: 0 | 1 | 2; screen: Screen; wallpaper: Wallpaper }[] = [
-  { x: 7.5, top: 9, width: 17, depth: 2, screen: 'lock', wallpaper: 'stone' },
-  { x: 92.5, top: 9, width: 17, depth: 2, screen: 'home', wallpaper: 'slate' },
-  { x: 25, top: 11, width: 25, depth: 1, screen: 'home', wallpaper: 'slate' },
-  { x: 75, top: 11, width: 25, depth: 1, screen: 'lock', wallpaper: 'stone' },
-  { x: 50, top: 14, width: 36, depth: 0, screen: 'home', wallpaper: 'graphite' },
-]
-const DEPTH = ['', 'gh-depth-1', 'gh-depth-2']
-
-/** Mist the phones stand in: blurred patches, in percent of the picture. */
-const MIST = [
-  { left: -16, bottom: -4, width: 60, height: 34, alpha: 0.1 },
-  { left: 54, bottom: 0, width: 62, height: 30, alpha: 0.09 },
-  { left: 24, bottom: -10, width: 52, height: 30, alpha: 0.3 },
-]
-
-/** Rows of rented phones that fade into mist: the front one sharp, the ones behind dimmer and out of focus. */
-function CloudVisual() {
-  return (
-    <div className='relative'>
-      <div className='relative overflow-hidden'>
-        <div className={PICTURE_BOX}>
-          {CLOUD_PHONES.map((phone, i) => (
-            <div key={phone.x} className={cn('gh-float absolute', DEPTH[phone.depth])} style={{ left: `${phone.x - phone.width / 2}%`, top: `${phone.top}%`, width: `${phone.width}%`, '--i': i }}>
-              <Phone label='A cloud iPhone' className='w-full'>
-                <PhoneScreen screen={phone.screen} wallpaper={phone.wallpaper} />
-              </Phone>
-            </div>
-          ))}
-        </div>
-        <span aria-hidden='true' className='gh-fade absolute inset-x-0 -bottom-px h-[58%]' />
-      </div>
-      {MIST.map((mist, i) => (
-        <span key={mist.left} aria-hidden='true' className='gh-mist' style={{ left: `${mist.left}%`, bottom: `${mist.bottom}%`, width: `${mist.width}%`, height: `${mist.height}%`, '--a': mist.alpha, '--i': i }} />
-      ))}
-    </div>
-  )
-}
 
 /** The desk drawing, in PICTURE units: a Mac seen from the front and the iPhones plugged into it. */
 const MAC = { screen: { x: 179, y: 268, width: 190, height: 120 }, base: { x: 151, y: 388, width: 246, height: 9 } }
@@ -323,7 +299,7 @@ function cablePath(phone: DeskPhone): string {
 function DeskVisual() {
   const { screen, base } = MAC
   return (
-    <div className='gh-desk relative'>
+    <div className='gh-desk relative px-5 pb-6 sm:px-8 min-[64rem]:py-10 min-[64rem]:pr-0 min-[64rem]:pl-10'>
       <div className={PICTURE_BOX}>
         <svg aria-hidden='true' viewBox={`0 0 ${PICTURE.width} ${PICTURE.height}`} fill='none' className='absolute inset-0 size-full'>
           <defs>
@@ -411,18 +387,19 @@ function Facts({ rows }: { rows: [label: string, value: string][] }) {
   )
 }
 
-/** A product as a soft tile: a picture that fades into the tile, then what it is, its facts and one
- *  link. `wide` puts the picture beside the text. The text comes first for screen readers. */
-function ProductTile({ id, title, body, facts, link, visual, wide }: { id: string; title: string; body: string; facts: [string, string][]; link: ReactNode; visual: ReactNode; wide?: boolean }) {
+/** A product as a soft tile: what it is, its facts and one link, with a picture beside the text
+ *  (below it on narrow screens). `flip` puts the picture on the left, so stacked tiles zigzag.
+ *  The text comes first for screen readers. */
+function ProductTile({ id, title, body, facts, link, visual, flip }: { id: string; title: string; body: string; facts: [string, string][]; link: ReactNode; visual: ReactNode; flip?: boolean }) {
   return (
     <div
       id={id}
       className={cn(
-        'gh-tile relative flex scroll-mt-28 overflow-hidden rounded-[28px]',
-        wide ? 'mt-5 flex-col min-[64rem]:mt-0 min-[64rem]:grid min-[64rem]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]' : 'flex-col-reverse',
+        'gh-tile relative flex scroll-mt-28 flex-col overflow-hidden rounded-[28px] min-[64rem]:grid',
+        flip ? 'min-[64rem]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]' : 'min-[64rem]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]',
       )}
     >
-      <div className={cn('relative z-[1] flex flex-1 flex-col gap-7 px-7 pb-8 sm:px-10 sm:pb-10', wide ? 'pt-8 sm:pt-10' : 'pt-4 sm:pt-2')}>
+      <div className='relative z-[1] flex flex-1 flex-col gap-7 px-7 pt-8 pb-8 sm:px-10 sm:pt-10 sm:pb-10'>
         <div className='flex flex-col gap-2.5'>
           <h3 className='gh-display text-[27px] leading-[1.15] text-foreground sm:text-[31px]'>{title}</h3>
           <Lead>{body}</Lead>
@@ -430,78 +407,46 @@ function ProductTile({ id, title, body, facts, link, visual, wide }: { id: strin
         <Facts rows={facts} />
         <div className='mt-auto pt-1'>{link}</div>
       </div>
-      <div className='min-w-0'>{visual}</div>
+      <div className={cn('min-w-0 min-[64rem]:self-center', flip && 'min-[64rem]:order-first')}>{visual}</div>
     </div>
-  )
-}
-
-/** Both kinds of phone take the same commands: a line from each phone tile, joined above the developer
- *  tile. The drawing keeps its proportions, so it is as wide as the page column. */
-function Join() {
-  return (
-    <svg aria-hidden='true' viewBox='0 0 1100 76' fill='none' className='hidden h-auto w-full min-[64rem]:block'>
-      {[272, 828].map((x, i) => (
-        <g key={x} strokeWidth={1.5} strokeLinecap='round'>
-          <path d={`M${x} 0 C${x} 54 550 18 550 76`} stroke='rgb(255 255 255 / 0.16)' />
-          <path d={`M${x} 0 C${x} 54 550 18 550 76`} pathLength={100} stroke='rgb(255 255 255 / 0.9)' className='gh-cable-pulse' style={{ '--i': i * 2 }} />
-        </g>
-      ))}
-    </svg>
   )
 }
 
 function Products() {
   return (
-    <section id='phones' className='flex scroll-mt-28 flex-col gap-12 pt-28 min-[64rem]:pt-36'>
-      <Statement title='Two ways to give your agent an iPhone.'>Rent one from us or use your own.</Statement>
-      <div className='flex flex-col'>
-        <div className='grid gap-5 min-[64rem]:grid-cols-2'>
-          <ProductTile
-            id='cloud'
-            title='Cloud iPhones'
-            body='Real iOS in our cloud, reserved for you. No Mac, no cable.'
-            facts={[
-              ['Setup', 'Ready within one day'],
-              ['Network', 'Mullvad VPN included'],
-              ['Apps and data', 'Kept between sessions'],
-              ['Price', `$${CLOUD_PHONE_PRICE} per iPhone per month`],
-            ]}
-            link={<ArrowLink href='#pricing'>See cloud pricing</ArrowLink>}
-            visual={<CloudVisual />}
-          />
-          <ProductTile
-            id='own'
-            title='Your own iPhones'
-            body='Plug iPhones into a Mac. Your agent uses them like you do.'
-            facts={[
-              ['You need', 'A Mac, a cable, Bluetooth'],
-              ['On the phone', 'No jailbreak, no app'],
-              ['On the Mac', 'No Xcode'],
-              ['Price', `Free for one, $${PRO_PRICE_PER_MAC} per Mac`],
-            ]}
-            link={<ArrowLink href='/download'>Download for Mac</ArrowLink>}
-            visual={<DeskVisual />}
-          />
-        </div>
-        <Join />
-        <ProductTile
-          id='developers'
-          wide
-          title='MCP, CLI and API'
-          body='One CLI, one MCP server and one API for both kinds of iPhone.'
-          facts={[
-            ['MCP', 'Remote, with OAuth'],
-            ['CLI', 'macOS, Linux, Windows'],
-            ['HTTP API', 'OpenAPI spec'],
-            ['Screenshots', 'Sized for LLMs'],
-          ]}
-          link={<ArrowLink href='/docs/quickstart'>Read the docs</ArrowLink>}
-          visual={<CodeVisual />}
-        />
-      </div>
+    <section id='phones' className='flex scroll-mt-28 flex-col gap-5 pt-20 min-[64rem]:pt-24'>
+      <h2 className='sr-only'>Your own iPhones, and the tools for them</h2>
+      <ProductTile
+        id='own'
+        flip
+        title='Your own iPhones'
+        body='Plug iPhones into a Mac. Your agent uses them like you do.'
+        facts={[
+          ['You need', 'A Mac, a cable, Bluetooth'],
+          ['On the phone', 'No jailbreak, no app'],
+          ['On the Mac', 'No Xcode'],
+          ['Price', `Free for one, $${PRO_PRICE_PER_MAC} per Mac`],
+        ]}
+        link={<ArrowLink href='/download'>Download for Mac</ArrowLink>}
+        visual={<DeskVisual />}
+      />
+      <ProductTile
+        id='developers'
+        title='MCP, CLI and API'
+        body='One CLI, one MCP server and one API for the iPhones on all your Macs.'
+        facts={[
+          ['MCP', 'Remote, with OAuth'],
+          ['CLI', 'macOS, Linux, Windows'],
+          ['HTTP API', 'OpenAPI spec'],
+          ['Screenshots', 'Sized for LLMs'],
+        ]}
+        link={<ArrowLink href='/docs/quickstart'>Read the docs</ArrowLink>}
+        visual={<CodeVisual />}
+      />
     </section>
   )
 }
+
 function FeatureCell({ title, children, visual, className }: { title: string; children: ReactNode; visual: ReactNode; className?: string }) {
   return (
     <div className={cn('flex flex-col bg-background', className)}>
@@ -657,6 +602,7 @@ const RUNS = [
 function Runs() {
   return (
     <section id='runs' className='flex scroll-mt-28 flex-col gap-12 pt-28 min-[64rem]:pt-36'>
+      <VideoPlayback />
       <Statement title='Watch it work.'>Real agent runs, sped up.</Statement>
       <div className='grid gap-x-6 gap-y-12 min-[64rem]:grid-cols-2'>
         {RUNS.map((run) => (
@@ -696,7 +642,7 @@ const DETAILS: { title: string; icon: IconName; body: string }[] = [
 function Details() {
   return (
     <section className='flex flex-col gap-12 pt-28 min-[64rem]:pt-36'>
-      <Statement title='More than taps.'>For your own iPhones.</Statement>
+      <Statement title='More than taps.'>Everything else an agent needs on a real iPhone.</Statement>
       <div className={cn(CELL_GRID, 'sm:grid-cols-2 min-[64rem]:grid-cols-3')}>
         {DETAILS.map((item) => (
           <div key={item.title} className='flex flex-col gap-2 bg-background p-6 sm:p-7'>
@@ -712,7 +658,6 @@ function Details() {
 
 const FREE_PLAN = ['One iPhone of your own', 'CLI, MCP and HTTP API', `${FREE_TASKS_PER_MONTH} phone tasks per month`]
 const PRO_PLAN = ['Unlimited iPhones per Mac', 'Unlimited phone tasks', 'Daemon source access']
-const CLOUD_PLAN = ['Real iOS, reserved for you', 'Ready within one day', 'Mullvad VPN included']
 
 function PlanList({ items }: { items: string[] }) {
   return (
@@ -729,7 +674,7 @@ function PlanList({ items }: { items: string[] }) {
 
 function Plan({ name, badge, className, children }: { name: string; badge?: string; className?: string; children: ReactNode }) {
   return (
-    <div className={cn('flex flex-col gap-8 border-t border-(--gh-line) p-7 first:border-t-0 sm:p-9 min-[64rem]:border-t-0 min-[64rem]:border-l min-[64rem]:first:border-l-0', className)}>
+    <div className={cn('flex flex-col gap-8 border-t border-(--gh-line) p-7 first:border-t-0 sm:border-t-0 sm:border-l sm:p-8 sm:first:border-l-0', className)}>
       <div className='flex items-center gap-2.5'>
         <h3 className='text-[15px] leading-6 font-medium text-foreground'>{name}</h3>
         {badge ? <span className='rounded-full border border-white/[0.14] px-2 py-0.5 text-[11.5px] leading-4 font-medium text-white/70'>{badge}</span> : null}
@@ -739,86 +684,58 @@ function Plan({ name, badge, className, children }: { name: string; badge?: stri
   )
 }
 
+/** The line under a plan's button. Side by side, every note has room for two lines, so both buttons stay on one line. */
 function PlanNote({ children }: { children: ReactNode }) {
-  return <span className='text-[13px] leading-5 text-muted-foreground'>{children}</span>
+  return <span className='text-[13px] leading-5 text-muted-foreground sm:min-h-10'>{children}</span>
 }
 
-function Pricing({ cloudOpen }: { cloudOpen: boolean }) {
+function Pricing() {
   return (
-    <section id='pricing' className='flex scroll-mt-28 flex-col gap-12 pt-28 min-[64rem]:pt-36'>
-      <Statement title='Free for one iPhone. Pay when you add more.'>Per Mac for your own iPhones, per phone in the cloud.</Statement>
-      <div className={cn(FRAME, 'grid min-[64rem]:grid-cols-3')}>
+    <section id='pricing' className='grid scroll-mt-28 gap-10 pt-28 min-[64rem]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[64rem]:pt-36'>
+      <div className='flex flex-col gap-5'>
+        <SectionTitle>Free for one iPhone</SectionTitle>
+        <Lead className='max-w-[400px]'>Pay when you add more. Pro is per Mac, with unlimited iPhones on each paid Mac.</Lead>
+        <p className='text-[14px] leading-6 text-muted-foreground'>
+          USD or EUR, billed monthly. Cancel anytime.{' '}
+          <Link href='/docs/pricing' className='text-foreground/85 underline decoration-white/25 underline-offset-4 hover:decoration-white/70'>How plans work</Link>
+        </p>
+      </div>
+      <div className={cn(FRAME, 'grid self-start sm:grid-cols-2')}>
         <Plan name='Free'>
-          <div className='flex flex-col gap-4'>
-            <div className='flex flex-col gap-1.5'>
-              <div className='flex items-baseline gap-2'>
-                <span className='gh-display text-[52px] leading-none text-foreground'>$0</span>
-                <span className='text-[15px] text-muted-foreground'>forever</span>
-              </div>
-              <p className='text-[15px] leading-6 text-muted-foreground'>1 iPhone of your own</p>
+          <div className='flex flex-col gap-1.5'>
+            <div className='flex items-baseline gap-2'>
+              <span className='gh-display text-[52px] leading-none text-foreground'>$0</span>
+              <span className='text-[15px] text-muted-foreground'>forever</span>
             </div>
-            {/* As tall as the slider of the other plans, so the three lists start on one line. */}
-            <p className='flex min-h-9 items-center text-[15px] leading-6 text-muted-foreground'>No time limit.</p>
+            <p className='text-[15px] leading-6 text-muted-foreground'>1 iPhone of your own</p>
           </div>
           <PlanList items={FREE_PLAN} />
-          <div className='mt-auto pt-2'>
+          <div className='mt-auto flex flex-col items-start gap-3 pt-2'>
             <ButtonLink href='/download' variant='secondary'>Download for Mac</ButtonLink>
+            <PlanNote>No card needed.</PlanNote>
           </div>
         </Plan>
 
-        <Plan name='Pro, for your own iPhones'>
-          <PriceSlider
-            price={PRO_PRICE_PER_MAC}
-            max={MAX_SLIDER_MACS}
-            initial={1}
-            unit='Mac'
-            units='Macs'
-            maxNote={`${MAX_SLIDER_MACS} Macs × $${PRO_PRICE_PER_MAC}. Checkout takes up to ${MAX_PAID_MACS}.`}
-          />
+        <Plan name='Pro' className='bg-(--gh-surface)'>
+          <div className='flex flex-col gap-1.5'>
+            <div className='flex items-baseline gap-2'>
+              <span className='gh-display text-[52px] leading-none text-foreground'>${PRO_PRICE_PER_MAC}</span>
+              <span className='text-[15px] text-muted-foreground'>per month</span>
+            </div>
+            <p className='text-[15px] leading-6 text-muted-foreground'>Per Mac</p>
+          </div>
           <PlanList items={PRO_PLAN} />
           <div className='mt-auto flex flex-col items-start gap-3 pt-2'>
-            <ButtonLink href='/subscribe' plain variant='secondary'>Subscribe to Pro</ButtonLink>
+            <ButtonLink href='/subscribe' plain>Subscribe to Pro</ButtonLink>
             <PlanNote>You pick the number of Macs in Checkout.</PlanNote>
           </div>
         </Plan>
-
-        <Plan name='Cloud iPhones' badge={cloudOpen ? undefined : 'Early access'} className='bg-(--gh-surface)'>
-          <PriceSlider
-            price={CLOUD_PHONE_PRICE}
-            max={MAX_SLIDER_CLOUD_PHONES}
-            initial={3}
-            unit='iPhone'
-            units='iPhones'
-            maxNote={`${MAX_SLIDER_CLOUD_PHONES} iPhones × $${CLOUD_PHONE_PRICE}. Need more? Write to us.`}
-          />
-          <PlanList items={CLOUD_PLAN} />
-          <div className='mt-auto flex flex-col items-start gap-3 pt-2'>
-            {cloudOpen ? (
-              <ButtonLink href='/cloud-phones/new' plain>Rent a cloud iPhone</ButtonLink>
-            ) : (
-              <ButtonLink href={`mailto:${CLOUD_ACCESS_EMAIL}?subject=${encodeURIComponent('Cloud iPhone access')}`}>Request access</ButtonLink>
-            )}
-            <PlanNote>
-              {cloudOpen
-                ? 'Each iPhone is its own subscription.'
-                : 'Not open to everyone yet.'}
-            </PlanNote>
-          </div>
-        </Plan>
       </div>
-      <p className='text-[14px] leading-6 text-muted-foreground'>
-        USD or EUR, billed monthly. Cancel anytime.{' '}
-        <Link href='/docs/pricing' className='text-foreground/85 underline decoration-white/25 underline-offset-4 hover:decoration-white/70'>How plans work</Link>
-      </p>
     </section>
   )
 }
 
 const FAQ = [
-  {
-    q: 'How does a cloud iPhone connect to the internet?',
-    a: 'Through Mullvad VPN, included in the price. We do not promise that a given app or service accepts it.',
-  },
   {
     q: 'What do I need for my own iPhones?',
     a: 'A Mac, a USB cable and Bluetooth. No jailbreak, no Xcode and no app on the phone.',
@@ -828,12 +745,12 @@ const FAQ = [
     a: 'Agents with a shell use the CLI: Claude Code, Codex, Cursor, OpenCode and others. The rest add ghosthand.dev/mcp as a remote MCP server.',
   },
   {
-    q: 'Is everything available on cloud iPhones?',
-    a: 'Screenshots, screen text, taps, typing, scrolling, keys and phone tasks work on both. Screen recording and file and photo transfer need your own iPhone today.',
+    q: 'Do I need to be near the Mac?',
+    a: 'No. A signed-in Mac connects out to ghosthand.dev, so agents reach its iPhones from any network through the remote MCP, the CLI or the API. No port is opened on your network.',
   },
   {
     q: 'Do you store what is on my screen?',
-    a: 'With the CLI on your Mac, the screen stays on that Mac. Remote MCP and API calls pass through ghosthand.dev. Phone tasks send the screen to the AI model and keep the task history for one day. The screen of a cloud iPhone always passes through our servers.',
+    a: 'With the CLI on your Mac, the screen stays on that Mac. Remote MCP and API calls pass through ghosthand.dev. Phone tasks send the screen to the AI model and keep the task history for one day.',
   },
 ]
 
@@ -877,17 +794,14 @@ function Cta() {
 }
 
 export function LandingPage() {
-  // Public sales only: operators who can buy while sales are closed use the dashboard.
-  const sales: string = env.CLOUD_PHONE_SALES
-  const cloudOpen = sales === 'open'
   return (
-    <div className='landing not-prose flex flex-col text-foreground'>
-      <Hero cloudOpen={cloudOpen} />
+    <div className='landing not-prose mx-auto flex w-full flex-col text-foreground lg:max-w-(--grid-max-width)'>
+      <Hero />
       <Products />
       <Features />
       <Runs />
       <Details />
-      <Pricing cloudOpen={cloudOpen} />
+      <Pricing />
       <Faq />
       <Cta />
     </div>

@@ -23,15 +23,13 @@
   },
   "navbar": {
     "links": [
-      { "label": "Download", "href": "/download" },
+      // Few links: Download and Dashboard are in the footer. /login sends a signed-in user to the dashboard.
       { "label": "Pricing", "href": "/#pricing" },
       { "label": "Docs", "href": "/docs/quickstart" },
       { "label": "Log in", "href": "/login" },
-      { "label": "Dashboard", "href": "/dashboard" },
-      { "type": "github", "label": "GitHub", "href": "https://github.com/ghosthand-dev/ghosthand" },
-      { "type": "x", "label": "X", "href": "https://x.com/ghosthandapp" }
+      { "type": "github", "label": "GitHub", "href": "https://github.com/ghosthand-dev/ghosthand" }
     ],
-    "primary": { "type": "button", "label": "Start free", "href": "/signup" }
+    "primary": { "type": "button", "label": "Sign up", "href": "/signup" }
   },
   "footer": {
     "socials": {
@@ -39,6 +37,15 @@
       "github": "https://github.com/ghosthand-dev/ghosthand"
     },
     "links": [
+      {
+        "header": "Product",
+        "items": [
+          { "label": "Documentation", "href": "/docs/quickstart" },
+          { "label": "Download", "href": "/download" },
+          { "label": "Pricing", "href": "/#pricing" },
+          { "label": "Dashboard", "href": "/dashboard" }
+        ]
+      },
       {
         "header": "Follow",
         "items": [

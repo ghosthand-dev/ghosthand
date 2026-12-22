@@ -355,6 +355,34 @@ export function SourceAccessForm({ action, defaultLogin }: { action: (formData: 
   )
 }
 
+/** Invites an email to rent cloud iPhones (/admin/invites). */
+export function InviteForm({ action }: { action: FormAction }) {
+  return (
+    <ErrorBoundary
+      fallback={
+        <div className='flex flex-col gap-2 text-sm text-destructive'>
+          <ErrorBoundary.ErrorMessage />
+          <ErrorBoundary.ResetButton className='self-start underline underline-offset-4'>Try again</ErrorBoundary.ResetButton>
+        </div>
+      }
+    >
+      <form action={action} className='flex w-full max-w-md items-center gap-2'>
+        <input
+          type='email'
+          name='email'
+          required
+          maxLength={254}
+          placeholder='person@company.com'
+          aria-label='Email to invite'
+          autoComplete='off'
+          className='h-10 min-w-0 flex-1 rounded-lg border border-border bg-transparent px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring'
+        />
+        <SubmitButton className={cn(PRIMARY, 'w-auto px-5')} pendingText='Inviting…'>Invite</SubmitButton>
+      </form>
+    </ErrorBoundary>
+  )
+}
+
 const TABS = ['CLI', 'MCP'] as const
 
 function quickStart(mcpUrl: string) {

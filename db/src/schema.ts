@@ -10,6 +10,7 @@
 //                               ──< org_device       the free iPhone, the paid Macs and the add-on Macs
 //                               ──< task_run         one row per phone task prompt (Free monthly limit)
 //                               ──  source_access    GitHub account with read access to the daemon repo
+//   cloud_access                                     emails invited to rent cloud iPhones, or waiting to hear
 //
 // Identity (sessions, OAuth tokens) belongs to the user; plans, devices and the Macs'
 // hub belong to the org. Every user gets a personal org at signup with org_id = user.id.
@@ -482,6 +483,22 @@ export const cloudLease = p.pgTable('cloud_lease', {
   p.index('cloud_lease_cloud_phone_id_idx').on(table.cloudPhoneId),
 ])
 
+/**
+ * Who may rent a cloud iPhone while CLOUD_PHONE_SALES is `invite`, and who asked to be told when
+ * it opens: one row per email, so inviting a person who asked is one update. Read by
+ * canRentCloudPhone (website/src/cloud/access.ts), managed on /admin/invites.
+ */
+export const cloudAccess = p.pgTable('cloud_access', {
+  /** Lower case. An email, not a user: people are invited before they sign up. */
+  email: p.text('email').primaryKey(),
+  /** Left their email to be told when access opens. Null: invited without asking. */
+  requestedAt: timestamp('requested_at'),
+  /** Null: not invited. */
+  invitedAt: timestamp('invited_at'),
+}, (table) => [
+  p.check('cloud_access_email_lower', sql`${table.email} = lower(${table.email})`),
+])
+
 // ── plan limits ─────────────────────────────────────────────────────
 
 export const orgDeviceKind = p.pgEnum('org_device_kind', ['phone', 'mac', 'virtual_mac'])
@@ -533,7 +550,7 @@ export const relations = defineRelations(
   {
     user, session, account, verification, deviceCode, apikey,
     jwks, oauthClient, oauthResource, oauthClientResource, oauthRefreshToken, oauthAccessToken, oauthConsent, oauthClientAssertion,
-    org, orgMember, stripeCustomer, subscription, cloudHost, cloudProxyAccount, cloudExit, cloudPhone, cloudLease, orgDevice, taskRun, sourceAccess,
+    org, orgMember, stripeCustomer, subscription, cloudHost, cloudProxyAccount, cloudExit, cloudPhone, cloudLease, cloudAccess, orgDevice, taskRun, sourceAccess,
   },
   (r) => ({
     user: {

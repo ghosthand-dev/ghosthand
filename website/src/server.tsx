@@ -12,6 +12,9 @@
 //   /virtual-iphones/subscribe   Checkout with the trial, or the portal, of the virtual iPhone add-on
 //   /dashboard/devices  every iPhone of the account, the selected one live (devices-page.tsx)
 //   /admin/fleet       cloud fleet for CLOUD_ADMINS (cloud/admin.ts loadFleetView), 404 for others
+//   /admin/invites     who may rent cloud iPhones (cloud/access.ts), CLOUD_ADMINS only
+//   /cloud-phones      "invitation only", with the form to hear when access opens
+//   /api/cloud-notice  saves an email from that form
 //   /cloud-phones/new  Checkout for a cloud iPhone, renew (?phone=) or its portal
 //   /pricing /privacy /terms /support   301 to their /docs/* pages
 //   /mcp               remote MCP, OAuth; routed to the user's Macs (tunnel.ts, before spiceflow)
@@ -20,9 +23,9 @@
 //   everything else    holocron docs, plus /.well-known/agent-skills/* for `npx skills add`
 // First import: Strada is initialized before anything creates a span (telemetry.ts).
 import { captureException, spiceflowTracer, startSpan, trackEvent } from './telemetry.ts'
-import { Spiceflow, redirect } from 'spiceflow'
+import { Spiceflow, json, redirect } from 'spiceflow'
 import { env } from 'cloudflare:workers'
-import { router } from 'spiceflow/react'
+import { Link, router } from 'spiceflow/react'
 import { z } from 'zod'
 import { app as holocronApp } from '@holocron.so/vite/app'
 import skillMd from '../../skills/ghosthand/SKILL.md?raw'
@@ -31,6 +34,7 @@ import { isPreviewPath, routePreviewRequest } from './preview.ts'
 import { cliApp } from './cli-api.ts'
 import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
+import { canRentCloudPhone, cloudEmail, listCloudAccess, requestCloudAccess } from './cloud/access.ts'
 import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
 import { getCloudPhones, runFleetCron } from './cloud/fleet.ts'
 import { listDevices as listCloudDevices } from './cloud/api.ts'
@@ -40,8 +44,11 @@ import { syncCatalogList } from '@ghosthand/cloud'
 import { getAuth, getBaseUrl, getDb, getMcpResource, getPersonalOrg, getSession, listMacSessions } from './db.ts'
 import { cloudPhoneStatus, entitlementFor, isProStatus } from './lib/billing.ts'
 import { DAEMON_INVITATIONS_URL, DAEMON_REPO_URL, reconcileSourceAccess } from './lib/github.ts'
-import { cloudPhoneCheckoutUrl, cloudPhoneSalesOpen, deleteAbandonedCloudPhones, reconcileSubscriptions, subscribeRedirectUrl } from './lib/stripe.ts'
-import { approveDevice, consentMcp, denyDevice, removeDevice, removeSourceAccessAction, renameCloudPhone, requestSourceAccessAction, signOutMac } from './actions.tsx'
+import { cloudPhoneCheckoutUrl, deleteAbandonedCloudPhones, reconcileSubscriptions, subscribeRedirectUrl } from './lib/stripe.ts'
+import {
+  approveDevice, consentMcp, denyDevice, inviteToCloudAction, removeCloudInviteAction, removeDevice, removeSourceAccessAction, renameCloudPhone,
+  requestSourceAccessAction, signOutMac,
+} from './actions.tsx'
 // wrangler main is this file, so holocron's auto-import of a root style.css never runs.
 import './globals.css'
 // Landing page styles (components/landing.tsx), scoped to .landing.
@@ -176,6 +183,8 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
   .layout('/consent', accountLayout)
   .layout('/dashboard/*', dashboardLayout)
   .layout('/admin/fleet', accountLayout)
+  .layout('/admin/invites', accountLayout)
+  .layout('/cloud-phones', accountLayout)
 
   .page({
     path: '/login',
@@ -300,8 +309,7 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
   .page('/dashboard', async ({ request }) => {
     const session = await getSession(request)
     if (!session) throw redirect(router.href('/login', { callbackURL: '/dashboard' }))
-    const org = await getPersonalOrg(session.userId)
-    const salesOpen = cloudPhoneSalesOpen(session.userId)
+    const [org, salesOpen] = await Promise.all([getPersonalOrg(session.userId), canRentCloudPhone(session.userId)])
     const [sessions, hubMacs, phones] = await Promise.all([
       listMacSessions(session.userId), getHub(org.orgId).macs(),
       salesOpen || org.subscriptions.some((s) => s.kind === 'cloud_phone') ? getCloudPhones(org.orgId) : [],
@@ -352,13 +360,14 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
       const session = await getSession(request)
       if (!session) throw redirect(router.href('/login', { callbackURL: `/dashboard/devices${request.parsedUrl.search}` }))
       const org = await getPersonalOrg(session.userId)
-      const [macs, cloud] = await Promise.all([
+      const [salesOpen, macs, cloud] = await Promise.all([
+        canRentCloudPhone(session.userId),
         getHub(org.orgId).devices(),
         org.subscriptions.some((s) => s.kind === 'cloud_phone') ? listCloudDevices({ orgId: org.orgId, signal: request.signal }) : [],
       ])
       const groups = deviceGroups({ macs, cloud })
       const { DevicesPage } = await import('./components/devices-page.tsx')
-      return <DevicesPage groups={groups} selected={selectDevice({ groups, phone: query.phone })} cloudSalesOpen={cloudPhoneSalesOpen(session.userId)} />
+      return <DevicesPage groups={groups} selected={selectDevice({ groups, phone: query.phone })} cloudSalesOpen={salesOpen} />
     },
   })
 
@@ -372,6 +381,13 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
   .page('/admin/fleet', async ({ loaderData }) => {
     const { FleetPage } = await import('./components/fleet-page.tsx')
     return <FleetPage fleet={loaderData.fleet} />
+  })
+
+  .page('/admin/invites', async ({ request }) => {
+    const session = await getSession(request)
+    if (!session || !isCloudAdmin(session.userId)) throw new Response('Not found', { status: 404 })
+    const { InvitesPage } = await import('./components/invites-page.tsx')
+    return <InvitesPage sales={env.CLOUD_PHONE_SALES} {...await listCloudAccess()} invite={inviteToCloudAction} removeInvite={removeCloudInviteAction} />
   })
 
   // A stable link for the daemon's errors and the dashboard: Checkout, or the portal when subscribed.
@@ -395,6 +411,42 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
     throw redirect(url)
   })
 
+  // Where /cloud-phones/new sends a user without an invite.
+  .page('/cloud-phones', async ({ request }) => {
+    const session = await getSession(request)
+    if (session && await canRentCloudPhone(session.userId)) throw redirect('/dashboard')
+    const { AuthShell } = await import('./components/account-pages.tsx')
+    const { CloudNoticeForm } = await import('./components/cloud-notice-form.tsx')
+    return (
+      <AuthShell
+        title='Invitation only'
+        description={<>
+          Cloud iPhones are not open to everyone yet.{session ? <> <span className='text-foreground'>{session.user.email}</span> has no invite.</> : null}{' '}
+          Leave your email to hear when access opens.
+        </>}
+      >
+        <CloudNoticeForm defaultEmail={session?.user.email} />
+        <Link href='/' className='text-sm text-muted-foreground hover:text-foreground'>Use your own iPhones today</Link>
+      </AuthShell>
+    )
+  })
+
+  // The "Notify me" form. Public: the answer never says if the email is known or invited.
+  .route({
+    method: 'POST',
+    path: '/api/cloud-notice',
+    detail: { hide: true },
+    request: z.object({ email: cloudEmail }),
+    handler: async ({ request }) => {
+      const { email } = await request.json()
+      const { success } = await env.NOTICE_LIMITER.limit({ key: request.headers.get('cf-connecting-ip') ?? 'local' })
+      if (!success) throw json({ message: 'too many tries: wait a minute' }, { status: 429 })
+      await requestCloudAccess(email)
+      trackEvent('cloud_notice_requested', {})
+      return { ok: true }
+    },
+  })
+
   // Rent a cloud iPhone: Checkout. With ?phone=<id>: renew that canceled phone, or the portal while paid.
   .route({
     method: 'GET',
@@ -408,7 +460,7 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
       const checkout = await cloudPhoneCheckoutUrl({
         org, userId: session.userId, email: session.user.email, returnUrl: new URL('/dashboard', getBaseUrl()).toString(), cloudPhoneId: query.phone,
       })
-      if (!checkout) return new Response('Cloud iPhone rentals are closed. Manage existing subscriptions on /dashboard.', { status: 403 })
+      if (!checkout) throw redirect('/cloud-phones')
       const { url, cloudPhoneId } = checkout
       trackEvent('cloud_phone_checkout_opened', { org_id: org.orgId, cloud_phone_id: cloudPhoneId, existing: Boolean(query.phone) }, { userId: session.userId })
       throw redirect(url)

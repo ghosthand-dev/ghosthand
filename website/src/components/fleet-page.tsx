@@ -4,7 +4,7 @@
 // LiveStatus reloads it every 15 s while the tab is visible.
 
 import type { ReactNode } from 'react'
-import { Head, Link } from 'spiceflow/react'
+import { Head, Link, router } from 'spiceflow/react'
 import {
   formatDisk, formatDuration, formatGiB, shortPhoneId, toGiB,
   type FleetHost, type FleetPhone, type FleetProblem, type FleetView, type LeaseEvent,
@@ -52,6 +52,7 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
           <span className='rounded border border-border px-1.5 text-xs text-muted-foreground'>{fleet.environment}</span>
           <div className='ml-auto flex items-center gap-3 text-xs text-muted-foreground'>
             <LiveStatus at={fleet.at} />
+            <Link href={router.href('/admin/invites')} className='underline-offset-2 hover:text-foreground hover:underline'>Invites</Link>
             <a href='/api/cloud-admin/view' className='underline-offset-2 hover:text-foreground hover:underline'>JSON</a>
           </div>
         </div>

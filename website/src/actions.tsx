@@ -1,6 +1,6 @@
 // Server actions: approve or deny a daemon's login (/device), an MCP client's access
 // (/consent), and on /dashboard: sign a Mac out, remove a bound device, request source access,
-// rename a cloud phone.
+// rename a cloud phone. On /admin/invites (CLOUD_ADMINS): invite an email, remove an invite.
 'use server'
 
 import { getActionRequest, json, parseFormData, redirect } from 'spiceflow'
@@ -8,6 +8,8 @@ import { router } from 'spiceflow/react'
 import { z } from 'zod'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
+import { cloudEmail, inviteToCloud, removeCloudInvite } from './cloud/access.ts'
+import { isCloudAdmin } from './cloud/admin.ts'
 import { getAuth, getDb, getPersonalOrg, requireSession } from './db.ts'
 import { entitlementFor } from './lib/billing.ts'
 import { findGithubUser, removeSourceAccess, requestSourceAccess } from './lib/github.ts'
@@ -103,6 +105,23 @@ export async function renameCloudPhone(formData: FormData) {
     .returning()
   if (!renamed.length) throw formError('This cloud phone is not in your account.')
   throw redirect('/dashboard')
+}
+
+const inviteForm = z.object({ email: cloudEmail })
+
+async function requireCloudAdmin() {
+  const session = await requireSession(getActionRequest())
+  if (!isCloudAdmin(session.userId)) throw formError('Only cloud admins can change invites.')
+}
+
+export async function inviteToCloudAction(formData: FormData) {
+  await requireCloudAdmin()
+  await inviteToCloud(parseFormData(inviteForm, formData).email)
+}
+
+export async function removeCloudInviteAction(formData: FormData) {
+  await requireCloudAdmin()
+  await removeCloudInvite(parseFormData(inviteForm, formData).email)
 }
 
 // GitHub usernames: 1-39 characters, letters, digits and single hyphens.

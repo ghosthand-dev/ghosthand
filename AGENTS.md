@@ -193,13 +193,18 @@ browser ──WSS /api/devices/stream (session)──> PreviewRelay DO (org:sour
 
 # Cloud phones (rented virtual iPhones)
 
-- **Sales switch:** `CLOUD_PHONE_SALES` in `website/wrangler.jsonc` must be `open` for public
-  Checkout, including renewal of a canceled phone. Both environments default to `closed`.
-  Signed-in users in `CLOUD_ADMINS` can still buy and renew for production testing. Check the
-  authenticated user id, never an email or id supplied in the request. This is normal paid Checkout.
+- **Sales switch:** `CLOUD_PHONE_SALES` in `website/wrangler.jsonc` says who can open a Checkout,
+  including renewal of a canceled phone: `closed` (only `CLOUD_ADMINS`), `invite` (also invited
+  emails; both environments use it) or `open` (everyone). `canRentCloudPhone(userId)`
+  (`src/cloud/access.ts`) is the only gate. Pass the authenticated user id, never an email or id
+  supplied in the request. This is normal paid Checkout.
   Existing phones, recurring charges, webhooks and billing portal access keep working.
   This does not expire Checkout URLs already issued by Stripe. Before closing a launched
   product, expire its open cloud Checkout sessions on every Stripe account too.
+- **Invites:** admins add and remove emails on `/admin/invites` (linked from `/admin/fleet`). One
+  `cloud_access` row per email holds the invite and the "Notify me" request of the landing page
+  and `/cloud-phones`. No email is sent on an invite: tell the person yourself. The list is not a
+  waitlist: no position, no promised date.
 - **Shared org reads:** `getPersonalOrg` never loads cloud phones. Dashboard and checkout
   use `getCloudPhones`; discovery checks cloud subscriptions before querying cloud tables.
 - **Preview deploy never migrates production.** It checks the shared database ledger with
@@ -347,19 +352,21 @@ website: @strada.sh/sdk <── src/telemetry.ts: initStrada, typed trackEvent, 
 
 ```
 index.mdx ──> landing.tsx (sections, HTML phones, prices from lib/billing.ts)
-                ├─> landing-client.tsx  'use client': AsciiField (WebGL shader), copy buttons, PriceSlider
+                ├─> landing-client.tsx  'use client': AsciiField (WebGL shader), copy buttons
+                ├─> cloud-notice-form.tsx  'use client': "Notify me", POST /api/cloud-notice (also on /cloud-phones)
                 ├─> icon.tsx, icons.ts  lucide icons and brand logos drawn by the app (also the Devices tab)
                 └─> src/landing.css     scoped to .landing: tokens, loops, phone frame
 ```
 
 - **Dark only**: `appearance.default: dark` in `docs.jsonc`, and `AccountDocument` renders `<html class="dark">`.
 - **Neutral and plain:** gray surfaces and text, hairline borders, small radii. The violet primary is only for the main buttons and the shader field. No colored icon circles, colored gradients, tinted panels, floating pills or glyph backgrounds in cards.
-- **The product tiles are the soft part** (`ProductTile`: cloud, own, developers): 28 px radii, gray light from the top with film grain, no table rules. The cloud picture is rows of phones that fade into mist (`CLOUD_PHONES`, `MIST`); the desk picture is a Mac with a drawn cable per iPhone (`DESK_PHONES`, `cablePath`). Both pictures use one box (`PICTURE`), so the tiles line up. Keep the light gray.
+- **The product tiles are the soft part** (`ProductTile`: own, virtual, cloud, developers): 28 px radii, gray light from the top with film grain, no table rules. The cloud picture is rows of phones that fade into mist (`CLOUD_PHONES`, `MIST`); the desk picture is a Mac with a drawn cable per iPhone (`DESK_PHONES`, `cablePath`); the virtual picture is a MacBook with the iPhones in a window on its screen (`VIRTUAL_PHONES`). All pictures use one box (`PICTURE`), so the tiles line up. Keep the light gray.
 - **The shader field is behind text only**: the hero text block and the closing call (`.gh-field` in a `.gh-bleed` block). It bleeds at most 64 px past the page column and fades in at its sides. The hero has no picture: the shader field, the heading and the actions, then the "Works with" logo marquee (`Agents`, `.gh-marquee`: the list twice in one track, one color, wrapped and still with reduced motion).
 - **Breakpoints:** in `landing.tsx` use `min-[64rem]:`, never `lg:`. Holocron sets `lg` in px, which Tailwind sorts before the rem breakpoints, so an `sm:` class on the same property wins over `lg:`.
 - The docs tab bar is hidden on the landing page (`.slot-tabbar` rule in `landing.css`).
-- **Copy rules:** prices and limits come from `lib/billing.ts`, never typed in text. Cloud iPhones are "real iOS in the cloud": say nothing about how they are hosted. Claim a feature for both kinds of phone only when cloud phones have it (`UNSUPPORTED_TOOLS` in `src/cloud/mcp.ts`), and never promise that an app accepts the VPN.
-- **The cloud call follows `CLOUD_PHONE_SALES`**: `open` links to `/cloud-phones/new`, anything else shows "Request access" (mail). The page is prerendered (`rendering: static`), so the value is the one at build time.
+- **Copy rules:** prices and limits come from `lib/billing.ts`, never typed in text. Cloud iPhones are "real iOS in the cloud": say nothing about how they are hosted. Say only "virtual iPhone" for the ones on the user's Mac, never how they run, and that they need M3 or later. Claim a feature for all kinds of phone only when cloud phones have it (`UNSUPPORTED_TOOLS` in `src/cloud/mcp.ts`), and never promise that an app accepts the VPN.
+- **The cloud call follows `CLOUD_PHONE_SALES`**: `open` links to `/cloud-phones/new`, anything else shows an "Invitation only" badge and the "Notify me" form. The page is prerendered (`rendering: static`), so the value is the one at build time and the page cannot know who is invited: `/cloud-phones/new` sends a person without an invite to `/cloud-phones`. Server actions do not work on it (its POST is a 404): use an API route.
+- **Prices in `index.mdx` and `docs/pricing.mdx` are typed**, because the `.md` view prints MDX expressions as text. Change them together with `lib/billing.ts`.
 - **Phones in the cards are HTML** (`Phone` and its screens, sized in em), not recordings.
 
 # CLI and MCP docs (website)

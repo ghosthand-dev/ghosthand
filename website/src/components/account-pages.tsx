@@ -243,7 +243,7 @@ function CloudPhones({ phones, rename, salesOpen }: { phones: DashboardCloudPhon
   if (!phones.length) {
     return (
       <div className='rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-balance text-muted-foreground'>
-        No cloud iPhone yet. It runs on our Macs: your agents use it through MCP, the CLI or the API, without a Mac or iPhone of yours.
+        No cloud iPhone yet. It runs real iOS in our cloud: your agents use it through MCP, the CLI or the API, without a Mac or iPhone of yours.
       </div>
     )
   }
@@ -256,7 +256,7 @@ function CloudPhones({ phones, rename, salesOpen }: { phones: DashboardCloudPhon
             <div className='flex items-center gap-4'>
               <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
                 <span className='truncate text-sm font-medium text-foreground'>{phone.name}</span>
-                <span className='text-xs text-pretty text-muted-foreground'>{!salesOpen && phone.status === 'canceled' ? 'No new leases. Its apps and data are kept. Rentals are closed.' : row.detail}</span>
+                <span className='text-xs text-pretty text-muted-foreground'>{!salesOpen && phone.status === 'canceled' ? 'No new leases. Its apps and data are kept. A renewal needs an invite.' : row.detail}</span>
               </div>
               <Badge tone={row.tone}>{row.badge}</Badge>
               {salesOpen || phone.hasSubscription ? <a
@@ -385,7 +385,7 @@ export function DashboardPage({
       </Section>
 
       {cloudSalesOpen || cloudPhones.length > 0 ? (
-        <Section title='Cloud iPhones (Alpha)' description={`Virtual iPhones on our Macs, $${CLOUD_PHONE_PRICE} per month each. Billed apart from the plan.`}>
+        <Section title='Cloud iPhones (Alpha)' description={`Real iOS in our cloud, $${CLOUD_PHONE_PRICE} per month each. Billed apart from the plan.`}>
           <CloudPhones phones={cloudPhones} rename={renameCloudPhone} salesOpen={cloudSalesOpen} />
           {cloudSalesOpen ? (
             <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
@@ -394,7 +394,7 @@ export function DashboardPage({
               </a>
               <span className='text-xs text-muted-foreground'>Cancel anytime. A canceled phone keeps its apps and data.</span>
             </div>
-          ) : <p className='text-sm text-muted-foreground'>Rentals are closed. Existing phones and billing management remain available.</p>}
+          ) : <p className='text-sm text-muted-foreground'>New rentals are invitation only. Your phones and their billing stay available.</p>}
         </Section>
       ) : null}
 

@@ -79,12 +79,29 @@
   box-shadow: 0 40px 70px -40px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.05);
 }
 
+/* Cloud picture: phones behind the front one are dimmer and out of focus, the bottom fades into
+   the tile, and patches of mist drift over it. */
+.gh-depth-1 { filter: brightness(0.66) blur(0.8px); }
+.gh-depth-2 { filter: brightness(0.46) blur(2px); }
+.gh-float { animation: gh-float 8s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -1.9s); }
+.gh-fade { mask: linear-gradient(to bottom, #000 40%, transparent 90%) no-repeat; }
+.gh-mist {
+  position: absolute;
+  border-radius: 50%;
+  background: rgb(200 204 224 / var(--a, 0.16));
+  filter: blur(42px);
+  animation: gh-drift 22s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i, 0) * -7s);
+}
+
 /* Desk picture: a pool of light under the Mac, and a light that runs along each cable. The path
    has pathLength 100, so the dash runs from before its start to past its end. */
 .gh-desk { background: radial-gradient(46% 38% at 50% 86%, rgb(255 255 255 / 0.07), transparent 72%); }
 .gh-cable-pulse { stroke-dasharray: 8 92; stroke-dashoffset: 8; animation: gh-cable 3.4s linear infinite; animation-delay: calc(var(--i, 0) * -0.85s); }
 .gh-thumb { fill: #fff; fill-opacity: 0.07; animation: gh-thumb 3.4s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.85s); }
 
+@keyframes gh-float { from { transform: translateY(-5px); } to { transform: translateY(6px); } }
+@keyframes gh-drift { from { transform: translate3d(-4%, 0, 0); } to { transform: translate3d(5%, -7%, 0); } }
 @keyframes gh-cable { to { stroke-dashoffset: -100; } }
 @keyframes gh-thumb { 0%, 100% { fill-opacity: 0.24; } 28%, 90% { fill-opacity: 0.07; } }
 /* iPhone frame (Phone): a brushed titanium band with a bright edge, its buttons, the camera lens

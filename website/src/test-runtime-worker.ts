@@ -1,7 +1,7 @@
 // This entry is bundled only by security tests, never by the website build.
 import { WorkerEntrypoint, env } from 'cloudflare:workers'
 import { getAuth, getPersonalOrg, requireSession } from './db.ts'
-import { cloudPhoneCheckoutUrl, cloudPhoneSalesOpen } from './lib/stripe.ts'
+import { cloudPhoneCheckoutUrl } from './lib/stripe.ts'
 import { GhosthandHub, getHub, isHubPath, routeHubRequest } from './tunnel.ts'
 import { cliApp } from './cli-api.ts'
 import { GhosthandTask, getTask } from './task.ts'
@@ -9,6 +9,7 @@ import { uploadsApp } from './uploads.ts'
 import { runAction } from 'spiceflow/testing'
 import { signOutMac } from './actions.tsx'
 
+import { canRentCloudPhone, cloudEmail, inviteToCloud, listCloudAccess, removeCloudInvite, requestCloudAccess } from './cloud/access.ts'
 import { cloudAdminApp } from './cloud/admin.ts'
 import { runFleetCron } from './cloud/fleet.ts'
 import { authorizePhone, ensurePhoneStore, phoneStoreAppRoutes } from './cloud/phone-store.ts'
@@ -82,7 +83,14 @@ export default {
     }
     if (url.pathname === '/__test/cloud-sales') {
       const session = await requireSession(request)
-      return Response.json({ open: cloudPhoneSalesOpen(session.userId) })
+      return Response.json({ open: await canRentCloudPhone(session.userId) })
+    }
+    if (url.pathname === '/__test/cloud-access') {
+      const email = cloudEmail.parse(url.searchParams.get('email'))
+      const change = { ask: requestCloudAccess, invite: inviteToCloud, remove: removeCloudInvite }[url.searchParams.get('do')!]!
+      await change(email)
+      const { requested, invited } = await listCloudAccess()
+      return Response.json({ requested: requested.map((row) => row.email), invited: invited.map((row) => row.email) })
     }
     if (url.pathname === '/__test/store-authorize') {
       const target = await authorizePhone(request)

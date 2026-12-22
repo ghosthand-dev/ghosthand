@@ -68,6 +68,8 @@ export type WebsiteEvents = {
   subscription_updated: { org_id: string; kind: string; status: string; cancel_at_period_end: boolean }
   /** /cloud-phones/new opened Checkout or the portal. `existing`: renew or manage a phone, not rent a new one. */
   cloud_phone_checkout_opened: { org_id: string; cloud_phone_id: string; existing: boolean }
+  /** Someone left an email to hear when cloud iPhones open. */
+  cloud_notice_requested: {}
   /** A cloud phone's subscription started allowing leases (first payment or renewal). */
   cloud_phone_activated: { org_id: string; cloud_phone_id: string }
   /** A cloud phone's subscription ended: no new leases, storage kept. */

@@ -56,6 +56,7 @@ export async function startTestRuntime({ publicUrl }: { publicUrl?: (origin: str
       // Task tests call the real model through Vercel AI Gateway: run them with `sigillo run`.
       AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY ?? '',
       CLOUD_ADMINS: 'cloud-admin-test',
+      CLOUD_PHONE_SALES: 'invite',
       // cloud_host.environment of the scripted hosts (src/cloud/fleet.ts).
       ENVIRONMENT: 'test',
     },

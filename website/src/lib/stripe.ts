@@ -17,7 +17,7 @@ import {
 } from './billing.ts'
 import { DEFAULT_TEMPLATE } from '../cloud/core.ts'
 import { getCloudPhones } from '../cloud/fleet.ts'
-import { isCloudAdmin } from '../cloud/admin.ts'
+import { canRentCloudPhone } from '../cloud/access.ts'
 import { captureException } from '../telemetry.ts'
 
 /** Secret key per Stripe account id. */
@@ -122,11 +122,6 @@ export async function subscribeRedirectUrl({ org, email, returnUrl, kind }: { or
   return checkout.url
 }
 
-export function cloudPhoneSalesOpen(userId: string): boolean {
-  const sales: string = env.CLOUD_PHONE_SALES
-  return sales === 'open' || isCloudAdmin(userId)
-}
-
 /**
  * Where /cloud-phones/new sends the browser. Without `cloudPhoneId`: Checkout for a new
  * phone. The org's unpaid pending phone is reused, so double clicks and abandoned Checkouts
@@ -140,8 +135,8 @@ export async function cloudPhoneCheckoutUrl({ org, userId, email, returnUrl, clo
   returnUrl: string
   cloudPhoneId?: string
 }): Promise<{ url: string; cloudPhoneId: string } | null> {
-  // Closed public sales preserve billing management; operators can still test purchases.
-  if (!cloudPhoneSalesOpen(userId)) {
+  // Without access, billing management of a phone that was rented stays available.
+  if (!(await canRentCloudPhone(userId))) {
     if (!cloudPhoneId) return null
     const phone = await getDb().query.cloudPhone.findFirst({ where: { cloudPhoneId, orgId: org.orgId }, with: { subscription: true } })
     if (!phone?.subscription) return null

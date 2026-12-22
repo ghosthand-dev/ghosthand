@@ -277,5 +277,5 @@
   "redirects": [{ "source": "/docs", "destination": "/docs/quickstart" }],
   "decorativeLines": "none",
   // Spiceflow routes in src/server.tsx, not MDX pages.
-  "knownPaths": ["/login", "/signup", "/dashboard", "/subscribe", "/device", "/mcp"]
+  "knownPaths": ["/login", "/signup", "/dashboard", "/subscribe", "/virtual-iphones/subscribe", "/cloud-phones", "/cloud-phones/new", "/device", "/mcp"]
 }

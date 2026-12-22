@@ -175,7 +175,7 @@ test('two Macs racing for the last paid slot: exactly one wins', async () => {
   expect(macs).toEqual([{ slot: 0 }])
 })
 
-test('closed cloud sales and USB accounts do not require cloud tables or Stripe', async () => {
+test('accounts without an invite cannot rent, and USB accounts do not require cloud tables or Stripe', async () => {
   const { user, session } = await newAccount()
   await runtime.sql('ALTER TABLE cloud_phone RENAME TO cloud_phone_unavailable')
   try {
@@ -207,4 +207,27 @@ test('closed cloud sales and USB accounts do not require cloud tables or Stripe'
     const policy = await runtime.worker.fetch('/__test/cloud-sales?userId=cloud-admin-test', { headers: { authorization: `Bearer ${token}` } })
     expect(await policy.json()).toEqual({ open })
   }
+})
+
+test('an invited email can rent cloud iPhones, and only with a verified email', async () => {
+  const { user, session } = await newAccount()
+  const mayRent = async () => (await (await runtime.worker.fetch('/__test/cloud-sales', { headers: { authorization: `Bearer ${session.token}` } })).json() as { open: boolean }).open
+  const access = async (action: 'ask' | 'invite' | 'remove', email: string) =>
+    (await runtime.worker.fetch(`/__test/cloud-access?do=${action}&email=${encodeURIComponent(email)}`)).json()
+  const email = `invited-${crypto.randomUUID()}@example.com`
+  // The account keeps the case of its sign-in; the invite is matched without it.
+  await runtime.sql('UPDATE "user" SET email = $2, email_verified = true WHERE id = $1', [user.id, email.replace('invited', 'Invited')])
+
+  expect(await access('ask', email)).toEqual({ requested: [email], invited: [] })
+  expect(await mayRent()).toBe(false)
+  expect(await access('invite', email.toUpperCase())).toEqual({ requested: [], invited: [email] })
+  expect(await mayRent()).toBe(true)
+  await runtime.sql('UPDATE "user" SET email_verified = false WHERE id = $1', [user.id])
+  expect(await mayRent()).toBe(false)
+  await runtime.sql('UPDATE "user" SET email_verified = true WHERE id = $1', [user.id])
+  // A person who asked goes back to waiting; one who did not is forgotten.
+  expect(await access('remove', email)).toEqual({ requested: [email], invited: [] })
+  expect(await mayRent()).toBe(false)
+  await access('invite', 'other@example.com')
+  expect(await access('remove', 'other@example.com')).toEqual({ requested: [email], invited: [] })
 })

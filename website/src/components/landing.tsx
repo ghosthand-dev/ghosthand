@@ -1,7 +1,7 @@
 // ghosthand.dev landing page (index.mdx renders it in holocron's custom mode, so the navbar and
 // footer are holocron's). The look follows cursor.com and linear.app: section openers that are a
 // claim plus its gray explanation, hairline borders instead of filled cards, small radii and few
-// loops. The two product tiles are the soft part: large radii, light and drawn cables.
+// loops. The product tiles are the soft part: large radii, light, mist and drawn cables.
 // The hero is text on the shader field (AsciiField), with no picture. Dark only and neutral: the
 // violet primary is for the main buttons and the shader field behind the hero text and the
 // closing call. Everything else is gray.
@@ -12,13 +12,18 @@
 // Phones in the cards are HTML, not recordings: Phone is an iPhone frame and its screens are sized
 // in em, so they scale with the frame.
 //
-// Copy rules: prices come from lib/billing.ts. Cloud iPhones are hidden while they are not ready
-// for everyone: the page is only about the user's own iPhones on their Macs.
+// Copy rules: prices come from lib/billing.ts. The page is first about the user's own iPhones on
+// their Macs. "Virtual iPhone" is the only name for the ones that run on the user's Mac: say
+// nothing about how they run. Cloud iPhones are real iOS in the cloud: say nothing about how they
+// are hosted, and that they are by invitation (CLOUD_PHONE_SALES, read at build time: the page is
+// prerendered). Never promise when access opens, or that an app accepts the VPN.
 
 import type { ReactNode } from 'react'
+import { env } from 'cloudflare:workers'
 import { Link } from 'spiceflow/react'
-import { FREE_TASKS_PER_MONTH, PRO_PRICE_PER_MAC } from '../lib/billing.ts'
+import { CLOUD_PHONE_PRICE, FREE_TASKS_PER_MONTH, PRO_PRICE_PER_MAC, VIRTUAL_IPHONE_PRICE_PER_MAC, VIRTUAL_IPHONE_TRIAL_DAYS } from '../lib/billing.ts'
 import { cn } from '../lib/utils.ts'
+import { CloudNoticeForm } from './cloud-notice-form.tsx'
 import { AsciiField, SetupPromptButton, VideoPlayback } from './landing-client.tsx'
 import { Icon, Logo } from './icon.tsx'
 import type { IconName, LogoName } from './icons.ts'
@@ -263,10 +268,110 @@ function PhoneScreen({ screen, wallpaper }: { screen: Screen; wallpaper: Wallpap
   return screen === 'home' ? <HomeScreen wallpaper={wallpaper} /> : <LockScreen wallpaper={wallpaper} />
 }
 
-/** The desk picture's box. Everything inside is placed in percent or in the units of this box,
+/** The box of a tile's picture. Everything inside is placed in percent or in the units of this box,
  *  so the picture scales with its tile. */
 const PICTURE = { width: 548, height: 440 }
 const PICTURE_BOX = 'relative mx-auto aspect-[548/440] w-full max-w-[560px]'
+
+/** Cloud iPhones from the back row to the front: center x, top and width in percent of the picture. */
+const CLOUD_PHONES: { x: number; top: number; width: number; depth: 0 | 1 | 2; screen: Screen; wallpaper: Wallpaper }[] = [
+  { x: 7.5, top: 9, width: 17, depth: 2, screen: 'lock', wallpaper: 'stone' },
+  { x: 92.5, top: 9, width: 17, depth: 2, screen: 'home', wallpaper: 'slate' },
+  { x: 25, top: 11, width: 25, depth: 1, screen: 'home', wallpaper: 'slate' },
+  { x: 75, top: 11, width: 25, depth: 1, screen: 'lock', wallpaper: 'stone' },
+  { x: 50, top: 14, width: 36, depth: 0, screen: 'home', wallpaper: 'graphite' },
+]
+const DEPTH = ['', 'gh-depth-1', 'gh-depth-2']
+
+/** Mist the phones stand in: blurred patches, in percent of the picture. */
+const MIST = [
+  { left: -16, bottom: -4, width: 60, height: 34, alpha: 0.1 },
+  { left: 54, bottom: 0, width: 62, height: 30, alpha: 0.09 },
+  { left: 24, bottom: -10, width: 52, height: 30, alpha: 0.3 },
+]
+
+/** Rows of rented phones that fade into mist: the front one sharp, the ones behind dimmer and out of focus. */
+function CloudVisual() {
+  return (
+    <div className='relative min-[64rem]:pt-20'>
+      <div className='gh-fade overflow-hidden'>
+        <div className={PICTURE_BOX}>
+          {CLOUD_PHONES.map((phone, i) => (
+            <div key={phone.x} className={cn('gh-float absolute', DEPTH[phone.depth])} style={{ left: `${phone.x - phone.width / 2}%`, top: `${phone.top}%`, width: `${phone.width}%`, '--i': i }}>
+              <Phone label='A cloud iPhone' className='w-full'>
+                <PhoneScreen screen={phone.screen} wallpaper={phone.wallpaper} />
+              </Phone>
+            </div>
+          ))}
+        </div>
+      </div>
+      {MIST.map((mist, i) => (
+        <span key={mist.left} aria-hidden='true' className='gh-mist' style={{ left: `${mist.left}%`, bottom: `${mist.bottom}%`, width: `${mist.width}%`, height: `${mist.height}%`, '--a': mist.alpha, '--i': i }} />
+      ))}
+    </div>
+  )
+}
+
+/** The virtual iPhone drawing, in PICTURE units: an open MacBook with a window of iPhones on its screen. */
+const LAPTOP = { screen: { x: 38, y: 30, width: 472, height: 304 }, base: { x: 8, y: 334, width: 532, height: 13 } }
+const VIRTUAL_PHONE = { width: 88, height: 184, top: 100 }
+const VIRTUAL_PHONES: { x: number; screen: Screen; wallpaper: Wallpaper }[] = [
+  { x: 71, screen: 'home', wallpaper: 'graphite' },
+  { x: 177, screen: 'lock', wallpaper: 'slate' },
+  { x: 283, screen: 'home', wallpaper: 'stone' },
+]
+/** The empty place where the next one is created. */
+const NEXT_PHONE_X = 389
+
+/** iPhones that run on a Mac: they are on its screen, with no cable and no phone on the desk. */
+function VirtualVisual() {
+  const { screen, base } = LAPTOP
+  return (
+    <div className='gh-desk relative px-5 pb-6 sm:px-8 min-[64rem]:py-10 min-[64rem]:pr-10 min-[64rem]:pl-0'>
+      <div className={PICTURE_BOX}>
+        <svg aria-hidden='true' viewBox={`0 0 ${PICTURE.width} ${PICTURE.height}`} fill='none' className='absolute inset-0 size-full'>
+          <defs>
+            <linearGradient id='gh-laptop-base' x1='0' x2='1' y1='0' y2='0'>
+              <stop offset='0' stopColor='#6f6d67' />
+              <stop offset='0.5' stopColor='#b0aea7' />
+              <stop offset='1' stopColor='#6f6d67' />
+            </linearGradient>
+          </defs>
+          <rect x={screen.x} y={screen.y} width={screen.width} height={screen.height} rx={16} fill='#0a0a0c' stroke='rgb(255 255 255 / 0.26)' />
+          <rect x={screen.x + 9} y={screen.y + 9} width={screen.width - 18} height={screen.height - 18} rx={8} fill='#141417' />
+          {[0, 1, 2].map((i) => <circle key={i} cx={screen.x + 25 + i * 13} cy={screen.y + 25} r={3.6} fill='rgb(255 255 255 / 0.18)' />)}
+          <path d={`M${screen.x + 9} ${screen.y + 41}H${screen.x + screen.width - 9}`} stroke='rgb(255 255 255 / 0.07)' />
+          <rect
+            x={NEXT_PHONE_X} y={VIRTUAL_PHONE.top} width={VIRTUAL_PHONE.width} height={VIRTUAL_PHONE.height} rx={15}
+            stroke='rgb(255 255 255 / 0.22)' strokeWidth={1.2} strokeDasharray='5 5'
+          />
+          <path
+            d={`M${NEXT_PHONE_X + VIRTUAL_PHONE.width / 2 - 8} ${VIRTUAL_PHONE.top + VIRTUAL_PHONE.height / 2}h16m-8 -8v16`}
+            stroke='rgb(255 255 255 / 0.55)' strokeWidth={1.6} strokeLinecap='round'
+          />
+          <path d={`M${base.x} ${base.y}h${base.width}v3a10 10 0 0 1 -10 10h${20 - base.width}a10 10 0 0 1 -10 -10z`} fill='url(#gh-laptop-base)' />
+          <rect x={PICTURE.width / 2 - 38} y={base.y} width={76} height={5} rx={2.5} fill='#3a3936' />
+        </svg>
+        {VIRTUAL_PHONES.map((phone) => (
+          <div
+            key={phone.x}
+            className='absolute'
+            style={{
+              left: `${(phone.x / PICTURE.width) * 100}%`,
+              top: `${(VIRTUAL_PHONE.top / PICTURE.height) * 100}%`,
+              width: `${(VIRTUAL_PHONE.width / PICTURE.width) * 100}%`,
+            }}
+          >
+            <Phone label='A virtual iPhone on the screen of a Mac' className='w-full'>
+              <PhoneScreen screen={phone.screen} wallpaper={phone.wallpaper} />
+            </Phone>
+          </div>
+        ))}
+        <p className='absolute inset-x-0 bottom-[7%] text-center text-[13px] leading-5 text-muted-foreground'>Apps, data and screens stay on your Mac.</p>
+      </div>
+    </div>
+  )
+}
 
 /** The desk drawing, in PICTURE units: a Mac seen from the front and the iPhones plugged into it. */
 const MAC = { screen: { x: 179, y: 268, width: 190, height: 120 }, base: { x: 151, y: 388, width: 246, height: 9 } }
@@ -387,10 +492,14 @@ function Facts({ rows }: { rows: [label: string, value: string][] }) {
   )
 }
 
+function Badge({ children }: { children: ReactNode }) {
+  return <span className='rounded-full border border-white/[0.14] px-2 py-0.5 text-[11.5px] leading-4 font-medium whitespace-nowrap text-white/70'>{children}</span>
+}
+
 /** A product as a soft tile: what it is, its facts and one link, with a picture beside the text
  *  (below it on narrow screens). `flip` puts the picture on the left, so stacked tiles zigzag.
  *  The text comes first for screen readers. */
-function ProductTile({ id, title, body, facts, link, visual, flip }: { id: string; title: string; body: string; facts: [string, string][]; link: ReactNode; visual: ReactNode; flip?: boolean }) {
+function ProductTile({ id, title, badge, body, facts, link, visual, flip }: { id: string; title: string; badge?: string; body: string; facts: [string, string][]; link: ReactNode; visual: ReactNode; flip?: boolean }) {
   return (
     <div
       id={id}
@@ -401,7 +510,10 @@ function ProductTile({ id, title, body, facts, link, visual, flip }: { id: strin
     >
       <div className='relative z-[1] flex flex-1 flex-col gap-7 px-7 pt-8 pb-8 sm:px-10 sm:pt-10 sm:pb-10'>
         <div className='flex flex-col gap-2.5'>
-          <h3 className='gh-display text-[27px] leading-[1.15] text-foreground sm:text-[31px]'>{title}</h3>
+          <div className='flex flex-wrap items-center gap-x-3 gap-y-2'>
+            <h3 className='gh-display text-[27px] leading-[1.15] text-foreground sm:text-[31px]'>{title}</h3>
+            {badge ? <Badge>{badge}</Badge> : null}
+          </div>
           <Lead>{body}</Lead>
         </div>
         <Facts rows={facts} />
@@ -412,10 +524,10 @@ function ProductTile({ id, title, body, facts, link, visual, flip }: { id: strin
   )
 }
 
-function Products() {
+function Products({ cloudOpen }: { cloudOpen: boolean }) {
   return (
     <section id='phones' className='flex scroll-mt-28 flex-col gap-5 pt-20 min-[64rem]:pt-24'>
-      <h2 className='sr-only'>Your own iPhones, and the tools for them</h2>
+      <h2 className='sr-only'>Three kinds of iPhone, and the tools for them</h2>
       <ProductTile
         id='own'
         flip
@@ -431,9 +543,37 @@ function Products() {
         visual={<DeskVisual />}
       />
       <ProductTile
+        id='virtual'
+        title='Virtual iPhones'
+        body='iPhones that run on your own Mac. Create one with a command. Your agent uses it like any other.'
+        facts={[
+          ['You need', 'A Mac with M3 or later'],
+          ['On the desk', 'No phone, no cable'],
+          ['Free trial', `${VIRTUAL_IPHONE_TRIAL_DAYS} days`],
+          ['Price', `$${VIRTUAL_IPHONE_PRICE_PER_MAC} per Mac per month`],
+        ]}
+        link={<ArrowLink href='/docs/virtual-iphones'>How virtual iPhones work</ArrowLink>}
+        visual={<VirtualVisual />}
+      />
+      <ProductTile
+        id='cloud'
+        flip
+        title='Cloud iPhones'
+        badge={cloudOpen ? undefined : INVITATION_ONLY}
+        body='Real iOS in our cloud, reserved for you. No Mac, no cable.'
+        facts={[
+          ['You need', 'Only your agent'],
+          ['Network', 'Mullvad VPN included'],
+          ['Apps and data', 'Kept between sessions'],
+          ['Price', `$${CLOUD_PHONE_PRICE} per iPhone per month`],
+        ]}
+        link={<ArrowLink href='#pricing'>{cloudOpen ? 'See pricing' : 'Hear when access opens'}</ArrowLink>}
+        visual={<CloudVisual />}
+      />
+      <ProductTile
         id='developers'
         title='MCP, CLI and API'
-        body='One CLI, one MCP server and one API for the iPhones on all your Macs.'
+        body='One CLI, one MCP server and one API for every iPhone, on all your Macs.'
         facts={[
           ['MCP', 'Remote, with OAuth'],
           ['CLI', 'macOS, Linux, Windows'],
@@ -656,8 +796,11 @@ function Details() {
   )
 }
 
-const FREE_PLAN = ['One iPhone of your own', 'CLI, MCP and HTTP API', `${FREE_TASKS_PER_MONTH} phone tasks per month`]
+const FREE_PLAN = ['Every core feature', 'CLI, MCP and HTTP API', `${FREE_TASKS_PER_MONTH} phone tasks per month`]
 const PRO_PLAN = ['Unlimited iPhones per Mac', 'Unlimited phone tasks', 'Daemon source access']
+const VIRTUAL_PLAN = ['iPhones that run on your Mac', 'Add-on for Free or Pro', 'Needs a Mac with M3 or later']
+const CLOUD_PLAN = ['Real iOS, reserved for you', 'No Mac needed', 'Mullvad VPN included']
+const INVITATION_ONLY = 'Invitation only'
 
 function PlanList({ items }: { items: string[] }) {
   return (
@@ -672,14 +815,23 @@ function PlanList({ items }: { items: string[] }) {
   )
 }
 
-function Plan({ name, badge, className, children }: { name: string; badge?: string; className?: string; children: ReactNode }) {
+/** One cell of the pricing grid: name, price for `per`, what it includes, then its call at the bottom. */
+function Plan({ name, badge, price, period = 'per month', per, items, children }: { name: string; badge?: string; price: number; period?: string; per: string; items: string[]; children: ReactNode }) {
   return (
-    <div className={cn('flex flex-col gap-8 border-t border-(--gh-line) p-7 first:border-t-0 sm:border-t-0 sm:border-l sm:p-8 sm:first:border-l-0', className)}>
-      <div className='flex items-center gap-2.5'>
+    <div className='flex min-w-0 flex-col gap-8 bg-background p-7 sm:p-8'>
+      <div className='flex min-h-6 items-center gap-2.5'>
         <h3 className='text-[15px] leading-6 font-medium text-foreground'>{name}</h3>
-        {badge ? <span className='rounded-full border border-white/[0.14] px-2 py-0.5 text-[11.5px] leading-4 font-medium text-white/70'>{badge}</span> : null}
+        {badge ? <Badge>{badge}</Badge> : null}
       </div>
-      {children}
+      <div className='flex flex-col gap-1.5'>
+        <div className='flex items-baseline gap-2'>
+          <span className='gh-display text-[52px] leading-none text-foreground'>${price}</span>
+          <span className='text-[15px] text-muted-foreground'>{period}</span>
+        </div>
+        <p className='text-[15px] leading-6 text-muted-foreground'>{per}</p>
+      </div>
+      <PlanList items={items} />
+      <div className='mt-auto flex flex-col items-start gap-3 pt-2'>{children}</div>
     </div>
   )
 }
@@ -689,46 +841,44 @@ function PlanNote({ children }: { children: ReactNode }) {
   return <span className='text-[13px] leading-5 text-muted-foreground sm:min-h-10'>{children}</span>
 }
 
-function Pricing() {
+const TEXT_LINK = 'text-foreground/85 underline decoration-white/25 underline-offset-4 hover:decoration-white/70'
+
+function Pricing({ cloudOpen }: { cloudOpen: boolean }) {
   return (
     <section id='pricing' className='grid scroll-mt-28 gap-10 pt-28 min-[64rem]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[64rem]:pt-36'>
-      <div className='flex flex-col gap-5'>
+      <div className='flex flex-col gap-5 self-start min-[64rem]:sticky min-[64rem]:top-28'>
         <SectionTitle>Free for one iPhone</SectionTitle>
         <Lead className='max-w-[400px]'>Pay when you add more. Pro is per Mac, with unlimited iPhones on each paid Mac.</Lead>
         <p className='text-[14px] leading-6 text-muted-foreground'>
           USD or EUR, billed monthly. Cancel anytime.{' '}
-          <Link href='/docs/pricing' className='text-foreground/85 underline decoration-white/25 underline-offset-4 hover:decoration-white/70'>How plans work</Link>
+          <Link href='/docs/pricing' className={TEXT_LINK}>How plans work</Link>
         </p>
       </div>
-      <div className={cn(FRAME, 'grid self-start sm:grid-cols-2')}>
-        <Plan name='Free'>
-          <div className='flex flex-col gap-1.5'>
-            <div className='flex items-baseline gap-2'>
-              <span className='gh-display text-[52px] leading-none text-foreground'>$0</span>
-              <span className='text-[15px] text-muted-foreground'>forever</span>
-            </div>
-            <p className='text-[15px] leading-6 text-muted-foreground'>1 iPhone of your own</p>
-          </div>
-          <PlanList items={FREE_PLAN} />
-          <div className='mt-auto flex flex-col items-start gap-3 pt-2'>
-            <ButtonLink href='/download' variant='secondary'>Download for Mac</ButtonLink>
-            <PlanNote>No card needed.</PlanNote>
-          </div>
+      <div className={cn(CELL_GRID, 'self-start sm:grid-cols-2')}>
+        <Plan name='Free' price={0} period='forever' per='1 iPhone of your own' items={FREE_PLAN}>
+          <ButtonLink href='/download' variant='secondary'>Download for Mac</ButtonLink>
+          <PlanNote>No card needed.</PlanNote>
         </Plan>
-
-        <Plan name='Pro' className='bg-(--gh-surface)'>
-          <div className='flex flex-col gap-1.5'>
-            <div className='flex items-baseline gap-2'>
-              <span className='gh-display text-[52px] leading-none text-foreground'>${PRO_PRICE_PER_MAC}</span>
-              <span className='text-[15px] text-muted-foreground'>per month</span>
-            </div>
-            <p className='text-[15px] leading-6 text-muted-foreground'>Per Mac</p>
-          </div>
-          <PlanList items={PRO_PLAN} />
-          <div className='mt-auto flex flex-col items-start gap-3 pt-2'>
-            <ButtonLink href='/subscribe' plain>Subscribe to Pro</ButtonLink>
-            <PlanNote>You pick the number of Macs in Checkout.</PlanNote>
-          </div>
+        <Plan name='Pro' price={PRO_PRICE_PER_MAC} per='Per Mac' items={PRO_PLAN}>
+          <ButtonLink href='/subscribe' plain>Subscribe to Pro</ButtonLink>
+          <PlanNote>You pick the number of Macs in Checkout.</PlanNote>
+        </Plan>
+        <Plan name='Virtual iPhones' badge={`${VIRTUAL_IPHONE_TRIAL_DAYS} days free`} price={VIRTUAL_IPHONE_PRICE_PER_MAC} per='Per Mac' items={VIRTUAL_PLAN}>
+          <ButtonLink href='/virtual-iphones/subscribe' plain variant='secondary'>Start the free trial</ButtonLink>
+          <PlanNote>Card needed. Cancel within {VIRTUAL_IPHONE_TRIAL_DAYS} days and pay nothing.</PlanNote>
+        </Plan>
+        <Plan name='Cloud iPhones' badge={cloudOpen ? undefined : INVITATION_ONLY} price={CLOUD_PHONE_PRICE} per='Per iPhone' items={CLOUD_PLAN}>
+          {cloudOpen ? (
+            <>
+              <ButtonLink href='/cloud-phones/new' plain variant='secondary'>Rent a cloud iPhone</ButtonLink>
+              <PlanNote>Each iPhone is its own subscription.</PlanNote>
+            </>
+          ) : (
+            <>
+              <CloudNoticeForm />
+              <PlanNote>We email you when access opens. Invited? <a href='/cloud-phones/new' className={TEXT_LINK}>Rent a cloud iPhone</a></PlanNote>
+            </>
+          )}
         </Plan>
       </div>
     </section>
@@ -741,6 +891,18 @@ const FAQ = [
     a: 'A Mac, a USB cable and Bluetooth. No jailbreak, no Xcode and no app on the phone.',
   },
   {
+    q: 'What is a virtual iPhone?',
+    a: 'An iPhone that runs on your own Mac, an M3 or later. It needs no cable, no Bluetooth and no phone on the desk. Your agent uses the same commands. Its App Store lists the apps we offer, not all of Apple\u2019s store.',
+  },
+  {
+    q: 'How do I get a cloud iPhone?',
+    a: 'Cloud iPhones are by invitation for now. Leave your email under Pricing and we write to you when access opens. An invited account rents one from the dashboard.',
+  },
+  {
+    q: 'How does a cloud iPhone connect to the internet?',
+    a: 'Through Mullvad VPN, included in the price. We do not promise that a given app or service accepts it.',
+  },
+  {
     q: 'Which agents does it work with?',
     a: 'Agents with a shell use the CLI: Claude Code, Codex, Cursor, OpenCode and others. The rest add ghosthand.dev/mcp as a remote MCP server.',
   },
@@ -750,7 +912,7 @@ const FAQ = [
   },
   {
     q: 'Do you store what is on my screen?',
-    a: 'With the CLI on your Mac, the screen stays on that Mac. Remote MCP and API calls pass through ghosthand.dev. Phone tasks send the screen to the AI model and keep the task history for one day.',
+    a: 'With the CLI on your Mac, the screen stays on that Mac. Remote MCP and API calls pass through ghosthand.dev. Phone tasks send the screen to the AI model and keep the task history for one day. The screen of a cloud iPhone always passes through our servers.',
   },
 ]
 
@@ -794,14 +956,17 @@ function Cta() {
 }
 
 export function LandingPage() {
+  // Public sales only: the page is prerendered, so it cannot know who is invited.
+  const sales: string = env.CLOUD_PHONE_SALES
+  const cloudOpen = sales === 'open'
   return (
     <div className='landing not-prose mx-auto flex w-full flex-col text-foreground lg:max-w-(--grid-max-width)'>
       <Hero />
-      <Products />
+      <Products cloudOpen={cloudOpen} />
       <Features />
       <Runs />
       <Details />
-      <Pricing />
+      <Pricing cloudOpen={cloudOpen} />
       <Faq />
       <Cta />
     </div>

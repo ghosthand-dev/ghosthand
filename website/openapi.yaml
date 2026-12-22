@@ -4006,6 +4006,9 @@ components:
         unsupported:
           type: string
           description: Why this Mac cannot run virtual iPhones. Absent when it can.
+        diskShort:
+          type: string
+          description: Why a create cannot start now for lack of free disk, with the GB it needs. Absent when there is enough.
         runtime:
           type: object
           required: [file, sha256]

@@ -2269,6 +2269,8 @@ export interface components {
         VirtualIPhones: {
             /** @description Why this Mac cannot run virtual iPhones. Absent when it can. */
             unsupported?: string;
+            /** @description Why a create cannot start now for lack of free disk, with the GB it needs. Absent when there is enough. */
+            diskShort?: string;
             /** @description The runtime this daemon runs virtual iPhones on, from `GET /api/cli/virtual-runtimes/<file>` on ghosthand.dev. */
             runtime: {
                 file: string;

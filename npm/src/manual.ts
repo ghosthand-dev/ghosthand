@@ -128,7 +128,7 @@ export const OPTION_HELP = {
   timeoutMs: 'With --wait-text: verification deadline, 1...60000 ms (default: 5000); starts after input completes',
   app: 'Use the Documents folder of this app (only apps with file sharing, see app list) instead of the media folder',
   json: 'Print JSON',
-  mock: 'Run on fixed state without a phone: sign-in, signing-in, permissions, no-phone, trust, unlock, unreadable, bluetooth-off, bluetooth-permission, bluetooth-restricted, bluetooth-unsupported, bluetooth-starting, bluetooth-error, pair, connecting, ready, developer-mode, xctest-starting, xctest-failed, xctest-ready, home-button, several, fleet, remote, chat, tour',
+  mock: 'Run on fixed state without a phone: sign-in, signing-in, permissions, no-phone, trust, unlock, unreadable, bluetooth-off, bluetooth-permission, bluetooth-restricted, bluetooth-unsupported, bluetooth-starting, bluetooth-error, pair, connecting, ready, developer-mode, xctest-starting, xctest-failed, xctest-ready, home-button, several, fleet, remote, chat, virtual, virtual-empty, virtual-unsupported, virtual-new, virtual-disk-full, virtual-addon, virtual-create, virtual-boot, virtual-failed, virtual-stopped, tour',
   snapshot: 'Save the window to PNG after 2.5 s and quit (with --foreground). Mocks render in process; live backdrop blur needs Screen Recording',
   foreground: 'Stay in this process instead of detaching',
   background: 'Open the window behind the user\'s windows without taking focus: for agents that check the window with accessibility tools (cua-driver)',

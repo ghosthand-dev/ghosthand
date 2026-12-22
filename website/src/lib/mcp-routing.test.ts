@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { macSlug, mcpSpanAttributes, mergeListReplies, parseJsonRpc, parseSseMessage, routeMcpCall, type McpRoute, type OfflineMac, type OnlineMac } from './mcp-routing.ts'
+import { macSlug, mcpSpanAttributes, mergeListReplies, noMacMessage, noMacSetupStatus, parseJsonRpc, parseSseMessage, routeMcpCall, type McpRoute, type OfflineMac, type OnlineMac } from './mcp-routing.ts'
 
 const air: OnlineMac = { slug: 'air', name: 'MacBook Air' }
 const studio: OnlineMac = { slug: 'studio', name: 'Mac Studio' }
@@ -11,7 +11,7 @@ const call = (args: Record<string, unknown>, name = 'screenshot') => ({ jsonrpc:
 
 describe('routeMcpCall', () => {
   test('cloud iPhones are the always-online Mac `cloud`', () => {
-    const route = (message: object, online: OnlineMac[], cloud = true) => routeMcpCall({ message, online, offline: [mini], cloud, now: NOW, site: SITE })
+    const route = (message: object, online: OnlineMac[], cloud = true) => routeMcpCall({ message, online, offline: [mini], cloud, sales: 'closed', now: NOW, site: SITE })
     const kind = (r: McpRoute) => (r.kind === 'reply' ? (r.body as any).result?.content?.[0]?.text ?? (r.body as any).result?.instructions?.slice(0, 80) : r)
     expect({
       lease: kind(route(call({ lease: 'cloud:7' }), [air])),
@@ -33,7 +33,7 @@ describe('routeMcpCall', () => {
         "cloudOnlyList": {
           "kind": "cloud",
         },
-        "initializeCloudOnly": "This ghosthand account has cloud iPhones: virtual iPhones on ghosthand's servers",
+        "initializeCloudOnly": "This ghosthand account has cloud iPhones: real iOS in the cloud, under the Mac "",
         "initializeWithMac": {
           "kind": "forward",
           "slug": "air",
@@ -60,8 +60,56 @@ describe('routeMcpCall', () => {
     `)
   })
 
+  test('an account without an iPhone hears every way to get one, the cloud only while it is on sale', () => {
+    const texts = (['closed', 'invite', 'open'] as const).map((sales) => ({
+      sales, message: noMacMessage({ offline: [], now: NOW, sales }), status: noMacSetupStatus({ offline: [], now: NOW, sales }),
+    }))
+    expect(texts).toMatchInlineSnapshot(`
+      [
+        {
+          "message": "This ghosthand account has no iPhone yet. There is more than one way to get one. Explain every way below to the user first and ask which one they want:
+      - Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone.
+      - A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial.
+      For both, send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then chooses their own iPhone or a virtual one. The window shows each step. For a virtual iPhone, wait with \`list\` every 30 seconds instead of \`setup-status\`: it shows the progress, then the iPhone as (virtual). Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
+          "sales": "closed",
+          "status": {
+            "macs": [],
+            "next": "On your Mac, open https://ghosthand.dev/download, install Ghosthand and sign in with Google, with the same account you use in this AI app. Then choose in its window: your own iPhone over USB, or a virtual iPhone that runs on the Mac (M3 or later).",
+            "ready": false,
+          },
+        },
+        {
+          "message": "This ghosthand account has no iPhone yet. There is more than one way to get one. Explain every way below to the user first and ask which one they want:
+      - Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone.
+      - A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial.
+      - A cloud iPhone: real iOS in the cloud, no Mac needed. It has a waitlist: https://ghosthand.dev/cloud-phones.
+      For the first two, send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then chooses their own iPhone or a virtual one. The window shows each step. For a virtual iPhone, wait with \`list\` every 30 seconds instead of \`setup-status\`: it shows the progress, then the iPhone as (virtual). Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
+          "sales": "invite",
+          "status": {
+            "macs": [],
+            "next": "On your Mac, open https://ghosthand.dev/download, install Ghosthand and sign in with Google, with the same account you use in this AI app. Then choose in its window: your own iPhone over USB, or a virtual iPhone that runs on the Mac (M3 or later). No Mac? A cloud iPhone: real iOS in the cloud, no Mac needed. It has a waitlist: https://ghosthand.dev/cloud-phones.",
+            "ready": false,
+          },
+        },
+        {
+          "message": "This ghosthand account has no iPhone yet. There is more than one way to get one. Explain every way below to the user first and ask which one they want:
+      - Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone.
+      - A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial.
+      - A cloud iPhone: real iOS in the cloud, no Mac needed. Billed per iPhone. Rent it on https://ghosthand.dev/dashboard.
+      For the first two, send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then chooses their own iPhone or a virtual one. The window shows each step. For a virtual iPhone, wait with \`list\` every 30 seconds instead of \`setup-status\`: it shows the progress, then the iPhone as (virtual). Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
+          "sales": "open",
+          "status": {
+            "macs": [],
+            "next": "On your Mac, open https://ghosthand.dev/download, install Ghosthand and sign in with Google, with the same account you use in this AI app. Then choose in its window: your own iPhone over USB, or a virtual iPhone that runs on the Mac (M3 or later). No Mac? A cloud iPhone: real iOS in the cloud, no Mac needed. Billed per iPhone. Rent it on https://ghosthand.dev/dashboard.",
+            "ready": false,
+          },
+        },
+      ]
+    `)
+  })
+
   test('tools/call targets', () => {
-    const route = (args: Record<string, unknown>, online: OnlineMac[], name?: string, offline: OfflineMac[] = []) => routeMcpCall({ message: call(args, name), online, offline, cloud: false, now: NOW, site: SITE })
+    const route = (args: Record<string, unknown>, online: OnlineMac[], name?: string, offline: OfflineMac[] = []) => routeMcpCall({ message: call(args, name), online, offline, cloud: false, sales: 'closed', now: NOW, site: SITE })
     expect({
       lease: route({ lease: 'studio:42' }, [air, studio]),
       leaseOverMac: route({ lease: 'studio:42', mac: 'air' }, [air, studio]),
@@ -111,7 +159,10 @@ describe('routeMcpCall', () => {
             "result": {
               "content": [
                 {
-                  "text": "No Mac is set up for this ghosthand account yet. Ghosthand controls an iPhone that is plugged into a Mac with a USB cable, so the user must install the Ghosthand app on a Mac first. Send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then plugs in the iPhone, taps Trust on it and pairs Bluetooth. The window shows each step. Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
+                  "text": "This ghosthand account has no iPhone yet. There is more than one way to get one. Explain every way below to the user first and ask which one they want:
+      - Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone.
+      - A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial.
+      For both, send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then chooses their own iPhone or a virtual one. The window shows each step. For a virtual iPhone, wait with \`list\` every 30 seconds instead of \`setup-status\`: it shows the progress, then the iPhone as (virtual). Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
                   "type": "text",
                 },
               ],
@@ -147,7 +198,10 @@ describe('routeMcpCall', () => {
             "result": {
               "content": [
                 {
-                  "text": "No Mac is set up for this ghosthand account yet. Ghosthand controls an iPhone that is plugged into a Mac with a USB cable, so the user must install the Ghosthand app on a Mac first. Send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then plugs in the iPhone, taps Trust on it and pairs Bluetooth. The window shows each step. Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
+                  "text": "This ghosthand account has no iPhone yet. There is more than one way to get one. Explain every way below to the user first and ask which one they want:
+      - Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone.
+      - A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial.
+      For both, send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then chooses their own iPhone or a virtual one. The window shows each step. For a virtual iPhone, wait with \`list\` every 30 seconds instead of \`setup-status\`: it shows the progress, then the iPhone as (virtual). Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
                   "type": "text",
                 },
               ],
@@ -208,7 +262,7 @@ describe('routeMcpCall', () => {
     const toolsList = { jsonrpc: '2.0', id: 'a', method: 'tools/list', params: { _meta: modernMeta } }
     const oldModern = { ...call({}), params: { name: 'list', _meta: { ...modernMeta, 'io.modelcontextprotocol/protocolVersion': '2020-01-01' } } }
     const noCapabilities = { ...toolsList, params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } } }
-    const route = (message: object, online: OnlineMac[], offline: OfflineMac[] = []) => routeMcpCall({ message, online, offline, cloud: false, now: NOW, site: SITE })
+    const route = (message: object, online: OnlineMac[], offline: OfflineMac[] = []) => routeMcpCall({ message, online, offline, cloud: false, sales: 'closed', now: NOW, site: SITE })
     const text = (r: McpRoute) => (r.kind === 'reply' ? (r.body as any).result.content[0].text : r)
     const init = route(initialize, [])
     const list = route(toolsList, [])
@@ -231,7 +285,10 @@ describe('routeMcpCall', () => {
     }).toMatchInlineSnapshot(`
       {
         "callMacOffline": "This ghosthand account has a Mac but none is online: Mac mini (mini, last seen 3 hours ago). Ghosthand needs that Mac awake, on the internet, with the iPhone plugged in. Ask the user to wake the Mac (or turn it on and log in) and open the Ghosthand app from Applications; it starts the background service and reconnects in a few seconds. To use a different Mac, they install Ghosthand on it from https://ghosthand.dev/download and sign in with the same Google account. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
-        "callNoMac": "No Mac is set up for this ghosthand account yet. Ghosthand controls an iPhone that is plugged into a Mac with a USB cable, so the user must install the Ghosthand app on a Mac first. Send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then plugs in the iPhone, taps Trust on it and pairs Bluetooth. The window shows each step. Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
+        "callNoMac": "This ghosthand account has no iPhone yet. There is more than one way to get one. Explain every way below to the user first and ask which one they want:
+      - Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone.
+      - A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial.
+      For both, send the user the link https://ghosthand.dev/download and ask them to open it on their Mac, not on the phone. The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then chooses their own iPhone or a virtual one. The window shows each step. For a virtual iPhone, wait with \`list\` every 30 seconds instead of \`setup-status\`: it shows the progress, then the iPhone as (virtual). Do not ask the user to run commands in a terminal, and do not try to do the setup for them. To wait, call \`setup-status\` every 10 seconds, for up to 15 minutes. It returns \`ready\` and \`next\`, the step the user must do now; tell the user \`next\` each time it changes. When ready is true, call \`list\` and acquire the iPhone. If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.",
         "callShape": [
           "content",
           "isError",
@@ -244,7 +301,7 @@ describe('routeMcpCall', () => {
           "capabilities": {
             "tools": {},
           },
-          "instructions": "No Mac is set up for this ghosthand account yet. Ghosthand c",
+          "instructions": "This ghosthand account has no iPhone yet. There is more than",
           "protocolVersion": "2025-11-25",
           "serverInfo": {
             "icons": [
@@ -295,7 +352,7 @@ describe('routeMcpCall', () => {
         "setupStatusNoMac": {
           "content": [
             {
-              "text": "{"ready":false,"next":"On your Mac, open https://ghosthand.dev/download, install Ghosthand and sign in with Google, with the same account you use in this AI app.","macs":[]}",
+              "text": "{"ready":false,"next":"On your Mac, open https://ghosthand.dev/download, install Ghosthand and sign in with Google, with the same account you use in this AI app. Then choose in its window: your own iPhone over USB, or a virtual iPhone that runs on the Mac (M3 or later).","macs":[]}",
               "type": "text",
             },
           ],

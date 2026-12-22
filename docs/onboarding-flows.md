@@ -9,6 +9,19 @@ description: Every way a new user starts with ghosthand (landing page prompt, re
 no iPhone, iPhone not set up, plan limit) answers with one thing the user must do, in words
 the agent can pass on, plus a link when one helps. The agent never does setup for the user.
 
+**The options come first.** A user without an iPhone hears every way to get one, and chooses,
+before the agent opens setup. Each text for agents below carries the same list:
+
+| Way | Needs | Next step |
+| --- | --- | --- |
+| Their own iPhone on USB | a Mac, a USB cable, Bluetooth | `ghosthand setup` |
+| A virtual iPhone on their Mac | M3 or later, macOS 15.2 or later, the paid add-on | `ghosthand virtual create`, or the setup window |
+| A cloud iPhone | no Mac | the waitlist, https://ghosthand.dev/cloud-phones |
+
+**The cloud line follows `CLOUD_PHONE_SALES`** (`website/wrangler.jsonc`). While it is `closed`,
+errors, empty states and the CLI help do not name cloud iPhones; accounts that have one still see
+theirs. The landing page, the pricing and the setup prompt always show them as a waitlist.
+
 | Flow | Starts in | Agent runs on | Agent waits with |
 | --- | --- | --- | --- |
 | [1. Copy setup prompt](#1-copy-setup-prompt-landing-page) | ghosthand.dev hero | the user's Mac | `ghosthand setup status` |
@@ -18,7 +31,8 @@ the agent can pass on, plus a link when one helps. The agent never does setup fo
 | [5. More iPhones or Macs](#5-a-second-iphone-or-a-second-mac) | `acquire` | any | none: the user subscribes |
 | [6. Virtual iPhones](#6-virtual-iphones-on-the-users-mac) | `virtual create` | the user's Mac, or MCP with `mac` | `list` |
 
-All flows end in the same **setup window** on the Mac. Its screens, in order:
+All flows with an iPhone on USB end in the same **setup window** on the Mac. After the sign-in it
+asks once how to get an iPhone (USB, virtual, cloud waitlist). Its screens for USB, in order:
 
 ```
 sign in ──> permissions ──> connect ──> trust ──> unlock ──> pair ──> connecting ──> ready
@@ -35,13 +49,15 @@ cannot see the Mac still guides the user. The text lives in `Controller.nextStep
 
 ## 1. Copy setup prompt (landing page)
 
-The hero on ghosthand.dev has **Copy setup prompt** (`website/src/components/hero-section.tsx`).
+The hero on ghosthand.dev has **Copy setup prompt** (`website/src/components/setup-prompt.md`).
 The user pastes it into a local agent: Claude Code, Codex, opencode.
 
 ```
 user                          local agent (on the Mac)                   Mac
 ────                          ────────────────────────                   ───
-paste prompt ───────────────> uname = Darwin? ── no ──> "open ghosthand.dev/download on
+paste prompt ───────────────> explains the three ways, asks which one
+"cloud" ────────────────────> gives the waitlist link, stop
+"my own" or "virtual" ──────> uname = Darwin? ── no ──> "open ghosthand.dev/download on
                               │                          your Mac, add ghosthand.dev/mcp"
                               │ yes                      (flow 2), stop
                               ▼
@@ -52,7 +68,7 @@ paste prompt ───────────────> uname = Darwin? ─�
                               ▼
 signs in, plugs iPhone, <──── poll `setup status` every 2 s,
 taps Trust, pairs             say `next` when it changes
-                              │ ready: true
+                              │ ready: true (virtual: `list` shows it)
                               ▼
 sees a screenshot <────────── ghosthand list, screenshot
 ```
@@ -77,7 +93,8 @@ adds connector ───────> OAuth (Google) ───────> acco
                                                  mcp-tools.json, instructions
                                                  start with the next step
 "check my iPhone" ────> list ─────────────────> no Mac online: tool error
-                                                 "send ghosthand.dev/download..."
+                                                 with every way to get an iPhone
+chooses one <────────── explains them, asks
 opens link on Mac <──── "install Ghosthand on
                         your Mac: <link>"
 installs .pkg ──────────────────────────────────────────────────────────────> setup window
@@ -93,12 +110,12 @@ plugs, trusts, pairs <─ says `next` when it
 
 | State | Who answers | `list`, `acquire`, other tools | `setup-status` |
 | --- | --- | --- | --- |
-| No Mac ever signed in | hub | error: install from the download link, sign in with the same Google account, then the window's steps | `ready: false`, `next`: open the link on the Mac and sign in |
+| No Mac ever signed in | hub | error: every way to get an iPhone, to explain first; then the download link, sign in with the same Google account, the window's steps | `ready: false`, `next`: open the link on the Mac, sign in, choose in the window |
 | Mac signed in, offline | hub (waits 5 s if it dropped in the last minute) | error: wake Mac X (last seen ...), open Ghosthand; or install on another Mac | `ready: false`, `next`: wake Mac X |
 | Lease of an offline Mac, others online | hub | error: `X is offline. Online: ...`, wake X or acquire on an online Mac; an unknown slug says the account has no such Mac | same |
 | Several Macs online, no `mac` | hub | `list` asks every Mac; others: error "pass mac" | error "pass mac" |
 | Mac online, Camera not allowed | daemon | `permission-denied` + open setup, poll status | `next`: click Allow Camera and Allow Bluetooth |
-| Mac online, iPhone never connected | daemon | `no-device` naming the Mac, first-time steps, open setup, poll status | `next`: plug the iPhone into Mac X |
+| Mac online, iPhone never connected | daemon | `no-device` naming the Mac, every way to get an iPhone, to explain first; setup only after the user chose their own | `next`: choose in the window, or plug the iPhone into Mac X |
 | iPhone unplugged now | daemon | `no-device` with the USB check per iPhone | `next`: plug in |
 | iPhone untrusted, locked, not paired | daemon | `list` shows it with its state, or `no-device` with the USB check when screen capture does not list it yet; input fails with `bluetooth-*` + setup hint | `next`: tap Trust / unlock / pair |
 | Free plan already used by another iPhone | daemon, from `/api/cli/lease-check` | `subscription-required` with the subscribe and dashboard links | not checked: setup can be ready |
@@ -147,7 +164,8 @@ do next, so it ends up in the same window:
 ```
 ghosthand list ──> login-required? ──> `ghosthand setup`, tell user, poll setup status
                ──> permission-denied ──> same
-               ──> no-device ─────────> same (first time: plug, unlock, Trust)
+               ──> no-device ─────────> first time: explain the ways to get an iPhone, ask, then act
+                                        later: same as above
                ──> iPhone listed ─────> acquire ──> subscription-required? ──> show links
 ```
 
@@ -206,10 +224,11 @@ on the same Mac take about a minute. A daemon restart continues a create.
 | --- | --- |
 | No Mac, Mac offline, `setup-status` without a Mac | `website/src/lib/mcp-routing.ts` (`noMacMessage`, `noMacSetupStatus`) |
 | `next` for each setup screen | `daemon/Sources/ghosthand/controller.swift` (`nextStep`) |
-| No iPhone, first-time steps | `daemon/Sources/ghosthand/controller.swift` (`noDevice`) |
+| The ways to get an iPhone: CLI help, MCP instructions, daemon error | `npm/src/manual.ts` (`IPHONE_OPTIONS`), used by `noDevice` in `daemon/Sources/ghosthand/controller.swift` |
+| The same for an account with no Mac | `website/src/lib/mcp-routing.ts` (`noMacMessage`) |
 | Setup hint on connection errors | `daemon/Sources/ghosthand/api.swift` (`setupHint`, `setupPollingHint`) |
 | Plan limit | `website/src/lib/billing.ts` (message), `daemon/Sources/ghosthand/account.swift` (links) |
-| Landing page prompt | `website/src/components/hero-section.tsx` |
+| Landing page prompt | `website/src/components/setup-prompt.md` |
 | Ready screen prompt | `daemon/Sources/ghosthand/setup-app.swift` (`copyPrompt`) |
 | Virtual iPhone add-on | `website/src/lib/billing.ts` (`virtualAddonRequired`, notices), `website/src/cli-api.ts` (links) |
 | Virtual iPhone Mac, disk, create progress | `daemon/Sources/ghosthand/virtual-iphones.swift` (`VirtualPreflight.unsupported`, `beginCreate`, `createLine`) |

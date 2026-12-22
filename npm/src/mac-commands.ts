@@ -105,8 +105,9 @@ cli
     in, trust, unlock, pair over Bluetooth) and updates by itself every second. The Mac is discoverable over
     Bluetooth only while this window shows the pairing step. When the iPhone is ready it
     offers a prompt to copy for an agent.
-    - Agents: run this when the user wants to connect a new iPhone, or when \`list\` or an
-      error shows no iPhone, an untrusted one, or a Bluetooth link that never connects.
+    - Agents: run this when the user chose to connect their own iPhone, or when an error shows
+      an untrusted iPhone or a Bluetooth link that never connects. No iPhone yet and no choice
+      made? Explain the ways to get one first (\`ghosthand --help\`): this is only one of them.
       A locked iPhone that is trusted and paired needs \`unlock\` or the user, not setup.
       Tell the user to complete setup in the small Ghosthand window. All window actions
       are user-only; do not interact with it. Poll \`ghosthand setup status\` every 2 seconds until
@@ -201,7 +202,7 @@ cli
       Sign in button). The daemon checks the server itself, so Ctrl-C does not stop the
       sign-in. Signing in also lets this Mac's CLI use the iPhones of the account's other Macs.
     - On Linux or Windows this is the only sign-in. Agents run it and give the user the page
-      and the code. Then \`list\` shows the cloud iPhones and the iPhones of every signed-in Mac.
+      and the code. Then \`list\` shows the iPhones of the account, on every signed-in Mac.
       Scripts can set GHOSTHAND_TOKEN instead.
   `)
   .example('ghosthand account login')

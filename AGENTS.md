@@ -93,6 +93,7 @@ CLI ──daemon.sock──> daemon (laptop) ──/macs/studio/v1/..., session 
 - **Cloud iPhones redo the daemon in the Worker:** a new command, flag, route or MCP tool also needs its cloud handler or an unsupported entry (`HANDLERS`/`UNSUPPORTED_TOOLS` in `website/src/cloud/mcp.ts`, `ROUTES` in `api.ts`). Run `pnpm generate-docs`, then `pnpm typecheck` in website/: tsc fails on a missing tool, argument or route.
 - **Parity cases:** tap-by-text, waitText, scroll strokes and OCR shaping must match `daemon/Tests/ghosthandTests/fixtures/parity.json` (daemon `parity-tests.swift`, cloud `website/src/cloud/parity.test.ts` via `website/src/cloud/core.ts`). Change that behavior only together with the file.
 - **Leases in MCP carry the Mac:** print them with `MCPArgs.remote`, read them with `MCPArgs.lease`. The hub sends the Mac slug in the `ghosthand-mac` header.
+- **The ways to get an iPhone come first:** their own on USB, a virtual one on their Mac, a cloud one (see `CLOUD_PHONE_SALES`). Every text for an agent whose user has no iPhone lists them and says to explain them and ask, before setup. The list is `IPHONE_OPTIONS` (`npm/src/manual.ts`, also in the daemon) and `noMacMessage` (`website/src/lib/mcp-routing.ts`).
 - **Onboarding:** every empty state (no Mac, Mac offline, no iPhone, setup not done, plan limit) tells the agent the user's next step; `setup-status` returns it as `next`, also from the hub before any Mac exists. Read `docs/onboarding-flows.md` before changing setup, MCP empty states or their text.
 - **Check both:** `swift test` in `daemon/` covers the MCP protocol, lease prefixes and the description conversion. For a real check, run `pnpm dev` in website/, start the daemon with `GHOSTHAND_SERVER=http://localhost:8047`, and connect `npx @modelcontextprotocol/inspector` to http://localhost:8047/mcp.
 
@@ -194,17 +195,24 @@ browser ──WSS /api/devices/stream (session)──> PreviewRelay DO (org:sour
 # Cloud phones (rented virtual iPhones)
 
 - **Sales switch:** `CLOUD_PHONE_SALES` in `website/wrangler.jsonc` says who can open a Checkout,
-  including renewal of a canceled phone: `closed` (only `CLOUD_ADMINS`), `invite` (also invited
-  emails; both environments use it) or `open` (everyone). `canRentCloudPhone(userId)`
+  including renewal of a canceled phone: `closed` (only `CLOUD_ADMINS`; today, in both
+  environments), `invite` (also invited emails) or `open` (everyone). `canRentCloudPhone(userId)`
   (`src/cloud/access.ts`) is the only gate. Pass the authenticated user id, never an email or id
   supplied in the request. This is normal paid Checkout.
   Existing phones, recurring charges, webhooks and billing portal access keep working.
   This does not expire Checkout URLs already issued by Stripe. Before closing a launched
   product, expire its open cloud Checkout sessions on every Stripe account too.
+- **One switch for texts too:** while it is `closed`, errors, empty states and help for agents
+  never name cloud iPhones to accounts without one. Owners see theirs: `list`, and the note of
+  `acquire` (`CLOUD_LEASE_NOTICE`). The website reads it with `cloudSales()` (`src/cloud/sales.ts`).
+  `npm/scripts/build.ts` copies the value into the CLI help (`src/generated/cloud-sales.ts`), which
+  is also the daemon's MCP text and the docs. After a change run `node scripts/build.ts --js` in
+  npm/ and `pnpm generate-docs` in website/, then release. Write help that is true for virtual and
+  cloud iPhones as "virtual iPhones".
 - **Invites:** admins add and remove emails on `/admin/invites` (linked from `/admin/fleet`). One
-  `cloud_access` row per email holds the invite and the "Notify me" request of the landing page
-  and `/cloud-phones`. No email is sent on an invite: tell the person yourself. The list is not a
-  waitlist: no position, no promised date.
+  `cloud_access` row per email holds the invite and the waitlist entry of the landing page
+  and `/cloud-phones`. No email is sent on an invite: tell the person yourself. Say "waitlist",
+  but never promise a position or a date.
 - **Shared org reads:** `getPersonalOrg` never loads cloud phones. Dashboard and checkout
   use `getCloudPhones`; discovery checks cloud subscriptions before querying cloud tables.
 - **Preview deploy never migrates production.** It checks the shared database ledger with
@@ -353,7 +361,7 @@ website: @strada.sh/sdk <── src/telemetry.ts: initStrada, typed trackEvent, 
 ```
 index.mdx ──> landing.tsx (sections, HTML phones, prices from lib/billing.ts)
                 ├─> landing-client.tsx  'use client': AsciiField (WebGL shader), copy buttons
-                ├─> cloud-notice-form.tsx  'use client': "Notify me", POST /api/cloud-notice (also on /cloud-phones)
+                ├─> waitlist-form.tsx  'use client': "Join the waitlist", POST /api/cloud-waitlist (also on /cloud-phones)
                 ├─> icon.tsx, icons.ts  lucide icons and brand logos drawn by the app (also the Devices tab)
                 └─> src/landing.css     scoped to .landing: tokens, loops, phone frame
 ```
@@ -365,7 +373,7 @@ index.mdx ──> landing.tsx (sections, HTML phones, prices from lib/billing.ts
 - **Breakpoints:** in `landing.tsx` use `min-[64rem]:`, never `lg:`. Holocron sets `lg` in px, which Tailwind sorts before the rem breakpoints, so an `sm:` class on the same property wins over `lg:`.
 - The docs tab bar is hidden on the landing page (`.slot-tabbar` rule in `landing.css`).
 - **Copy rules:** prices and limits come from `lib/billing.ts`, never typed in text. Cloud iPhones are "real iOS in the cloud": say nothing about how they are hosted. Say only "virtual iPhone" for the ones on the user's Mac, never how they run, and that they need M3 or later. Claim a feature for all kinds of phone only when cloud phones have it (`UNSUPPORTED_TOOLS` in `src/cloud/mcp.ts`), and never promise that an app accepts the VPN.
-- **The cloud call follows `CLOUD_PHONE_SALES`**: `open` links to `/cloud-phones/new`, anything else shows an "Invitation only" badge and the "Notify me" form. The page is prerendered (`rendering: static`), so the value is the one at build time and the page cannot know who is invited: `/cloud-phones/new` sends a person without an invite to `/cloud-phones`. Server actions do not work on it (its POST is a 404): use an API route.
+- **Cloud iPhones are always a waitlist here** and in the pricing, whatever `CLOUD_PHONE_SALES` says: a "Waitlist" badge, the email form, no link to Checkout. The page is prerendered (`rendering: static`), so server actions do not work on it (its POST is a 404): use an API route.
 - **Prices in `index.mdx` and `docs/pricing.mdx` are typed**, because the `.md` view prints MDX expressions as text. Change them together with `lib/billing.ts`.
 - **Phones in the cards are HTML** (`Phone` and its screens, sized in em), not recordings.
 

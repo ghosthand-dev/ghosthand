@@ -42,7 +42,7 @@ enough for LLM vision, and the same coordinates `tap` and `swipe` take.
   the result after you submit (next screen or error).
 - Expected a dialog but the image has none? Take another normal screenshot first:
   permission alerts can appear 1-2 s after the tap, after the action's screenshot.
-- Cloud iPhones already show system dialogs. --native uses the same capture without
+- Virtual iPhones already show system dialogs. --native uses the same capture without
   saving a photo. For native pixels use --scale 1 on the screenshot and on each input.
 - On USB, --native is a last resort: only when a second normal screenshot still misses a
   dialog you expect (often the screen is dimmed, but not always). A few system dialogs

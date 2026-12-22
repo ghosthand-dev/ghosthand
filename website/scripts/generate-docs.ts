@@ -182,13 +182,21 @@ function loopMarkdown(loop: string): string {
     .join('\n')
 }
 
+/** The "No iPhone yet" paragraph and its list. */
+function optionsMarkdown(options: string): string {
+  const [intro, ...items] = options.trim().split(/\n {4}(?=- )/)
+  return escapeProse(`${intro!.replace(/\n\s+/g, ' ')}\n\n${items.join('\n')}`)
+}
+
 /** The rules list of the agent manual as plain markdown bullets. */
 function rulesMarkdown(rules: string): string {
   return escapeProse(rules.split('\n').map((l) => l.replace(/^ {4}/, '')).join('\n').trim())
 }
 
 function overviewPage(): string {
-  const [loop, rules] = manual.agentLoop.split('\n  Rules:\n')
+  const [beforeRules, rules] = manual.agentLoop.split('\n  Rules:\n')
+  const [loop, options] = beforeRules.split(/\n {2}(?=No iPhone yet)/)
+  if (!rules || !options) throw new Error('npm/src/manual.ts: AGENT_LOOP lost its "Rules:" or "No iPhone yet" paragraph')
   const loopSteps = loopMarkdown(loop)
   const grouped = new Set(groups.flatMap((g) => g.commands))
   const other = manual.commands.filter((c) => !grouped.has(c.name)).map((c) => c.name)
@@ -211,8 +219,8 @@ function overviewPage(): string {
     npx ghosthand --help
     ${'```'}
 
-    On Linux and Windows the same CLI drives your cloud iPhones and the iPhones of your signed-in
-    Macs through ghosthand.dev. Sign in once with ${'`ghosthand account login`'}; ${'`setup`'},
+    On Linux and Windows the same CLI drives the iPhones of your account through
+    ghosthand.dev. Sign in once with ${'`ghosthand account login`'}; ${'`setup`'},
     ${'`dashboard`'} and ${'`daemon`'} need a Mac.
 
     ## Agent loop
@@ -222,6 +230,10 @@ function overviewPage(): string {
     ${loopSteps}
 
     The full rules are in the [agent manual](#agent-manual).
+
+    ## Ways to get an iPhone
+
+    ${optionsMarkdown(options)}
 
     ## Global options
 

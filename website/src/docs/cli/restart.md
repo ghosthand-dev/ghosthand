@@ -15,7 +15,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Ask the user first. On a cloud iPhone, wait for the restart to finish before sending input.
+Ask the user first. A virtual iPhone is ready when the command returns.
 On USB, iOS ignores the Bluetooth keyboard until a person unlocks the iPhone by hand
 once, so `unlock` cannot do it. The USB screen and lease return in about a minute.
 

@@ -51,6 +51,7 @@ import type { components } from './generated/daemon-api.ts'
 import { readBounded } from './lib/read-bounded.ts'
 import { cloudApi } from './cloud/api.ts'
 import { callCloudTool } from './cloud/mcp.ts'
+import { cloudSales } from './cloud/sales.ts'
 
 /** Daemon → DO. */
 type UpstreamMessage =
@@ -140,7 +141,7 @@ async function handleMcpRequest(request: Request): Promise<Response> {
   if (parsed.ok) setSpanAttributes(mcpSpanAttributes(parsed.message))
   if (cloud && parsed.ok && toolCallTarget(parsed.message) === CLOUD_SLUG) {
     // The same routing as the hub, with only the cloud reachable: it checks the protocol version.
-    const route = routeMcpCall({ message: parsed.message, online: [], offline: [], cloud, now: Date.now(), site: getBaseUrl() })
+    const route = routeMcpCall({ message: parsed.message, online: [], offline: [], cloud, sales: cloudSales(), now: Date.now(), site: getBaseUrl() })
     if (route.kind === 'cloud') return Response.json(await callCloud({ orgId: org.orgId, message: parsed.message, signal: request.signal }))
     if (route.kind === 'reply') return route.body ? Response.json(route.body, { status: route.status }) : new Response(null, { status: route.status })
   }
@@ -412,7 +413,7 @@ export class GhosthandHub extends DurableObject<Env> {
       .filter(([sessionId]) => !onlineIds.has(sessionId))
       .map(([, mac]) => mac)
       .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
-    return routeMcpCall({ message, online, offline, cloud, now: Date.now(), site: getBaseUrl() })
+    return routeMcpCall({ message, online, offline, cloud, sales: cloudSales(), now: Date.now(), site: getBaseUrl() })
   }
 
   /** `/macs` lists the Macs; `/macs/<slug>/v1/...` replays the request on that Mac's daemon. */

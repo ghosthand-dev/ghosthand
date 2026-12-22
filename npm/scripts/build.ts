@@ -4,6 +4,7 @@
 //
 //   website/openapi.yaml ──Hey API──> src/generated/daemon (typed SDK) ──tsc──> dist/bin.js (npm bin,
 //                     the CLI on every OS: local daemon on macOS, ghosthand.dev elsewhere)
+//   website/wrangler.jsonc CLOUD_PHONE_SALES ──> src/generated/cloud-sales.ts (does the help name cloud iPhones)
 //   src help text ──scripts/generate-manual.ts──> daemon/Sources/ghosthand/cli-manual.swift (MCP manual)
 //   --js: only these steps, on any OS (no daemon/ needed)
 //
@@ -36,6 +37,14 @@ const dev = process.argv.includes('--dev')
 
 // ── 0. npm bin (JavaScript) ─────────────────────────────────────────
 
+/** The website's switch for cloud iPhones, so the CLI has no copy of it to keep in sync. */
+function readCloudSales(): string {
+  const config = fs.readFileSync(path.join(repoRoot, 'website', 'wrangler.jsonc'), 'utf8')
+  const values = new Set([...config.matchAll(/^\s*"CLOUD_PHONE_SALES":\s*"(closed|invite|open)"/gm)].map((match) => match[1]!))
+  if (values.size !== 1) throw new Error(`website/wrangler.jsonc: CLOUD_PHONE_SALES must have one value in every environment, found: ${[...values].join(', ') || 'none'}`)
+  return [...values][0]!
+}
+
 {
   // The generated client is rebuilt from the committed spec every time, so it never drifts from it.
   await createClient({
@@ -44,6 +53,11 @@ const dev = process.argv.includes('--dev')
     plugins: ['@hey-api/client-fetch', '@hey-api/typescript', '@hey-api/sdk'],
     logs: { level: 'silent' },
   })
+  fs.writeFileSync(path.join(npmDir, 'src', 'generated', 'cloud-sales.ts'), dedent`
+    // Written by scripts/build.ts from website/wrangler.jsonc.
+    export const CLOUD_PHONE_SALES = '${readCloudSales()}' as 'closed' | 'invite' | 'open'
+
+  `)
   execFileSync('pnpm', ['exec', 'tsc', '-p', npmDir], { cwd: npmDir, stdio: 'inherit' })
   fs.chmodSync(path.join(npmDir, 'dist', 'bin.js'), 0o755)
   console.log('compiled dist/bin.js')

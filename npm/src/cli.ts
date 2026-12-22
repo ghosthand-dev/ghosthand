@@ -26,8 +26,8 @@ export const cli = goke('ghosthand')
 /** Without Ghosthand.app: what reaches what, before the command list. */
 function remoteNote(): string {
   return [
-    `This computer has no Ghosthand.app: commands go through ${server()} to the iPhones of your signed-in`,
-    'Macs. Sign in once with `ghosthand account login` (a person approves it in a browser).',
+    `This computer has no Ghosthand.app: commands go through ${server()} to the iPhones of your`,
+    'account. Sign in once with `ghosthand account login` (a person approves it in a browser).',
     'Leases name their Mac (studio:42). setup, dashboard and daemon need a Mac. MCP clients can use',
     `the remote MCP ${MCP_URL} instead (${MCP_DOCS_URL}).`,
   ].join('\n')

@@ -57,7 +57,7 @@ test('the hub answers MCP like the daemon while no Mac is online', () => {
   for (const c of parity.mcpProtocol) {
     const parsed = parseJsonRpc(JSON.stringify(c.request))
     const route = parsed.ok
-      ? routeMcpCall({ message: parsed.message, online: [], offline: [], cloud: false, now: 0, site: 'https://ghosthand.dev' })
+      ? routeMcpCall({ message: parsed.message, online: [], offline: [], cloud: false, sales: 'closed', now: 0, site: 'https://ghosthand.dev' })
       : { kind: 'reply' as const, status: parsed.status, body: parsed.body }
     if (route.kind !== 'reply') throw new Error(`${c.name}: routed to ${route.kind}`)
     const reply = route.body as { error?: { code: number }; result?: Record<string, unknown> } | null

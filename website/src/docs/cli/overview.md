@@ -14,8 +14,8 @@ also an [MCP tool](/docs/mcp/overview) and an [HTTP route](/docs/api/overview), 
 npx ghosthand --help
 ```
 
-On Linux and Windows the same CLI drives your cloud iPhones and the iPhones of your signed-in
-Macs through ghosthand.dev. Sign in once with `ghosthand account login`; `setup`,
+On Linux and Windows the same CLI drives the iPhones of your account through
+ghosthand.dev. Sign in once with `ghosthand account login`; `setup`,
 `dashboard` and `daemon` need a Mac.
 
 ## Agent loop
@@ -33,6 +33,13 @@ Take a lease, act, read the screen, release. Commands that use an iPhone need th
 
 The full rules are in the [agent manual](#agent-manual).
 
+## Ways to get an iPhone
+
+No iPhone yet (a new user, an empty list)? There is more than one way to get one. Explain every way below to the user first and ask which one they want. Do not start with setup:
+
+- Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone. Next: `ghosthand setup`.
+- A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial. Next: `ghosthand virtual create`.
+
 ## Global options
 
 | Option | Description |
@@ -49,7 +56,7 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 
 | Command | What it does |
 | --- | --- |
-| [`list`](/docs/cli/list) | List iPhones on USB and virtual iPhones (this Mac and the account's other Macs), and the account's cloud iPhones |
+| [`list`](/docs/cli/list) | List the account's iPhones: on USB and virtual, on this Mac and on its other Macs |
 | [`acquire`](/docs/cli/acquire) | Take exclusive use of an iPhone for a task. Prints a short lease id; pass it explicitly with -l to every other command |
 | [`wait`](/docs/cli/wait) | Wait until another lease on the iPhone ends, then acquire it. Use only after `acquire` said it is busy and you decided to wait |
 | [`release`](/docs/cli/release) | End the lease from -l or GHOSTHAND_LEASE, so another client can acquire the iPhone |
@@ -110,7 +117,7 @@ Grouped commands take a subcommand: `ghosthand file push`. MCP tool names join t
 | --- | --- |
 | [`file list`](/docs/cli/file-list) | List a folder on the iPhone |
 | [`file pull`](/docs/cli/file-pull) | Copy a file from the iPhone to this computer, or a folder over USB |
-| [`file push`](/docs/cli/file-push) | Copy a file from this Mac to the iPhone over USB, or to a cloud iPhone's Photos or Files app |
+| [`file push`](/docs/cli/file-push) | Copy a file from this Mac to the iPhone over USB, or to a virtual iPhone's Photos or Files app |
 | [`file remove`](/docs/cli/file-remove) | Remove a file from the iPhone, or a folder and its contents over USB |
 | [`photo list`](/docs/cli/photo-list) | List the newest Camera Roll files (photos, videos, screenshots) on the iPhone, newest first |
 | [`photo pull`](/docs/cli/photo-pull) | Copy the newest photos, videos or screenshots from the iPhone to this computer |
@@ -222,7 +229,7 @@ The rules every agent gets with `ghosthand --help`, and as the MCP server instru
 - Files, photos, apps, battery and logs go over USB without the screen: file list,
   file pull, file push, photo list, photo pull, app list, info, logs (see each --help).
   To add media to Photos over USB, use `ghosthand upload <file>`, then Safari (`upload --help`).
-  On a cloud iPhone, use `ghosthand file push -l cloud:42 clip.mp4 /clip.mp4` instead.
+  On a virtual iPhone, use `ghosthand file push -l 42 clip.mp4 /clip.mp4` instead.
   Unlock it first. If prompted, allow the phone's App Store to add photos, then retry.
 - Dialog not responding or invisible to capture: try `lock`, then `unlock` once
   to dismiss it without accepting an option (tested on an XR, iOS 18.7).
@@ -233,8 +240,8 @@ The rules every agent gets with `ghosthand --help`, and as the MCP server instru
   moves content by the drag length (no momentum): use it for pages and short moves.
 - Swipe Home Screen pages from empty space or an icon, not from a widget, the dock
   or the AssistiveTouch button.
-- Install apps through the store UI on the iPhone: Apple App Store on USB iPhones,
-  Ghosthand's store (named App Store) on cloud iPhones. Search, read the app page, and tap the install button.
+- Install apps through the App Store app on the iPhone: Apple's on USB iPhones,
+  Ghosthand's store with the same name on virtual iPhones. Search, read the app page, and tap the install button.
   Read the screen after each action. Confirm installation with `app list` before opening.
 - Open an app: `key cmd+space`, `type <app name>`, `key enter` (works from any app;
   tested on an SE2, iOS 18.6). Faster than swiping Home Screen pages.
@@ -242,9 +249,9 @@ The rules every agent gets with `ghosthand --help`, and as the MCP server instru
   Apple's UI testing instead of Bluetooth. No lock, unlock, mute or shortcuts there; see
   `control --help`. Switch modes only when the user asks.
 - On errors, read the whole message: it says what failed and what to do.
-- No iPhone in `list`, or errors about USB, Trust, a never-paired iPhone, or
-  Bluetooth that never connects: the user must connect or fix the phone. Run
-  `ghosthand setup` once (MCP: use the setup tool). Tell the user to complete setup
+- The user chose their own iPhone and it is not in `list`, or errors about USB, Trust, a
+  never-paired iPhone, or Bluetooth that never connects: the user must connect or fix
+  the phone. Run `ghosthand setup` once (MCP: use the setup tool). Tell the user to complete setup
   in the small Ghosthand window. All actions in the Ghosthand app window are user-only. Agents must not interact with the window or complete setup for the user. Poll `ghosthand setup status` (MCP: setup-status) every 2 seconds until ready is true (remote MCP at ghosthand.dev/mcp: every 10 seconds). Its `next` is the step the window shows: tell it to the user when it changes (a remote user may not look at the Mac). Pass --device (MCP: device) for the intended iPhone if known or if several are connected; use the returned device id on later polls. When ready, acquire that phone using its captureId from overview. Wait while the user completes setup, then continue automatically when ready. Do not reopen setup, request permissions, or retry input while waiting. If setup is still incomplete after 10 minutes, report the current status instead of retrying forever. Do not tap Trust or pair for them. A locked iPhone that is trusted
   and paired is not a setup problem: use `unlock` only with a passcode the user
   confirmed, otherwise ask the user to unlock it. `ghosthand dashboard` is a window to

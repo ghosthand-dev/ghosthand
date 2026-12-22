@@ -10,6 +10,7 @@
 // `cloud:<n>` leases and `mac: "cloud"` route to src/cloud/mcp.ts, and `list` fans out to it.
 
 import manual from '../../mcp-tools.json'
+import type { CloudSales } from '../cloud/sales.ts'
 import { MCP_PROTOCOL_VERSIONS } from '../generated/mcp-tools.ts'
 
 export type JsonRpcId = string | number | null
@@ -41,6 +42,7 @@ export type McpRoute =
 
 export const DOWNLOAD_URL = 'https://ghosthand.dev/download'
 const DASHBOARD_URL = 'https://ghosthand.dev/dashboard'
+const WAITLIST_URL = 'https://ghosthand.dev/cloud-phones'
 export const CLOUD_SLUG = 'cloud'
 const CLOUD_MAC: OnlineMac = { slug: CLOUD_SLUG, name: 'Cloud' }
 
@@ -58,16 +60,31 @@ const WAIT_HINT = [
   'If you cannot wait within this reply, ask the user to tell you when the Ghosthand window says the iPhone is ready.',
 ].join(' ')
 
+/** The cloud line of a text for an account without a cloud iPhone. Null while they are not on sale. */
+function cloudOption(sales: CloudSales): string | null {
+  if (sales === 'closed') return null
+  const what = 'A cloud iPhone: real iOS in the cloud, no Mac needed.'
+  return sales === 'open' ? `${what} Billed per iPhone. Rent it on ${DASHBOARD_URL}.` : `${what} It has a waitlist: ${WAITLIST_URL}.`
+}
+
 /** What the bot must tell the user when no Mac of the account is online. */
-export function noMacMessage({ offline, now }: { offline: OfflineMac[]; now: number }): string {
+export function noMacMessage({ offline, now, sales }: { offline: OfflineMac[]; now: number; sales: CloudSales }): string {
   if (!offline.length) {
-    return [
-      'No Mac is set up for this ghosthand account yet. Ghosthand controls an iPhone that is plugged into a Mac with a USB cable, so the user must install the Ghosthand app on a Mac first.',
-      `Send the user the link ${DOWNLOAD_URL} and ask them to open it on their Mac, not on the phone.`,
-      'The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then plugs in the iPhone, taps Trust on it and pairs Bluetooth. The window shows each step.',
+    const cloud = cloudOption(sales)
+    const steps = [
+      `${cloud ? 'For the first two' : 'For both'}, send the user the link ${DOWNLOAD_URL} and ask them to open it on their Mac, not on the phone.`,
+      'The installer opens Ghosthand. In its window the user signs in with Google, with the same account they connected to this AI app, then chooses their own iPhone or a virtual one. The window shows each step.',
+      'For a virtual iPhone, wait with `list` every 30 seconds instead of `setup-status`: it shows the progress, then the iPhone as (virtual).',
       'Do not ask the user to run commands in a terminal, and do not try to do the setup for them.',
       WAIT_HINT,
     ].join(' ')
+    return [
+      'This ghosthand account has no iPhone yet. There is more than one way to get one. Explain every way below to the user first and ask which one they want:',
+      '- Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone.',
+      '- A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial.',
+      ...(cloud ? [`- ${cloud}`] : []),
+      steps,
+    ].join('\n')
   }
   return [
     `This ghosthand account has ${offline.length === 1 ? 'a Mac' : 'Macs'} but none is online: ${describeOffline({ offline, now })}.`,
@@ -78,10 +95,14 @@ export function noMacMessage({ offline, now }: { offline: OfflineMac[]; now: num
 }
 
 /** `setup-status` with no Mac online: not an error, so a bot keeps polling it. Same fields as the daemon's. */
-export function noMacSetupStatus({ offline, now }: { offline: OfflineMac[]; now: number }): object {
+export function noMacSetupStatus({ offline, now, sales }: { offline: OfflineMac[]; now: number; sales: CloudSales }): object {
   const next = offline.length
     ? `Wake ${offline.map((mac) => `${mac.name} (last seen ${ago(now - mac.lastSeenAt)})`).join(' or ')} and open the Ghosthand app from Applications. To use another Mac, install Ghosthand on it from ${DOWNLOAD_URL}.`
-    : `On your Mac, open ${DOWNLOAD_URL}, install Ghosthand and sign in with Google, with the same account you use in this AI app.`
+    : [
+        `On your Mac, open ${DOWNLOAD_URL}, install Ghosthand and sign in with Google, with the same account you use in this AI app.`,
+        'Then choose in its window: your own iPhone over USB, or a virtual iPhone that runs on the Mac (M3 or later).',
+        ...(sales === 'closed' ? [] : [`No Mac? ${cloudOption(sales)}`]),
+      ].join(' ')
   return { ready: false, next, macs: offline.map((mac) => ({ slug: mac.slug, name: mac.name, online: false })) }
 }
 
@@ -108,11 +129,11 @@ export function parseJsonRpc(text: string): { ok: true; message: JsonRpcMessage 
 
 /** What a bot reads when the org has cloud iPhones and no Mac online: no setup is needed. */
 export const CLOUD_READY_MESSAGE = [
-  `This ghosthand account has cloud iPhones: virtual iPhones on ghosthand's servers, under the Mac "${CLOUD_SLUG}".`,
+  `This ghosthand account has cloud iPhones: real iOS in the cloud, under the Mac "${CLOUD_SLUG}".`,
   `They need no setup and no Mac: call \`list\`, then \`acquire\` (pass mac "${CLOUD_SLUG}" when other Macs are online). A stopped cloud iPhone starts on acquire, which can take a minute.`,
 ].join(' ')
 
-export function routeMcpCall({ message, online, offline, cloud, now, site }: {
+export function routeMcpCall({ message, online, offline, cloud, sales, now, site }: {
   message: JsonRpcMessage
   /** Website origin (https://ghosthand.dev): the serverInfo logo and websiteUrl. */
   site: string
@@ -121,6 +142,7 @@ export function routeMcpCall({ message, online, offline, cloud, now, site }: {
   offline: OfflineMac[]
   /** The org has cloud iPhones. */
   cloud: boolean
+  sales: CloudSales
   now: number
 }): McpRoute {
   const newest = online[0]
@@ -156,8 +178,8 @@ export function routeMcpCall({ message, online, offline, cloud, now, site }: {
     const reachable = cloud ? [...online, CLOUD_MAC] : online
     const to = (slug: string): McpRoute => (slug === CLOUD_SLUG && cloud ? { kind: 'cloud' } : { kind: 'forward', slug })
     const noMac = (): McpRoute => {
-      if (params.name !== 'setup-status') return toolError(noMacMessage({ offline, now }), true)
-      const value = { content: [{ type: 'text', text: JSON.stringify(noMacSetupStatus({ offline, now })) }], isError: false }
+      if (params.name !== 'setup-status') return toolError(noMacMessage({ offline, now, sales }), true)
+      const value = { content: [{ type: 'text', text: JSON.stringify(noMacSetupStatus({ offline, now, sales })) }], isError: false }
       return { kind: 'reply', status: 200, body: result({ id, modern, info, value }), offline: true }
     }
     if (target !== undefined) {
@@ -178,7 +200,7 @@ export function routeMcpCall({ message, online, offline, cloud, now, site }: {
 
   if (newest) return { kind: 'forward', slug: newest.slug }
   const ok = (value: object): McpRoute => ({ kind: 'reply', status: 200, body: result({ id, modern, info, value }), offline: !cloud })
-  const instructions = `${cloud ? CLOUD_READY_MESSAGE : noMacMessage({ offline, now })}\n\n${manual.instructions}`
+  const instructions = `${cloud ? CLOUD_READY_MESSAGE : noMacMessage({ offline, now, sales })}\n\n${manual.instructions}`
   // Each era has its own methods, like the daemon: 2026-07-28 removed initialize and ping.
   switch (`${modern ? 'modern' : 'legacy'} ${message.method}`) {
     case 'legacy ping':

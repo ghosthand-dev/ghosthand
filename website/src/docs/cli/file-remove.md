@@ -21,7 +21,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Cloud iPhones: use /&lt;file name&gt; from `file list /`. No folders or --app.
+Virtual iPhones: use /&lt;file name&gt; from `file list /`. No folders or --app.
 USB iPhones:
 Refuses /DCIM: a Camera Roll file removed over USB stays in Photos as a broken photo
 (tested on iOS 18.6). Use `photo delete`.

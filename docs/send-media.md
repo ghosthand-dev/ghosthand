@@ -7,13 +7,13 @@ description: How to get a photo or video from the Mac into the iPhone's Photos l
 
 TikTok and Instagram normally show the **Photos** library when you select media. A file in the Files app won't appear in that picker.
 
-## Cloud iPhone: send directly to Photos
+## Virtual iPhone: send directly to Photos
 
-Unlock the cloud iPhone. Use the lease from `ghosthand acquire`:
+Unlock the virtual iPhone. Use the lease from `ghosthand acquire`:
 
 ```bash
-ghosthand file push -l cloud:42 clip.mp4 /clip.mp4
-ghosthand file push -l cloud:42 cover.jpg /cover.jpg
+ghosthand file push -l 42 clip.mp4 /clip.mp4
+ghosthand file push -l 42 cover.jpg /cover.jpg
 ```
 
 If prompted, allow the phone's App Store to **add photos**, then repeat the command.

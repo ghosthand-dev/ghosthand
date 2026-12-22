@@ -246,7 +246,7 @@ cli
       the result after you submit (next screen or error).
     - Expected a dialog but the image has none? Take another normal screenshot first:
       permission alerts can appear 1-2 s after the tap, after the action's screenshot.
-    - Cloud iPhones already show system dialogs. --native uses the same capture without
+    - Virtual iPhones already show system dialogs. --native uses the same capture without
       saving a photo. For native pixels use --scale 1 on the screenshot and on each input.
     - On USB, --native is a last resort: only when a second normal screenshot still misses a
       dialog you expect (often the screen is dimmed, but not always). A few system dialogs
@@ -757,14 +757,13 @@ cli
     Record the iPhone screen. Stop with record stop or let it stop after 5 minutes
 
     Returns at once. Screenshots, screentext and taps keep working.
-    - Cloud iPhones: use a new .mp4 file. Silent by default, up to 30 fps and 300 seconds.
+    - Virtual iPhones: use a new .mp4 file. Silent by default, up to 30 fps and 300 seconds.
       For app sound, pass \`--audio\` (MCP: \`audio: true\`). On \`recording-consent\`, ask the
       user to approve Ghosthand Recorder on the iPhone. Never approve automatically.
       Duration starts on approval. Repeat the same start command to confirm.
       \`recording-denied\` means cancelled or expired. \`recording-unavailable\` means
       the phone's software does not support recording with sound.
-      Run \`record stop\` on this computer before releasing the lease to download it.
-      Anyone with the download link can read it for one day. Keep the link private.
+      Run \`record stop\` before releasing the lease, on the computer that started it.
     USB iPhones:
     - Local CLI and Unix-socket HTTP: the file is written on this Mac. The CLI makes a
       relative path absolute against its own folder. The folder must exist and the file
@@ -794,9 +793,8 @@ cli
   .usage('record start <path>')
   .option('--fps <n>', 'Frame rate cap, 1 up to the iPhone\'s rate (usually 60). Default: every frame')
   .option('--max-duration <s>', 'Stop by itself after this many seconds, 1-3600 (default: 300)')
-  .option('--audio', 'Request app sound on cloud and virtual iPhones. USB iPhones include sound by default')
+  .option('--audio', 'Request app sound on virtual iPhones. USB iPhones include sound by default')
   .option('--no-audio', 'Record the screen only, no sound')
-  .example('ghosthand record start -l cloud:42 demo.mp4 --audio')
   .example('ghosthand record start -l 42 /tmp/demo.mov')
   .example('ghosthand record start -l 42 /tmp/demo.mp4 --fps 30 --max-duration 60')
   .action(async (file, options, { console }) => {
@@ -831,10 +829,8 @@ cli
     Stop the screen recording and wait until the file is complete. Prints path, duration, size, resolution and fps
 
     After an automatic stop (max duration) it prints that recording once.
-    Cloud iPhones: collect the MP4 before the lease ends. The CLI downloads it
-    to the file you chose at start. MCP returns up to 8 MiB directly, otherwise a
-    download link that anyone with the link can use for one day.
-    USB iPhones:
+    Virtual iPhones: collect the MP4 before the lease ends.
+    A download link works for anyone who has it, for one day: keep it private.
     MCP returns bytes up to 16 MiB, or a 1-day download link up to 2 GB, not a Mac path.
     Failed delivery keeps the recording for retry while its lease is active. Files above
     2 GB cannot be delivered remotely: run this command locally on the Mac to keep the file.
@@ -1051,7 +1047,7 @@ cli
   .command('restart', dedent`
     Restart the iPhone
 
-    Ask the user first. On a cloud iPhone, wait for the restart to finish before sending input.
+    Ask the user first. A virtual iPhone is ready when the command returns.
     On USB, iOS ignores the Bluetooth keyboard until a person unlocks the iPhone by hand
     once, so \`unlock\` cannot do it. The USB screen and lease return in about a minute.
   `)
@@ -1065,8 +1061,8 @@ cli
   .command('shutdown', dedent`
     Turn the iPhone off
 
-    Ask the user first. On a cloud iPhone, shutdown ends the lease. Acquire it again to
-    start it. On USB, only a press of the side button turns the phone on again.
+    Ask the user first. A virtual iPhone starts again on \`restart\` or on a new acquire.
+    On USB, only a press of the side button turns the phone on again.
   `)
   .example('ghosthand shutdown -l 42')
   .action(async (options, { console }) => {
@@ -1081,7 +1077,7 @@ cli
     List a folder on the iPhone
 
     Each line: size, modified time (this Mac's time zone), path; folders end with /.
-    Cloud iPhones: list / for files in the Files drop folder. Use \`photo list\` for Photos.
+    Virtual iPhones: list / for files in the Files drop folder. Use \`photo list\` for Photos.
     USB iPhones:
     ${FILE_DETAILS}
   `)
@@ -1101,7 +1097,7 @@ cli
   .command('file pull <remote> [local]', dedent`
     Copy a file from the iPhone to this computer, or a folder over USB
 
-    Cloud iPhones: use the exact path from \`file list /\` or \`photo list\`. No folders or --app.
+    Virtual iPhones: use the exact path from \`file list /\` or \`photo list\`. No folders or --app.
     A file goes to [local path] (default: its name in this folder). A folder is unpacked
     inside [local path] (default: this folder), keeping its name.
     For the newest photos use \`photo pull\`; it finds them for you.
@@ -1121,12 +1117,11 @@ cli
 
 cli
   .command('file push <local> <remote>', dedent`
-    Copy a file from this Mac to the iPhone over USB, or to a cloud iPhone's Photos or Files app
+    Copy a file from this Mac to the iPhone over USB, or to a virtual iPhone's Photos or Files app
 
     USB iPhones: <iphone path> is the full path of the new file, with its name. It replaces
     a file with that name and makes missing folders. See "USB iPhones only" below.
-    Cloud iPhones (lease cloud:<n>): <iphone path> is /<file name> only, at most 2 GB.
-    Files over 8 MiB go in 8 MiB parts (progress on stderr). No folders and no --app.
+    Virtual iPhones: <iphone path> is /<file name> only. No folders and no --app.
     - The extension of <iphone path> picks the place. Images (.jpg .jpeg .png .heic .heif
       .gif .webp) and videos (.mp4 .mov .m4v) go to Photos, where app pickers (TikTok,
       Instagram) find them. No upload link is needed.
@@ -1135,7 +1130,6 @@ cli
     - Other files go to Files > Browse > On My iPhone. A name that is taken there gets a
       number. The printed line says where the file is.
     MCP: send data (base64, up to about 3 MB) and path (the iPhone destination), never source.
-    Cloud iPhones take the same /<file name> path.
     USB iPhones only:
     ${FILE_DETAILS}
   `)
@@ -1143,8 +1137,7 @@ cli
   .option('--app <bundle id>', OPTION_HELP.app)
   .example('ghosthand file push -l 42 report.pdf /Downloads/report.pdf')
   .example('ghosthand file push -l 42 movie.mp4 /Documents/movie.mp4 --app org.videolan.vlc-ios')
-  .example('ghosthand file push -l cloud:42 clip.mp4 /clip.mp4')
-  .example('ghosthand file push -l cloud:42 report.pdf /report.pdf')
+  .example('ghosthand file push -l 42 clip.mp4 /clip.mp4   # a virtual iPhone: to Photos')
   .action(async (local, remote, options, { console }) => {
     const { client, lease } = await leaseClient()
     const file = { client, lease, remote, app: options.app, body: await fileBody({ file: local }) }
@@ -1155,7 +1148,7 @@ cli
   .command('file remove <path>', dedent`
     Remove a file from the iPhone, or a folder and its contents over USB
 
-    Cloud iPhones: use /<file name> from \`file list /\`. No folders or --app.
+    Virtual iPhones: use /<file name> from \`file list /\`. No folders or --app.
     USB iPhones:
     Refuses /DCIM: a Camera Roll file removed over USB stays in Photos as a broken photo
     (tested on iOS 18.6). Use \`photo delete\`.
@@ -1175,7 +1168,7 @@ cli
   .command('photo list', dedent`
     List the newest Camera Roll files (photos, videos, screenshots) on the iPhone, newest first
 
-    Cloud iPhones: unlock first. The phone's App Store app needs Photos access to list,
+    Virtual iPhones: unlock first. The phone's App Store app needs Photos access to list,
     pull or delete items. If prompted, choose whether to grant access, then repeat the command.
     Use the names and paths exactly as listed, even for files you uploaded yourself.
     USB iPhones: reads /DCIM. Names are like IMG_0004.PNG (screenshots are PNG, camera photos
@@ -1220,7 +1213,7 @@ cli
 
     Only delete photos you made (e.g. screenshots); ask the user before deleting theirs.
     The iPhone must be unlocked.
-    - Cloud iPhones: confirm deletion on the phone and check \`photo list\` before retrying.
+    - Virtual iPhones: confirm deletion on the phone and check \`photo list\` before retrying.
     - USB iPhones: ImageCaptureCore deletes permanently, skipping Recently Deleted.
     - iCloud Photos on: iOS refuses every USB delete (permission-denied). Delete the photo
       in the Photos app on the iPhone instead, or tell the user it is left over.
@@ -1251,8 +1244,8 @@ cli
     - The file name keeps its extension, which tells iOS the type (clip.mp4, a.jpg).
     - MCP: send data (base64, up to about 3 MB) and name (e.g. clip.mp4), never a Mac path.
     - Offline, or bigger files: \`file push\` into VLC, see https://ghosthand.dev/docs/send-media
-    - Cloud iPhones: \`file push -l cloud:42 clip.mp4 /clip.mp4\` puts a photo or video in
-      Photos directly, with no link (up to 2 GB, iPhone unlocked). See \`file push --help\`.
+    - Virtual iPhones: \`file push -l 42 clip.mp4 /clip.mp4\` puts a photo or video in
+      Photos directly, with no link (iPhone unlocked). See \`file push --help\`.
   `)
   .example('ghosthand upload clip.mp4')
   .example('ghosthand key -l 42 cmd+space')

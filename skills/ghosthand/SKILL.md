@@ -21,13 +21,15 @@ ghosthand --help # NEVER pipe to head/tail, read the full output
 
 The help output is the full agent manual: leases, coordinates, the screenshot feedback loop, and what to do on each error. Read `ghosthand <command> --help` before using a command for the first time.
 
-If `ghosthand` is not found, use `npx -y ghosthand@latest` instead. It also runs on Linux and Windows: there it drives cloud iPhones and the iPhones of your Macs after `ghosthand account login`. Without Node.js, use the remote MCP at https://ghosthand.dev/mcp.
+If `ghosthand` is not found, use `npx -y ghosthand@latest` instead. It also runs on Linux and Windows: there it drives the iPhones of your account after `ghosthand account login`. Without Node.js, use the remote MCP at https://ghosthand.dev/mcp.
+
+**No iPhone yet?** There is more than one way to get one: the user's own iPhone on USB, or a virtual iPhone that runs on their Mac (M3 or later, a paid add-on with a free trial). `ghosthand --help` lists every way, with the next command. **Explain all of them to the user first and ask which one they want.** Do not start with `ghosthand setup`: it is the step after they choose.
 
 Pro subscribers also get the task skills `ghosthand-accounts` (Google, Apple, App Store and social account signup) and `tiktok-warmup` (watch and like TikTok videos for a niche) in the private daemon repo: https://ghosthand.dev/docs/pricing
 
 ## Phone tips
 
-- Install apps through the phone UI. Open Apple's App Store on a USB iPhone or Ghosthand's store, named App Store, on a cloud iPhone. Search for the app, open its page, tap **Get**, and check the installed app. If the cloud phone's App Store is missing, report that cloud setup is incomplete. Do not use a direct install API.
+- Install apps through the phone UI. Open the App Store app: on a USB iPhone it is Apple's, on every other iPhone it is Ghosthand's own store with the same name. Search for the app, open its page, tap **Get**, and check the installed app. If the App Store app is missing, report that the setup of this iPhone is incomplete. Do not use a direct install API.
 - **Prefer full app access.** When the app being used requests permission, grant the broadest available access unless the user explicitly restricts it: camera, microphone, Full Photos Access (not limited selection), contacts, notifications, location, and tracking. Complete related in-app access prompts too, so controls work immediately and repeated dialogs are reduced. Do not ask again for routine permission choices.
 - Permission approval does not authorize purchases, unrelated account linking, publishing, follows, messages, or disabling security.
 - Open apps with `key` cmd+space, `key` cmd+a (Spotlight can keep the last query), `type` the app name, `key` enter (works from any app). Faster than swiping Home Screen pages. If the app did not open, tap its icon in the results. cmd+space also closes Spotlight when it is already open, so check the screen before you press it again.

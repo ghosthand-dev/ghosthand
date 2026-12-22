@@ -24,7 +24,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 ## Details
 
 Each line: size, modified time (this Mac's time zone), path; folders end with /.
-Cloud iPhones: list / for files in the Files drop folder. Use `photo list` for Photos.
+Virtual iPhones: list / for files in the Files drop folder. Use `photo list` for Photos.
 USB iPhones:
 Files go over USB (AFC), no Developer Mode. Paths start with /. The default root is the
 iPhone's media folder (/var/mobile/Media):

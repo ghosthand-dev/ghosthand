@@ -21,7 +21,7 @@ a browser and approves or denies. It never opens the browser itself.
   Sign in button). The daemon checks the server itself, so Ctrl-C does not stop the
   sign-in. Signing in also lets this Mac's CLI use the iPhones of the account's other Macs.
 - On Linux or Windows this is the only sign-in. Agents run it and give the user the page
-  and the code. Then `list` shows the cloud iPhones and the iPhones of every signed-in Mac.
+  and the code. Then `list` shows the iPhones of the account, on every signed-in Mac.
   Scripts can set GHOSTHAND_TOKEN instead.
 
 ## Examples

@@ -78,7 +78,7 @@ export function runApp(args: string[]): Promise<number> {
 export function requireMac(command: string): void {
   if (isLocal()) return
   if (command === 'setup' || command === 'setup status') {
-    throw new UserError('setup connects an iPhone over USB to a Mac and runs only there. On this computer: `ghosthand account login` signs in, then `ghosthand list` shows the iPhones of your Macs')
+    throw new UserError('setup connects an iPhone over USB to a Mac and runs only there. On this computer: `ghosthand account login` signs in, then `ghosthand list` shows the iPhones of the account. No iPhone yet? `ghosthand --help` has the ways to get one: explain them to the user first')
   }
   throw new UserError(`\`ghosthand ${command}\` manages a Mac with Ghosthand.app and runs only there. From this computer, use the commands that take a lease, or the remote MCP ${MCP_URL} (${MCP_DOCS_URL})`)
 }

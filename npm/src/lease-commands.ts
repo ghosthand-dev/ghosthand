@@ -6,7 +6,7 @@ import * as api from './generated/daemon/sdk.gen.ts'
 import type * as T from './generated/daemon/types.gen.ts'
 import { isLocal, leaseClient, localClient, ok, okResponse, remoteClient, serverFetch, stderrLog, streamed, streamResult } from './client.ts'
 import { describeLease, deviceListLines } from './output.ts'
-import { OPTION_HELP } from './manual.ts'
+import { IPHONE_OPTIONS, OPTION_HELP } from './manual.ts'
 import { number } from './phone-commands.ts'
 
 const DEFAULT_IDLE_TIMEOUT_S = 600
@@ -29,7 +29,7 @@ async function remoteDevices(): Promise<{ mac: string; devices: T.Device[] }[]> 
 }
 
 function noIphone(): UserError {
-  return new UserError('no iPhone on this account. Connect one to a Mac with Ghosthand (https://ghosthand.dev/download)')
+  return new UserError(`no iPhone on this account. Explain the ways to get one to the user first and ask which one they want:\n${IPHONE_OPTIONS}\nThe commands for a Mac do not run on this computer: the user opens https://ghosthand.dev/download on that Mac and follows its window.`)
 }
 
 /** Remote acquire: `-d` (id or name) or the account's only iPhone, and its Mac. */
@@ -70,19 +70,13 @@ cli.section('Leases')
 
 cli
   .command('list', dedent`
-    List iPhones on USB and virtual iPhones (this Mac and the account's other Macs), and the account's cloud iPhones
+    List the account's iPhones: on USB and virtual, on this Mac and on its other Macs
 
     Of real iPhones, only those on a USB cable are listed; a phone near the Mac over Bluetooth or
     Wi-Fi is not (macOS gives its screen only over USB). The iPhones are grouped by Mac,
     always under a \`mac <slug>:\` header (\`this Mac:\` while signed out). Each line:
       <id>  <name>  <model> iOS <version>  <phone number>  [locked]  (bluetooth <state>, <pointer> pointer)
     - id: stable on its Mac (same after rename, iOS update, cable replug). Pass it to \`acquire -d\`.
-    - Cloud iPhones: virtual iPhones rented on https://ghosthand.dev/dashboard, listed under
-      \`mac cloud:\`. They need no setup and no Mac. Their state ends the line:
-      - \`(running)\`, \`(starting)\`: \`acquire\` takes it.
-      - \`(stopped, starts on acquire)\`: \`acquire\` starts it first, which can take a minute.
-      - \`(machine offline: try again later)\`: \`acquire\` fails until its machine is back.
-      - \`[subscription ended: renew on the dashboard]\`: \`acquire\` fails until it is renewed.
     - Virtual iPhones: iOS running on a Mac (\`virtual create --help\`), listed under that Mac
       with \`(virtual)\`, or \`(virtual, stopped: starts on acquire)\`: \`acquire\` starts it
       first (about 30 s). One still being created is a warning line with its progress.
@@ -113,7 +107,9 @@ cli
     - Warning "macOS screen capture does not list it": a trusted iPhone was locked or
       untrusted when plugged in. Tell the user to replug its cable. Without a person,
       \`ghosthand daemon restart\` also fixes it (all screen capture stops for a few seconds).
-    - No iPhone listed, or one that is not trusted or paired: run \`ghosthand setup\` once.
+    - No iPhone yet: explain the ways to get one to the user first and ask which one they
+      want (\`ghosthand --help\`).
+    - An iPhone that is not trusted or paired: run \`ghosthand setup\` once.
       Tell the user to complete setup in the small Ghosthand window. Do not interact
       with it. Poll \`ghosthand setup status\` every 2 seconds until ready is true.
       Continue automatically; do not reopen setup or retry input.

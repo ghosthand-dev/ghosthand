@@ -22,7 +22,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Cloud iPhones: unlock first. The phone's App Store app needs Photos access to list,
+Virtual iPhones: unlock first. The phone's App Store app needs Photos access to list,
 pull or delete items. If prompted, choose whether to grant access, then repeat the command.
 Use the names and paths exactly as listed, even for files you uploaded yourself.
 USB iPhones: reads /DCIM. Names are like IMG_0004.PNG (screenshots are PNG, camera photos

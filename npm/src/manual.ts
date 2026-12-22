@@ -1,10 +1,24 @@
 // Help text shared by several commands, and the agent loop rules of the root help.
 // Also the MCP manual: scripts/generate-manual.ts copies every command's help into the daemon.
 import dedent from 'string-dedent'
+import { CLOUD_PHONE_SALES } from './generated/cloud-sales.ts'
 
 function indent(text: string): string {
   return text.replace(/^(?=.)/gm, '  ')
 }
+
+const CLOUD_OPTION = {
+  closed: [],
+  invite: ['- A cloud iPhone: real iOS in the cloud, no Mac needed. It has a waitlist: the user joins it on https://ghosthand.dev/cloud-phones.'],
+  open: ['- A cloud iPhone: real iOS in the cloud, no Mac needed. Billed per iPhone. Next: the user rents it on https://ghosthand.dev/dashboard.'],
+}[CLOUD_PHONE_SALES]
+
+/** The ways to get an iPhone. Also in the daemon's error for a Mac that never had one (cli-manual.swift). */
+export const IPHONE_OPTIONS = [
+  '- Their own iPhone on USB: a Mac, a USB cable and Bluetooth, no app on the phone. Free for one iPhone. Next: `ghosthand setup`.',
+  '- A virtual iPhone on their Mac: iOS that runs on the Mac, no phone and no cable. Needs Apple silicon M3 or later and macOS 15.2 or later. A paid add-on that starts with a free trial. Next: `ghosthand virtual create`.',
+  ...CLOUD_OPTION,
+].join('\n')
 
 /** Rules for every command, printed by `ghosthand --help` and sent as MCP server instructions (indented like a help section). */
 export const AGENT_LOOP = indent(dedent`
@@ -18,6 +32,10 @@ export const AGENT_LOOP = indent(dedent`
          ghosthand tap -l 42 <x> <y> --screenshot s.png --screentext   # x,y read from s.png
       4. read the printed text and s.png, decide the next action toward the task, repeat 3
       5. ghosthand release -l 42                      # when the task is done
+
+    No iPhone yet (a new user, an empty list)? There is more than one way to get one. Explain
+    every way below to the user first and ask which one they want. Do not start with setup:
+      ${IPHONE_OPTIONS.replaceAll('\n', '\n  ')}
 
     Rules:
       - Ghosthand app windows are user-only. Never interact with them for the user.
@@ -76,7 +94,7 @@ export const AGENT_LOOP = indent(dedent`
       - Files, photos, apps, battery and logs go over USB without the screen: file list,
         file pull, file push, photo list, photo pull, app list, info, logs (see each --help).
         To add media to Photos over USB, use \`ghosthand upload <file>\`, then Safari (\`upload --help\`).
-        On a cloud iPhone, use \`ghosthand file push -l cloud:42 clip.mp4 /clip.mp4\` instead.
+        On a virtual iPhone, use \`ghosthand file push -l 42 clip.mp4 /clip.mp4\` instead.
         Unlock it first. If prompted, allow the phone's App Store to add photos, then retry.
       - Dialog not responding or invisible to capture: try \`lock\`, then \`unlock\` once
         to dismiss it without accepting an option (tested on an XR, iOS 18.7).
@@ -87,8 +105,8 @@ export const AGENT_LOOP = indent(dedent`
         moves content by the drag length (no momentum): use it for pages and short moves.
       - Swipe Home Screen pages from empty space or an icon, not from a widget, the dock
         or the AssistiveTouch button.
-      - Install apps through the store UI on the iPhone: Apple App Store on USB iPhones,
-        Ghosthand's store (named App Store) on cloud iPhones. Search, read the app page, and tap the install button.
+      - Install apps through the App Store app on the iPhone: Apple's on USB iPhones,
+        Ghosthand's store with the same name on virtual iPhones. Search, read the app page, and tap the install button.
         Read the screen after each action. Confirm installation with \`app list\` before opening.
       - Open an app: \`key cmd+space\`, \`type <app name>\`, \`key enter\` (works from any app;
         tested on an SE2, iOS 18.6). Faster than swiping Home Screen pages.
@@ -96,9 +114,9 @@ export const AGENT_LOOP = indent(dedent`
         Apple's UI testing instead of Bluetooth. No lock, unlock, mute or shortcuts there; see
         \`control --help\`. Switch modes only when the user asks.
       - On errors, read the whole message: it says what failed and what to do.
-      - No iPhone in \`list\`, or errors about USB, Trust, a never-paired iPhone, or
-        Bluetooth that never connects: the user must connect or fix the phone. Run
-        \`ghosthand setup\` once (MCP: use the setup tool). Tell the user to complete setup
+      - The user chose their own iPhone and it is not in \`list\`, or errors about USB, Trust, a
+        never-paired iPhone, or Bluetooth that never connects: the user must connect or fix
+        the phone. Run \`ghosthand setup\` once (MCP: use the setup tool). Tell the user to complete setup
         in the small Ghosthand window. All actions in the Ghosthand app window are user-only. Agents must not interact with the window or complete setup for the user. Poll \`ghosthand setup status\` (MCP: setup-status) every 2 seconds until ready is true (remote MCP at ghosthand.dev/mcp: every 10 seconds). Its \`next\` is the step the window shows: tell it to the user when it changes (a remote user may not look at the Mac). Pass --device (MCP: device) for the intended iPhone if known or if several are connected; use the returned device id on later polls. When ready, acquire that phone using its captureId from overview. Wait while the user completes setup, then continue automatically when ready. Do not reopen setup, request permissions, or retry input while waiting. If setup is still incomplete after 10 minutes, report the current status instead of retrying forever. Do not tap Trust or pair for them. A locked iPhone that is trusted
         and paired is not a setup problem: use \`unlock\` only with a passcode the user
         confirmed, otherwise ask the user to unlock it. \`ghosthand dashboard\` is a window to

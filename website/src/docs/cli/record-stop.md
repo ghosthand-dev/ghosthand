@@ -16,10 +16,8 @@ Also takes the [global options](/docs/cli/overview#global-options).
 ## Details
 
 After an automatic stop (max duration) it prints that recording once.
-Cloud iPhones: collect the MP4 before the lease ends. The CLI downloads it
-to the file you chose at start. MCP returns up to 8 MiB directly, otherwise a
-download link that anyone with the link can use for one day.
-USB iPhones:
+Virtual iPhones: collect the MP4 before the lease ends.
+A download link works for anyone who has it, for one day: keep it private.
 MCP returns bytes up to 16 MiB, or a 1-day download link up to 2 GB, not a Mac path.
 Failed delivery keeps the recording for retry while its lease is active. Files above
 2 GB cannot be delivered remotely: run this command locally on the Mac to keep the file.

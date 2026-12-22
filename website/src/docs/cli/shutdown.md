@@ -15,8 +15,8 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Ask the user first. On a cloud iPhone, shutdown ends the lease. Acquire it again to
-start it. On USB, only a press of the side button turns the phone on again.
+Ask the user first. A virtual iPhone starts again on `restart` or on a new acquire.
+On USB, only a press of the side button turns the phone on again.
 
 ## Examples
 

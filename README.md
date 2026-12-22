@@ -22,6 +22,14 @@ Control real iPhones from a Mac. **Screenshots over USB, taps over Bluetooth.** 
 > [!IMPORTANT]
 > **Connect your iPhone to a Mac running Ghosthand and pair it over Bluetooth.** The CLI (`npx ghosthand`) also runs on Linux and Windows: after `ghosthand account login` it drives the iPhones of your signed-in Macs. The iOS Simulator is not supported.
 
+**Two ways to get an iPhone on your Mac.** [Pricing](https://ghosthand.dev/docs/pricing) has the details of each. Agents: explain them to the user and ask which one they want before you run `setup`.
+
+| | Your own iPhone on USB | A virtual iPhone on your Mac |
+| --- | --- | --- |
+| Needs | A USB cable and Bluetooth | Apple silicon M3 or later, macOS 15.2 or later |
+| Cost | Free for one iPhone | A paid add-on, with a free trial |
+| Start | `npx ghosthand setup` | `npx ghosthand virtual create` |
+
 ```bash
 npx ghosthand setup                           # first: sign in, connect and pair the iPhone
 npx ghosthand list

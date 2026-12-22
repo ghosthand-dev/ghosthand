@@ -2,7 +2,7 @@
 $schema: https://holocron.so/frontmatter.json
 title: "ghosthand file push"
 sidebarTitle: "file push"
-description: "Copy a file from this Mac to the iPhone over USB, or to a cloud iPhone's Photos or Files app"
+description: "Copy a file from this Mac to the iPhone over USB, or to a virtual iPhone's Photos or Files app"
 ---
 
 ## Usage
@@ -23,8 +23,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 USB iPhones: &lt;iphone path&gt; is the full path of the new file, with its name. It replaces
 a file with that name and makes missing folders. See "USB iPhones only" below.
-Cloud iPhones (lease cloud:&lt;n&gt;): &lt;iphone path&gt; is /&lt;file name&gt; only, at most 2 GB.
-Files over 8 MiB go in 8 MiB parts (progress on stderr). No folders and no --app.
+Virtual iPhones: &lt;iphone path&gt; is /&lt;file name&gt; only. No folders and no --app.
 - The extension of &lt;iphone path&gt; picks the place. Images (.jpg .jpeg .png .heic .heif
   .gif .webp) and videos (.mp4 .mov .m4v) go to Photos, where app pickers (TikTok,
   Instagram) find them. No upload link is needed.
@@ -33,7 +32,6 @@ Files over 8 MiB go in 8 MiB parts (progress on stderr). No folders and no --app
 - Other files go to Files &gt; Browse &gt; On My iPhone. A name that is taken there gets a
   number. The printed line says where the file is.
 MCP: send data (base64, up to about 3 MB) and path (the iPhone destination), never source.
-Cloud iPhones take the same /&lt;file name&gt; path.
 USB iPhones only:
 Files go over USB (AFC), no Developer Mode. Paths start with /. The default root is the
 iPhone's media folder (/var/mobile/Media):
@@ -54,8 +52,7 @@ iPhone's media folder (/var/mobile/Media):
 ```bash
 $ ghosthand file push -l 42 report.pdf /Downloads/report.pdf
 $ ghosthand file push -l 42 movie.mp4 /Documents/movie.mp4 --app org.videolan.vlc-ios
-$ ghosthand file push -l cloud:42 clip.mp4 /clip.mp4
-$ ghosthand file push -l cloud:42 report.pdf /report.pdf
+$ ghosthand file push -l 42 clip.mp4 /clip.mp4   # a virtual iPhone: to Photos
 ```
 
 ## MCP tool

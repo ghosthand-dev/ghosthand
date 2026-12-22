@@ -21,7 +21,7 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Cloud iPhones: use the exact path from `file list /` or `photo list`. No folders or --app.
+Virtual iPhones: use the exact path from `file list /` or `photo list`. No folders or --app.
 A file goes to [local path] (default: its name in this folder). A folder is unpacked
 inside [local path] (default: this folder), keeping its name.
 For the newest photos use `photo pull`; it finds them for you.

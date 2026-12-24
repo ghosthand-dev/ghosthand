@@ -4,8 +4,8 @@
   "main": "./src/server.tsx",
   "compatibility_date": "2026-09-01",
   // enable_request_signal: the hub cancels a daemon request when its MCP client disconnects.
-  // global_fetch_strictly_public: requireMcpAuth fetches this Worker's own /api/auth/jwks;
-  // without it a same-zone fetch skips the Worker and fails ("Jwks failed").
+  // global_fetch_strictly_public: GhosthandTask's webfetch tool (src/task-agent.ts) fetches
+  // https://ghosthand.dev/docs/* via global fetch; without it a same-zone fetch skips the Worker.
   "compatibility_flags": ["nodejs_compat", "enable_request_signal", "global_fetch_strictly_public"],
   "routes": [
     { "pattern": "ghosthand.dev", "custom_domain": true }

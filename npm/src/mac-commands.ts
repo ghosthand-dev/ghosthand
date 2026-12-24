@@ -12,6 +12,7 @@ import { APP_WINDOW_DETAILS, OPTION_HELP, REMOTE_MCP_DETAILS, VIRTUAL_IPHONE_DET
 const LOGIN_POLL_MS = 1_000
 const TUNNEL_WAIT_MS = 10_000
 const MS_PER_SECOND = 1_000
+const SLOW_DOWN_INCREMENT_MS = 5_000
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -35,12 +36,17 @@ async function remoteLogin(): Promise<string> {
   const start = (await (await serverFetch({ path: '/api/cli/login', method: 'POST', body: {}, auth: false })).json()) as Start
   console.log(`Open ${start.verificationUrl} and check that it shows the code ${start.userCode}.`)
   stderrLog('waiting for the browser…')
+  let intervalMs = Math.max(1, start.interval) * MS_PER_SECOND
   const deadline = Date.now() + start.expiresIn * MS_PER_SECOND
   while (Date.now() < deadline) {
-    await sleep(start.interval * MS_PER_SECOND)
-    type Poll = { status: 'pending' | 'denied' | 'expired'; token?: string; email?: string }
-    const poll = (await (await serverFetch({ path: '/api/cli/login/token', method: 'POST', body: { deviceCode: start.deviceCode }, auth: false })).json()) as Poll
+    await sleep(intervalMs)
+    type Poll = { status: 'pending' | 'slow_down' | 'approved' | 'denied' | 'expired'; token?: string; email?: string }
+    const poll = (await (await serverFetch({ path: '/api/cli/login/token', method: 'POST', body: { deviceCode: start.deviceCode, supportsSlowDown: true }, auth: false })).json()) as Poll
     if (poll.status === 'pending') continue
+    if (poll.status === 'slow_down') {
+      intervalMs += SLOW_DOWN_INCREMENT_MS
+      continue
+    }
     if (!poll.token || !poll.email) throw new UserError(`sign-in ${poll.status}: run \`ghosthand account login\` again`)
     saveAccount({ token: poll.token, email: poll.email })
     return `signed in as ${poll.email} on ${server()}`

@@ -24,7 +24,7 @@ import { apiKey } from '@better-auth/api-key'
 import { mcp } from '@better-auth/mcp'
 import { getOAuthProviderApi } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
-import { drizzleAdapter } from 'better-auth-drizzle-adapter'
+import { drizzleAdapter } from '@better-auth/drizzle-adapter/relations-v2'
 import { json } from 'spiceflow'
 import { strataBetterAuth } from '@strada.sh/sdk/better-auth'
 import { fetchCimdOnWorkers } from './cimd-fetch.ts'
@@ -33,6 +33,8 @@ import { captureException } from './telemetry.ts'
 
 /** An open socket keeps a Durable Object from hibernating (tested: a pg.Client left open blocks it). */
 const IDLE_SOCKET_CLOSE_MS = 1_000
+/** Device flow client id used by /api/cli/login and enforced by deviceAuthorization.validateClient. */
+export const DEVICE_CLIENT_ID = 'ghosthand'
 
 /**
  * PlanetScale Postgres through Hyperdrive, which holds the real connection pool. A Worker
@@ -108,7 +110,12 @@ export function getAuth() {
     plugins: [
       // auth.signup, auth.login (Google, a Mac's device flow), auth.logout events and the user profile.
       strataBetterAuth(),
-      deviceAuthorization({ verificationUri: '/device', expiresIn: '15m', interval: '2s' }),
+      deviceAuthorization({
+        verificationUri: '/device',
+        expiresIn: '15m',
+        interval: '2s',
+        validateClient: (clientId) => clientId === DEVICE_CLIENT_ID,
+      }),
       bearer(),
       // Rate limits are off: a script drives an iPhone with many calls.
       apiKey({ defaultPrefix: 'ghk_', rateLimit: { enabled: false }, maximumNameLength: 64 }),

@@ -2,7 +2,7 @@
 // contract over better-auth, so a better-auth upgrade cannot break installed daemons.
 //
 //   daemon ── POST /api/cli/login ────────▶ device code + verification URL
-//          ── POST /api/cli/login/token ──▶ pending | approved (+ token) | denied | expired
+//          ── POST /api/cli/login/token ──▶ pending | slow_down | approved (+ token) | denied | expired
 //          ── GET  /api/cli/account ──────▶ plan, paid Macs, notice   (Bearer token)
 //          ── POST /api/cli/lease-check ──▶ may this iPhone on this Mac be leased? (Bearer token)
 //          ── GET  /api/cli/virtual-templates/:id ▶ template manifest, with the add-on only
@@ -26,7 +26,7 @@ import { z } from 'zod'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import pg from 'pg'
-import { getAuth, getBaseUrl, getCallerUserId, getDb, getPersonalOrg, getSessionStrict, type Org } from './db.ts'
+import { DEVICE_CLIENT_ID, getAuth, getBaseUrl, getCallerUserId, getDb, getPersonalOrg, getSessionStrict, type Org } from './db.ts'
 import { entitlementFor, leaseDecision, taskDecision, taskMonthStart, virtualAddonRequired, type DeviceRef, type LeaseDecision, type PhoneKind } from './lib/billing.ts'
 import { abortMultipartUpload, completeMultipartUpload, createUpload, parseUploadId, startMultipartUpload, uploadPart } from './uploads.ts'
 import { getTask, TASK_LEASE_PATTERN } from './task.ts'
@@ -36,7 +36,6 @@ import { catalogFile } from '@ghosthand/cloud'
 import { localPhoneToken, VIRTUAL_PHONE_ID } from './cloud/phone-store.ts'
 import { env } from 'cloudflare:workers'
 
-const CLIENT_ID = 'ghosthand'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const HTTP_NO_CONTENT = 204
 /** Chosen by the client, like an AI SDK chat id. Scoped to the org in getTask. */
@@ -135,7 +134,7 @@ export const cliApp = new Spiceflow({ basePath: '/api/cli' })
     path: '/login',
     detail: { hide: true },
     async handler() {
-      const code = await getAuth().api.deviceCode({ body: { client_id: CLIENT_ID } })
+      const code = await getAuth().api.deviceCode({ body: { client_id: DEVICE_CLIENT_ID } })
       return {
         deviceCode: code.device_code,
         userCode: code.user_code,
@@ -149,13 +148,18 @@ export const cliApp = new Spiceflow({ basePath: '/api/cli' })
     method: 'POST',
     path: '/login/token',
     detail: { hide: true },
-    request: z.object({ deviceCode: z.string().min(1) }),
+    request: z.object({
+      deviceCode: z.string().min(1),
+      // TODO: remove once no daemon or CLI <= 0.14.0 runs (they treat any status other than
+      // pending/approved as expired, so slow_down would abort their sign-in).
+      supportsSlowDown: z.boolean().optional(),
+    }),
     async handler({ request }) {
-      const { deviceCode } = await request.json()
+      const { deviceCode, supportsSlowDown } = await request.json()
       try {
         const auth = getAuth()
         const token = await auth.api.deviceToken({
-          body: { grant_type: DEVICE_GRANT, device_code: deviceCode, client_id: CLIENT_ID },
+          body: { grant_type: DEVICE_GRANT, device_code: deviceCode, client_id: DEVICE_CLIENT_ID },
           // The session keeps the daemon's User-Agent ("ghosthand/0.4.0 (Mac name)") for the dashboard.
           headers: request.headers,
         })
@@ -168,8 +172,11 @@ export const cliApp = new Spiceflow({ basePath: '/api/cli' })
         if (!(cause instanceof APIError)) throw cause
         switch (cause.body?.error) {
           case 'authorization_pending':
-          case 'slow_down':
             return { status: 'pending' as const }
+          case 'slow_down': {
+            const isLegacyClient = !supportsSlowDown && /^ghosthand\//.test(request.headers.get('user-agent') ?? '')
+            return isLegacyClient ? { status: 'pending' as const } : { status: 'slow_down' as const }
+          }
           case 'access_denied':
             return { status: 'denied' as const }
           case 'expired_token':

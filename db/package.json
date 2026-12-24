@@ -13,13 +13,13 @@
     "generate": "drizzle-kit generate"
   },
   "dependencies": {
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.6",
     "pg": "^8.23.1",
     "ulid": "^3.0.2"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "drizzle-kit": "1.0.0-rc.5",
+    "drizzle-kit": "1.0.0-rc.6",
     "typescript": "^5.9.3"
   }
 }

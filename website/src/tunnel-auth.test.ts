@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { startTestRuntime } from './test-runtime.ts'
 import crypto from 'node:crypto'
 import dedent from 'string-dedent'
+import { z } from 'zod'
 
 const DAY_MS = 86_400_000
 
@@ -306,4 +307,90 @@ test('MCP requires its audience and an unexpired, session-bound access token', a
   const missing = await runtime.worker.fetch('/mcp', { method: 'POST', body: '{}' })
   expect(missing.status).toBe(401)
   expect(missing.headers.get('www-authenticate')).toContain('oauth-protected-resource')
+})
+
+test('device login rejects unknown clients, surfaces slow_down and redeems once', async () => {
+  const rejectedCode = await runtime.worker.fetch('/api/auth/device/code', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_id: 'unknown-cli' }),
+  })
+  expect(rejectedCode.status).toBe(400)
+  expect(await rejectedCode.json()).toMatchObject({ error: 'invalid_client' })
+
+  const rejectedToken = await runtime.worker.fetch('/api/auth/device/token', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: 'fake', client_id: 'unknown-cli' }),
+  })
+  expect(rejectedToken.status).toBe(400)
+  expect(await rejectedToken.json()).toMatchObject({ error: 'invalid_client' })
+
+  const started = await runtime.worker.fetch('/api/cli/login', { method: 'POST' })
+  expect(started.status).toBe(200)
+  const { deviceCode, userCode } = await started.json() as { deviceCode: string; userCode: string }
+
+  const poll = (init?: { headers?: Record<string, string>; supportsSlowDown?: boolean }) => runtime.worker.fetch('/api/cli/login/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...init?.headers },
+    body: JSON.stringify({ deviceCode, supportsSlowDown: init?.supportsSlowDown }),
+  })
+  expect(await (await poll({ headers: { 'user-agent': 'ghosthand/0.14.0 (Studio)' }, supportsSlowDown: true })).json()).toEqual({ status: 'pending' })
+  // Polling again inside the 2s interval must surface slow_down for updated and direct callers,
+  // while legacy ghosthand/<=0.14.0 clients without supportsSlowDown keep receiving pending.
+  expect(await (await poll({ headers: { 'user-agent': 'ghosthand/0.14.0 (Studio)' }, supportsSlowDown: true })).json()).toEqual({ status: 'slow_down' })
+  expect(await (await poll()).json()).toEqual({ status: 'slow_down' })
+  expect(await (await poll({ headers: { 'user-agent': 'ghosthand/0.14.0 (Studio)' } })).json()).toEqual({ status: 'pending' })
+
+  const identity = await session()
+  const auth = { authorization: `Bearer ${identity.session.token}`, 'content-type': 'application/json' }
+  expect((await runtime.worker.fetch(`/api/auth/device?user_code=${userCode}`, { headers: auth })).status).toBe(200)
+  expect((await runtime.worker.fetch('/api/auth/device/approve', { method: 'POST', headers: auth, body: JSON.stringify({ userCode }) })).status).toBe(200)
+
+  // Move last_polled_at back past the 2s interval so concurrent redemption runs without sleeping.
+  await runtime.sql('UPDATE device_code SET last_polled_at = $1 WHERE device_code = $2', [new Date(Date.now() - 10_000), deviceCode])
+  const pollBody = z.object({ status: z.string(), token: z.string().optional(), userId: z.string().optional() })
+  const results = await Promise.all([poll(), poll()]).then((responses) => Promise.all(responses.map(async (r) => pollBody.parse(await r.json()))))
+  const approved = results.filter((r) => r.status === 'approved')
+  const others = results.filter((r) => r.status !== 'approved')
+  expect(approved).toHaveLength(1)
+  expect(approved[0]!.userId).toBe(identity.user.id)
+  expect(others).toHaveLength(1)
+  expect(['expired', 'slow_down']).toContain(others[0]!.status)
+  // After redemption, the device code row is gone and another poll returns expired.
+  expect(await (await poll()).json()).toEqual({ status: 'expired' })
+
+  const account = await runtime.worker.fetch('/api/cli/account', {
+    headers: { authorization: `Bearer ${approved[0]!.token}` },
+  })
+  expect(account.status).toBe(200)
+  expect(await account.json()).toMatchObject({ userId: identity.user.id })
+})
+
+test('shared OAuth clients survive user deletion and protect other users grants', async () => {
+  const userA = await session()
+  const userB = await session()
+  const sharedClientId = `https://shared.example/${crypto.randomUUID()}`
+  const grantA = await oauth({ identity: userA, clientId: sharedClientId })
+  const grantB = await oauth({ identity: userB, clientId: sharedClientId })
+
+  // Verify refresh token rotation on the official relations-v2 adapter.
+  const rotated = await runtime.worker.fetch('/api/auth/oauth2/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: sharedClientId, refresh_token: grantB.refresh_token }),
+  })
+  expect(rotated.status, await rotated.clone().text()).toBe(200)
+  const rotatedTokens = await rotated.json() as { access_token: string }
+  expect((await mcp(rotatedTokens.access_token)).status).toBe(200)
+
+  // Deleting userA cleans up userA's grants while preserving the shared client and userB's grants.
+  await runtime.sql('DELETE FROM "user" WHERE id = $1', [userA.user.id])
+  expect((await runtime.sql('SELECT client_id FROM oauth_client WHERE client_id = $1', [sharedClientId])).length).toBe(1)
+  expect((await runtime.sql('SELECT id FROM oauth_access_token WHERE user_id = $1', [userA.user.id])).length).toBe(0)
+  expect((await mcp(grantA.access_token)).status).toBe(401)
+  expect((await mcp(rotatedTokens.access_token)).status).toBe(200)
+
+  // A shared client with an owner cannot be cascade-deleted when that owner is deleted.
+  const owner = await session()
+  await runtime.sql('UPDATE oauth_client SET user_id = $1 WHERE client_id = $2', [owner.user.id, sharedClientId])
+  await expect(runtime.sql('DELETE FROM "user" WHERE id = $1', [owner.user.id])).rejects.toThrow(/oauth_client_user_id_user_id_fkey/)
+  expect((await mcp(rotatedTokens.access_token)).status).toBe(200)
 })

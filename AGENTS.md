@@ -285,7 +285,7 @@ host Mac ──> the phone
   Each command is one `UPDATE cloud_lease ... RETURNING`. The minute cron (`runFleetCron`) polls
   hosts and continues transitions.
 - **Rules** (`website/src/cloud/scheduler.ts`): pure `place()` and `reconcile()`. A stop happens
-  only to free a slot on the same host for a waiting acquire, after a 10 min idle grace. A new
+  only to free a slot on the same host for a waiting acquire, after a 5 min idle grace. A new
   phone goes to the host with the most free slots. Row writes are compare-and-set before any host
   call. Rules are listed at the top of the file.
 - Preview and production share the database: `cloud_host.environment` (the `ENVIRONMENT` var) says

@@ -29,7 +29,7 @@
 
 import type { HostPhone, HostStatus } from '@ghosthand/cloud'
 
-export const GRACE_MS = 10 * 60_000
+export const GRACE_MS = 5 * 60_000
 export const DEFAULT_IDLE_TIMEOUT_S = 600
 /** A plain acquire waits this long for the phone to start (or a slot to free). */
 export const DEFAULT_START_WAIT_S = 300

@@ -79,7 +79,7 @@ test('every problem of a fleet in trouble, critical first', () => {
     warning host-memory-pressure [mint]: mint is at memory pressure warning with 2.4 GiB swap. Its 2 slots are not sized by RAM: drain it or stop idle phones (decision cloud-host-slots).
     warning bundle-versions-differ: Hosts run different bundle versions: mint 2.18.0, studio 2.17.1.
     warning phone-stuck [mint]: B has been starting on mint for 20m (host says starting).
-    warning fleet-full: Every usable host is full (mint 2/2, studio 1/1): a stopped phone starts only after an idle one passes its 10m grace."
+    warning fleet-full: Every usable host is full (mint 2/2, studio 1/1): a stopped phone starts only after an idle one passes its 5m grace."
   `)
 })
 
@@ -126,7 +126,7 @@ test('slot cells, contention, lease events, customers and the phones table', () 
           "studio",
         ],
         "idle": [
-          "C stoppable at -5m",
+          "C stoppable at -10m",
         ],
         "transitions": "B",
       },

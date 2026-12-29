@@ -44,7 +44,7 @@ test('a pinned phone starts only on its host; a new phone gets the host with the
     show('pinned, its host is draining', { phone: pinned, hosts: [draining('mint', 1)], placed: [], now: NOW }),
     show('pinned, its host is offline', { phone: pinned, hosts: [offline('mint', 4), online('studio', 4)], placed: [], now: NOW }),
     show('pinned, its host is in another environment', { phone: pinned, hosts: [online('studio', 4)], placed: [], now: NOW }),
-    show('pinned, full, idle less than the grace time', { phone: pinned, hosts: [online('mint', 1)], placed: [running('A', 'mint', 9)], now: NOW }),
+    show('pinned, full, idle less than the grace time', { phone: pinned, hosts: [online('mint', 1)], placed: [running('A', 'mint', 4)], now: NOW }),
     show('pinned, full, idle exactly the grace time', { phone: pinned, hosts: [online('mint', 1)], placed: [running('A', 'mint', GRACE_MS / MIN)], now: NOW }),
     show('pinned, full: only its own host makes room', { phone: pinned, hosts: [online('mint', 1), online('studio', 1)], placed: [running('A', 'mint', 11), running('B', 'studio', 60)], now: NOW }),
     show('pinned, full: a leased phone never stops', { phone: pinned, hosts: [online('mint', 1), online('studio', 2)], placed: [running('A', 'mint', null)], now: NOW }),

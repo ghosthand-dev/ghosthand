@@ -38,7 +38,7 @@ export function DevicesPage({ groups, selected, cloudSalesOpen }: { groups: Devi
       </Head>
       <AutoRefresh intervalMs={REFRESH_MS} />
       {groups.length ? (
-        <div className='grid gap-8 md:grid-cols-[260px_minmax(0,1fr)] md:gap-10'>
+        <div className='grid grid-cols-1 gap-8 md:grid-cols-[13rem_minmax(0,1fr)]'>
           <DeviceList groups={groups} selectedKey={selected?.key} cloudSalesOpen={cloudSalesOpen} />
           {selected ? <DeviceDetail row={selected} now={Date.now()} /> : <NoPhone groups={groups} />}
         </div>
@@ -81,12 +81,12 @@ function DeviceList({ groups, selectedKey, cloudSalesOpen }: { groups: DeviceGro
                 href={router.href('/dashboard/devices', { phone: row.key })}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-3 rounded-md px-2 py-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex items-start gap-3 rounded-md px-2 py-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   active && 'bg-muted',
                   !active && 'hover:bg-muted/50',
                 )}
               >
-                <Dot className={STATE_DOT[row.state]} />
+                <span className='flex h-5 items-center'><Dot className={STATE_DOT[row.state]} /></span>
                 <span className='flex min-w-0 flex-col'>
                   <span className='truncate text-sm text-foreground'>{row.name}</span>
                   <span className='truncate text-xs text-muted-foreground'>{row.subtitle}</span>
@@ -174,8 +174,10 @@ function ConnectionCard({ row }: { row: DeviceRow }) {
     return (
       <Card title='Connection'>
         <Field label='Runs on'>Cloud</Field>
-        <Field label='Power'>{POWER_LABEL[connection.power]}</Field>
-        <Field label='Reachable'>{connection.online ? 'Yes' : 'Not now'}</Field>
+        {connection.provisioning ? <Field label='Status'>Setting up</Field> : <>
+          <Field label='Power'>{POWER_LABEL[connection.power]}</Field>
+          <Field label='Reachable'>{connection.online ? 'Yes' : 'Not now'}</Field>
+        </>}
       </Card>
     )
   }
@@ -215,7 +217,7 @@ function DeviceDetail({ row, now }: { row: DeviceRow; now: number }) {
   const subtitle = [row.modelName ?? row.model, row.iosVersion && `iOS ${row.iosVersion}`].filter(Boolean).join(' · ')
   return (
     // First on phones: a tap on a row shows its screen without scrolling past the list.
-    <section className='order-first flex min-w-0 flex-col gap-8 md:order-none'>
+    <section className='@container order-first flex min-w-0 flex-col gap-8 md:order-none'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
         <div className='flex min-w-0 flex-col gap-1'>
           <h1 className='text-3xl tracking-tight text-pretty text-foreground' style={SERIF}>{row.name}</h1>
@@ -228,8 +230,8 @@ function DeviceDetail({ row, now }: { row: DeviceRow; now: number }) {
           <span className='text-muted-foreground'>Next step: </span>{row.todo}
         </p>
       ) : null}
-      <div className='flex flex-col items-center gap-8 xl:flex-row xl:items-start'>
-        <div className='w-[260px] shrink-0 sm:w-[300px]'>
+      <div className='flex flex-col items-center gap-8 @min-[38rem]:flex-row @min-[38rem]:items-start'>
+        <div className='w-full max-w-64 shrink-0'>
           <LiveScreen key={row.key} source={row.source} phone={row.id} name={row.name} homeButton={row.homeButton} blocked={row.blocked} />
         </div>
         <div className='flex w-full min-w-0 flex-col gap-6'>

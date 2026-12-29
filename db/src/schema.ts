@@ -427,7 +427,7 @@ export const cloudExit = p.pgTable('cloud_exit', {
 ])
 
 /**
- * A rented virtual iPhone ($49/month). Pending until its first subscription; access is that
+ * A rented virtual iPhone ($59/month). Pending until its first subscription; access is that
  * subscription's status. Its VM is never deleted: renewing a canceled phone runs a new
  * Checkout with the same id, and its new subscription takes over the row.
  */
@@ -453,6 +453,20 @@ export const cloudPhone = p.pgTable('cloud_phone', {
    *  instead of a fresh phone handed to the user. host_slug alone cannot tell: it is set before
    *  the first start, which may fail before the clone. Also marks unpaid rows safe to delete. */
   firstRunAt: timestamp('first_run_at'),
+  /** ENVIRONMENT of the Worker that sells and fulfills this phone, set when its row is made. Null: a legacy phone. */
+  environment: p.text('environment'),
+  /** The signed-in user who opened the new-order Checkout. */
+  buyerUserId: p.text('buyer_user_id').references(() => user.id, { onDelete: 'set null' }),
+  /** Stripe's paid time of the first paid invoice. Set once by the webhook; null with environment set: not paid yet. */
+  paidAt: timestamp('paid_at'),
+  /** A paid order waited for a free host slot. */
+  queuedAt: timestamp('queued_at'),
+  /** The paid order was set up and handed to the customer. */
+  readyAt: timestamp('ready_at'),
+  /** Set after Cloudflare accepts each email, while the order row is locked. */
+  customerQueuedEmailAt: timestamp('customer_queued_email_at'),
+  operatorEmailAt: timestamp('operator_email_at'),
+  readyEmailAt: timestamp('ready_email_at'),
   stateChangedAt: timestamp('state_changed_at').notNull().defaultNow(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -462,8 +476,9 @@ export const cloudPhone = p.pgTable('cloud_phone', {
   p.index('cloud_phone_exit_idx').on(table.exitId),
   p.check('cloud_phone_exit_pinned', sql`${table.exitId} is null or ${table.hostSlug} is not null`),
   p.foreignKey({ name: 'cloud_phone_exit_fk', columns: [table.hostSlug, table.exitId], foreignColumns: [cloudExit.hostSlug, cloudExit.id] }).onDelete('restrict'),
-  // One unpaid phone per org: concurrent Rent clicks reuse it instead of adding rows.
-  p.uniqueIndex('cloud_phone_org_unpaid_unique').on(table.orgId).where(sql`${table.subscriptionId} is null`),
+  // One unpaid phone per org and environment: concurrent Rent clicks reuse it, and preview and
+  // production never share one (each sells and fulfills its own orders).
+  p.uniqueIndex('cloud_phone_org_unpaid_unique').on(table.orgId, table.environment).where(sql`${table.subscriptionId} is null`),
 ])
 
 /** A lease `cloud:<n>`. Live while ended_at is null and last_used_at + idle_timeout_s is ahead. */

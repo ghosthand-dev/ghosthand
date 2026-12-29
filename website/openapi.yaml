@@ -3084,6 +3084,10 @@ components:
         machineOnline:
           type: boolean
           description: False while the machine that holds it is offline. A cloud iPhone never moves to another machine, so try again later.
+        provisioning:
+          type: string
+          enum: [queued, preparing]
+          description: "Paid, but its machine is not ready yet: acquire fails until it is. This can take a few days. Nothing to do: the owner gets an email when it is ready."
     PhoneOverview:
       type: object
       required: [macName, account, bluetooth, camera, phones]
@@ -3198,6 +3202,8 @@ components:
         macName:
           type: string
           description: Only in `remotePhones`. Name of that Mac, e.g. `Tommy's Mac Studio`
+        cloud:
+          $ref: '#/components/schemas/CloudPhoneState'
     SetupStatus:
       type: object
       required: [ready, next, overview]

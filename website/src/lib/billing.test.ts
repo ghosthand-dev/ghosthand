@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { perMacCheckout } from './billing.ts'
-import { cloudPhoneStatus, entitlementFor, linksCloudPhone, leaseDecision, taskDecision, taskMonthStart, type BoundDevice, type SubscriptionKind } from './billing.ts'
+import { cloudPhoneDiscountPercent, cloudPhoneStatus, cloudPhoneUnitPrice, entitlementFor, linksCloudPhone, leaseDecision, taskDecision, taskMonthStart, type BoundDevice, type SubscriptionKind } from './billing.ts'
 
 const now = new Date('2026-10-27T10:00:00Z')
 const periodEnd = new Date('2026-11-08T00:00:00Z')
@@ -180,6 +180,20 @@ test('virtual iPhones: only the add-on decides, per Mac, never the free iPhone o
     trial just past its end, webhook late: free addon=1 until=2026-10-28 allowed bind=- | notice: The virtual iPhone trial ends on Oct 27, 2026; then the add-on costs $99/month per Mac.
     trial past its end and grace: free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1.
     trial ended (incomplete_expired): free addon=0 until=2026-10-27 refused virtual | Virtual iPhones need the virtual iPhone add-on, and it is not active on this account (the trial or the subscription ended). Subscribe ($99/month per Mac) to use them on mac-m1."
+  `)
+})
+
+test('cloud phone volume discount: every phone gets the tier of the account', () => {
+  expect('\n' + [1, 4, 5, 9, 10, 19, 20, 50].map((phones) => `${phones} phones: ${cloudPhoneDiscountPercent(phones)}% off, $${cloudPhoneUnitPrice(phones)} each`).join('\n')).toMatchInlineSnapshot(`
+    "
+    1 phones: 0% off, $59 each
+    4 phones: 0% off, $59 each
+    5 phones: 10% off, $53.1 each
+    9 phones: 10% off, $53.1 each
+    10 phones: 20% off, $47.2 each
+    19 phones: 20% off, $47.2 each
+    20 phones: 30% off, $41.3 each
+    50 phones: 30% off, $41.3 each"
   `)
 })
 

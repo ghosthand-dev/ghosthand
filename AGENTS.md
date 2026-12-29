@@ -216,12 +216,26 @@ browser ──WSS /api/devices/stream (session)──> PreviewRelay DO (org:sour
   but never promise a position or a date.
 - **Shared org reads:** `getPersonalOrg` never loads cloud phones. Dashboard and checkout
   use `getCloudPhones`; discovery checks cloud subscriptions before querying cloud tables.
+- **Paid orders:** Stripe Checkout bills immediately. Verified payment and the minute cron
+  run `fulfillCloudPhones` in the order's environment. Oldest paid orders get capacity first.
+  Stopped phones keep their slots. Acquisition waits for a running phone whose guest responds.
+  Production sends plain text through `EMAIL` from `tommy@ghosthand.dev`, replies to
+  `tommy@holocron.so`. A waiting order notifies the buyer and that operator address.
+  A ready order notifies the buyer, even if it never waited.
+- **Volume discount:** `CLOUD_PHONE_DISCOUNT_TIERS` in `lib/billing.ts` (5+ phones 10%, 10+ 20%,
+  20+ 30%, on every phone of the account; the pricing slider and the dashboard read it). Each
+  phone is its own subscription, so the discount is a Stripe coupon (`ghosthand_cloud_volume_<percent>`,
+  created on first use) on every paid cloud subscription of the customer. Checkout gives a new
+  phone the tier it reaches (Stripe then allows no promotion codes). The webhook and the daily
+  cron run `syncCloudPhoneDiscounts` (`lib/cloud-discount.ts`); a change applies from each
+  phone's next invoice. Check it against Stripe test mode:
+  `sigillo run -c dev -- bun scripts/check-cloud-discount.ts`.
 - **Preview deploy never migrates production.** It checks the shared database ledger with
   `website/scripts/check-migrations.ts` and stops on missing or changed migrations. Review
   migrations and run `pnpm db:migrate:prod` explicitly only when authorized. `deploy:prod`
   still applies migrations. A closed sales switch does not remove cloud schema requirements.
 
-Customers rent a virtual iPhone ($49/month, one Stripe subscription per phone) and drive it with
+Customers rent a virtual iPhone ($59/month, one Stripe subscription per phone) and drive it with
 the same CLI, MCP, REST and phone tasks as a USB iPhone. Phones run on our own Macs (**hosts**).
 Each phone is pinned to one host forever: that host's disk holds the only copy of it, backed up
 with normal machine backups. The public repo holds the product side: schema, leases, scheduling,

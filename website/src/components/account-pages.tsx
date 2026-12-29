@@ -2,12 +2,13 @@
 // and the dashboard. Minimal on purpose: serif headings, hairlines, no cards.
 
 import type { ReactNode } from 'react'
-import { Head, Link } from 'spiceflow/react'
+import { Head, Link, ProgressBar, router } from 'spiceflow/react'
 import {
-  CLOUD_PHONE_PRICE, formatDay, PRO_PRICE_PER_MAC, VIRTUAL_IPHONE_PRICE_PER_MAC,
+  CLOUD_PHONE_DISCOUNT_TIERS, CLOUD_PHONE_PRICE, cloudPhoneUnitPrice, formatDay, formatUsd, PRO_PRICE_PER_MAC, VIRTUAL_IPHONE_PRICE_PER_MAC,
   type CloudPhoneStatus, type DeviceKind, type Entitlement, type VirtualAddon,
 } from '../lib/billing.ts'
 import { cn } from '../lib/utils.ts'
+import { PROVISIONING_DETAIL, type CloudProvisioning } from '../lib/devices-view.ts'
 import { AccountTabs, CopyField, QuickStart, RowAction, SignOutButton, SourceAccessForm, SubscribeLink } from './account-client.tsx'
 import { PRIMARY, SECONDARY } from './button-styles.ts'
 import type { MacSession } from '../db.ts'
@@ -35,6 +36,7 @@ export function AccountDocument({ children }: { children: ReactNode }) {
         <link rel='icon' href='/favicon.svg' />
       </Head>
       <body>
+        <ProgressBar color='var(--primary)' />
         {children}
       </body>
     </html>
@@ -51,10 +53,10 @@ export function DashboardShell({ cloudAdmin, children }: { cloudAdmin: boolean; 
       <header className='border-b border-border'>
         <div className='mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 pt-6'>
           <div className='flex items-center justify-between'>
-            <Link href='/'><Logo /></Link>
-            <nav className='flex items-center gap-6 text-sm text-muted-foreground'>
-              {cloudAdmin ? <Link href='/admin/fleet' className='hover:text-foreground'>Cloud fleet</Link> : null}
-              <Link href='/' className='hover:text-foreground'>Docs</Link>
+            <Link href={router.href('/')}><Logo /></Link>
+            <nav className='flex items-center gap-3 text-sm text-muted-foreground sm:gap-6'>
+              {cloudAdmin ? <Link href={router.href('/admin/fleet')} className='hover:text-foreground'>Cloud fleet</Link> : null}
+              <Link href={router.href('/')} className='hover:text-foreground'>Docs</Link>
               <SignOutButton />
             </nav>
           </div>
@@ -221,9 +223,12 @@ export type DashboardCloudPhone = {
   hasSubscription: boolean
   currentPeriodEnd: Date | null
   cancelAtPeriodEnd: boolean
+  /** Paid, but its machine is not ready yet. */
+  provisioning?: CloudProvisioning
 }
 
-function cloudPhoneRow(phone: DashboardCloudPhone): { badge: string; tone?: 'good' | 'bad'; detail: string; action: string } {
+/** `price` is what each paid phone of the account costs per month today, with the volume discount. It can change before a renewal. */
+function cloudPhoneRow(phone: DashboardCloudPhone, price: string): { badge: string; tone?: 'good' | 'bad'; detail: string; action: string } {
   const end = phone.currentPeriodEnd ? formatDay(phone.currentPeriodEnd) : null
   switch (phone.status) {
     case 'pending':
@@ -233,9 +238,15 @@ function cloudPhoneRow(phone: DashboardCloudPhone): { badge: string; tone?: 'goo
     case 'canceled':
       return { badge: 'Ended', tone: 'bad', detail: 'No new leases. Its apps and data are kept: renew to get the same phone back.', action: 'Renew' }
     case 'active':
+      if (phone.provisioning) return { badge: 'Setting up', detail: PROVISIONING_DETAIL[phone.provisioning], action: 'Manage' }
       if (phone.cancelAtPeriodEnd) return { badge: 'Canceled', tone: 'bad', detail: end ? `Works until ${end}, then its data is kept.` : 'Works until the end of the period.', action: 'Manage' }
-      return { badge: 'Active', tone: 'good', detail: end ? `Renews on ${end} for $${CLOUD_PHONE_PRICE}.` : `$${CLOUD_PHONE_PRICE} per month.`, action: 'Manage' }
+      return { badge: 'Active', tone: 'good', detail: end ? `Renews on ${end}. Current rate: ${price} per month.` : `${price} per month.`, action: 'Manage' }
   }
+}
+
+/** The phones the volume discount counts: the ones with a paid subscription. */
+function paidCloudPhones(phones: DashboardCloudPhone[]): number {
+  return phones.filter((phone) => phone.status === 'active' || phone.status === 'past_due').length
 }
 
 /** Rented cloud iPhones: status, Manage or Renew (both through /cloud-phones/new), Rename. */
@@ -250,7 +261,7 @@ function CloudPhones({ phones, rename, salesOpen }: { phones: DashboardCloudPhon
   return (
     <ul className='flex flex-col divide-y divide-border rounded-xl border border-border'>
       {phones.map((phone) => {
-        const row = cloudPhoneRow(phone)
+        const row = cloudPhoneRow(phone, formatUsd(cloudPhoneUnitPrice(paidCloudPhones(phones))))
         return (
           <li key={phone.cloudPhoneId} className='flex flex-col gap-3 px-4 py-3.5'>
             <div className='flex items-center gap-4'>
@@ -385,12 +396,12 @@ export function DashboardPage({
       </Section>
 
       {cloudSalesOpen || cloudPhones.length > 0 ? (
-        <Section title='Cloud iPhones (Alpha)' description={`Real iOS in our cloud, $${CLOUD_PHONE_PRICE} per month each. Billed apart from the plan.`}>
+        <Section title='Cloud iPhones (Alpha)' description={`Real iOS in our cloud, $${CLOUD_PHONE_PRICE} per month each, ${CLOUD_PHONE_DISCOUNT_TIERS[0].percent}% less from ${CLOUD_PHONE_DISCOUNT_TIERS[0].from} phones. Billed apart from the plan.`}>
           <CloudPhones phones={cloudPhones} rename={renameCloudPhone} salesOpen={cloudSalesOpen} />
           {cloudSalesOpen ? (
             <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
               <a href='/cloud-phones/new' className={cn(cloudPhones.length ? SECONDARY : PRIMARY, 'w-auto px-5')}>
-                Rent a cloud iPhone for ${CLOUD_PHONE_PRICE}/month
+                Rent a cloud iPhone for {formatUsd(cloudPhoneUnitPrice(paidCloudPhones(cloudPhones) + 1))}/month
               </a>
               <span className='text-xs text-muted-foreground'>Cancel anytime. A canceled phone keeps its apps and data.</span>
             </div>

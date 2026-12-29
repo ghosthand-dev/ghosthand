@@ -34,6 +34,12 @@ function bluetoothLabel(link: T.BluetoothLink | undefined): string {
   return `  (bluetooth ${state}${link.pointer ? `, ${link.pointer} pointer` : ''})`
 }
 
+/** Same words as PROVISIONING_DETAIL in website/src/lib/devices-view.ts. */
+const PROVISIONING_DETAIL: Record<NonNullable<T.CloudPhoneState['provisioning']>, string> = {
+  queued: 'Setup may take a few days. We’ll email you when your iPhone is ready.',
+  preparing: 'Setup is in progress. We’ll email you when your iPhone is ready.',
+}
+
 /** Same text as `virtualLabel` in the daemon's MCP list. */
 function virtualLabel(running: boolean | undefined): string {
   return running === false ? '  (virtual, stopped: starts on acquire)' : '  (virtual)'
@@ -47,6 +53,7 @@ export function virtualCreateLines(c: T.VirtualIPhoneCreate): string {
 /** Same text as the cloud MCP list (website/src/cloud/mcp.ts). */
 function cloudStateLabel(c: T.CloudPhoneState): string {
   if (!c.subscriptionActive) return '  [subscription ended: renew on the dashboard]'
+  if (c.provisioning) return `  (setting up: ${PROVISIONING_DETAIL[c.provisioning]})`
   if (!c.machineOnline) return '  (machine offline: try again later)'
   return c.state === 'stopped' || c.state === 'stopping' ? `  (${c.state}, starts on acquire)` : `  (${c.state})`
 }

@@ -11,10 +11,11 @@ import * as orm from 'drizzle-orm'
 import * as schema from 'db/schema'
 import { getDb, type Org } from '../db.ts'
 import {
-  CLOUD_PHONE_ALLOWED_STATUSES, CLOUD_PHONE_PRICE_LOOKUP_KEY, EXISTING_STATUSES, isCloudPhoneAllowed, isExistingStatus, linksCloudPhone,
+  CLOUD_PHONE_ALLOWED_STATUSES, CLOUD_PHONE_COUPON_PREFIX, CLOUD_PHONE_PRICE_LOOKUP_KEY, cloudPhoneDiscountPercent, EXISTING_STATUSES, isCloudPhoneAllowed, isExistingStatus, linksCloudPhone,
   MAX_PAID_MACS, perMacCheckout, PRO_PRICE_LOOKUP_KEY, STRIPE_PRODUCT_APP, SUBSCRIPTION_KINDS, subscriptionKind, type SubscriptionKind,
   VIRTUAL_IPHONE_PRICE_LOOKUP_KEY, VIRTUAL_IPHONE_TRIAL_DAYS,
 } from './billing.ts'
+import { cloudPhoneCoupon, paidCloudSubscriptions, syncCloudPhoneDiscounts } from './cloud-discount.ts'
 import { DEFAULT_TEMPLATE } from '../cloud/core.ts'
 import { getCloudPhones } from '../cloud/fleet.ts'
 import { canRentCloudPhone } from '../cloud/access.ts'
@@ -123,10 +124,11 @@ export async function subscribeRedirectUrl({ org, email, returnUrl, kind }: { or
 }
 
 /**
- * Where /cloud-phones/new sends the browser. Without `cloudPhoneId`: Checkout for a new
- * phone. The org's unpaid pending phone is reused, so double clicks and abandoned Checkouts
- * never pile up rows. With `cloudPhoneId`: renew that canceled phone (same id, same
- * storage), or the portal when it is still paid.
+ * Where /cloud-phones/new sends the browser. Without `cloudPhoneId`, or with an unpaid
+ * pending one: Checkout for a new phone on this environment's pending row, reused so double
+ * clicks and abandoned Checkouts never pile up rows. With a phone that had a subscription:
+ * pay for it again (same id, same storage), or the portal when it is still paid.
+ * A phone sold by the other environment (preview and production share the database) is refused.
  */
 export async function cloudPhoneCheckoutUrl({ org, userId, email, returnUrl, cloudPhoneId }: {
   org: Org
@@ -144,49 +146,72 @@ export async function cloudPhoneCheckoutUrl({ org, userId, email, returnUrl, clo
     return { url: await portalUrl({ accountId, customerId, returnUrl }), cloudPhoneId }
   }
   const db = getDb()
+  const environment: string = env.ENVIRONMENT
   const cloudPhones = await getCloudPhones(org.orgId)
+  const existing = cloudPhoneId ? cloudPhones.find((p) => p.cloudPhoneId === cloudPhoneId) : undefined
+  if (cloudPhoneId && !existing) throw new Error(`cloud phone ${cloudPhoneId} not found in org ${org.orgId}`)
+  if (existing?.environment && existing.environment !== environment) {
+    throw new Error(`cloud phone ${existing.cloudPhoneId} belongs to the ${existing.environment} site, not ${environment}`)
+  }
   const accountId = checkoutAccountId()
   const stripe = stripeFor(accountId)
   const customerId = await getOrCreateStripeCustomer({ org, email, accountId })
 
-  const phone = await (async () => {
-    if (cloudPhoneId) {
-      const existing = cloudPhones.find((p) => p.cloudPhoneId === cloudPhoneId)
-      if (!existing) throw new Error(`cloud phone ${cloudPhoneId} not found in org ${org.orgId}`)
-      return { cloudPhoneId, allowed: isCloudPhoneAllowed(existing.subscription?.status) }
-    }
-    // The unique index on the org's unpaid phone makes concurrent clicks share one row. The
-    // cron deletes unpaid rows by updatedAt: a reused one starts its day again.
-    const [unpaid] = await db.insert(schema.cloudPhone)
-      .values({ orgId: org.orgId, name: `Cloud iPhone ${cloudPhones.length + 1}`, template: DEFAULT_TEMPLATE })
-      .onConflictDoUpdate({
-        target: schema.cloudPhone.orgId,
-        targetWhere: orm.sql`${schema.cloudPhone.subscriptionId} is null`,
-        set: { updatedAt: new Date() },
-      })
-      .returning()
-    return { cloudPhoneId: unpaid!.cloudPhoneId, allowed: false }
-  })()
-  if (phone.allowed) {
+  // Pending: never had a subscription and never ran. Legacy pending rows (no environment) are
+  // left to the cron; this environment's own pending row takes their place.
+  const pending = !existing || (existing.subscriptionId === null && existing.firstRunAt === null)
+  const phone = pending
+    ? await (async () => {
+      // The unique index on the org's unpaid phone per environment makes concurrent clicks share
+      // one row. The cron deletes unpaid rows by updatedAt: a reused one starts its day again.
+      const t = schema.cloudPhone
+      const [unpaid] = await db.insert(t)
+        .values({ orgId: org.orgId, name: `Cloud iPhone ${cloudPhones.length + 1}`, template: DEFAULT_TEMPLATE, environment })
+        .onConflictDoUpdate({
+          target: [t.orgId, t.environment],
+          targetWhere: orm.sql`${t.subscriptionId} is null`,
+          set: { updatedAt: new Date() },
+        })
+        .returning()
+      return unpaid!
+    })()
+    : existing!
+  if (!pending && isCloudPhoneAllowed(existing!.subscription?.status)) {
     return { url: await portalUrl({ accountId, customerId, returnUrl }), cloudPhoneId: phone.cloudPhoneId }
   }
   // The webhook can lag behind a finished Checkout: a live subscription for this phone goes
   // to the portal, never to a second Checkout that would bill the phone twice.
-  const remote = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 })
-  const live = remote.data.find((s) => s.metadata.cloudPhoneId === phone.cloudPhoneId && isExistingStatus(s.status))
+  // Every subscription that is not canceled, all pages: the volume discount counts them too.
+  const remote = await stripe.subscriptions.list({ customer: customerId, limit: 100 }).autoPagingToArray({ limit: 1000 })
+  const live = remote.find((s) => s.metadata.cloudPhoneId === phone.cloudPhoneId && isExistingStatus(s.status))
   if (live) {
     await syncSubscription({ accountId, subscriptionId: live.id })
     return { url: await portalUrl({ accountId, customerId, returnUrl }), cloudPhoneId: phone.cloudPhoneId }
   }
 
+  // Every Checkout of a phone with an environment names it, so only that Worker's webhook syncs
+  // it. Legacy phones carry none. Unpaid (also after a failed or canceled first payment): a new order.
+  const phoneEnvironment = phone.environment ?? undefined
+  const newOrder = !!phoneEnvironment && !phone.paidAt
+  // Volume discount: this phone's first invoice is at the tier it brings the account to. Once it
+  // is paid, the webhook moves the other phones to that tier (syncCloudPhoneDiscounts).
+  const coupon = await cloudPhoneCoupon({ stripe, percent: cloudPhoneDiscountPercent(paidCloudSubscriptions(remote).length + 1) })
   const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 10 })
-  const reusable = open.data.find((c) => c.metadata?.cloudPhoneId === phone.cloudPhoneId && c.url)
+  const sessions = open.data.filter((c) => c.metadata?.cloudPhoneId === phone.cloudPhoneId && c.metadata.environment === phoneEnvironment && c.url)
+  const volumeCoupon = (c: Stripe.Checkout.Session) =>
+    c.discounts?.map((d) => typeof d.coupon === 'string' ? d.coupon : d.coupon?.id).find((id) => id?.startsWith(CLOUD_PHONE_COUPON_PREFIX)) ?? null
+  const reusable = sessions.find((c) => volumeCoupon(c) === coupon)
   if (reusable?.url) return { url: reusable.url, cloudPhoneId: phone.cloudPhoneId }
+  // An open Checkout of another volume tier would charge the wrong price: closed, never reused.
+  for (const stale of sessions) await stripe.checkout.sessions.expire(stale.id)
 
   const prices = await stripe.prices.list({ lookup_keys: [CLOUD_PHONE_PRICE_LOOKUP_KEY], active: true })
   const price = prices.data[0]
   if (!price) throw new Error(`no active Stripe price with lookup key ${CLOUD_PHONE_PRICE_LOOKUP_KEY}`)
-  const metadata = { orgId: org.orgId, app: STRIPE_PRODUCT_APP, kind: 'cloud_phone', cloudPhoneId: phone.cloudPhoneId }
+  const metadata = {
+    orgId: org.orgId, app: STRIPE_PRODUCT_APP, kind: 'cloud_phone', cloudPhoneId: phone.cloudPhoneId,
+    ...(phoneEnvironment && { environment: phoneEnvironment, buyerUserId: userId }),
+  }
   const checkout = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
@@ -194,16 +219,21 @@ export async function cloudPhoneCheckoutUrl({ org, userId, email, returnUrl, clo
     line_items: [{ price: price.id, quantity: 1 }],
     success_url: returnUrl,
     cancel_url: returnUrl,
-    allow_promotion_codes: true,
+    // Stripe takes a discount or promotion codes, never both.
+    ...(coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: true }),
     client_reference_id: org.orgId,
     metadata,
     subscription_data: { metadata },
+    ...(newOrder && { custom_text: { submit: { message: NEW_CLOUD_PHONE_CHECKOUT_NOTE } } }),
   }, {
-    idempotencyKey: `ghosthand-cloud-checkout:${phone.cloudPhoneId}:${price.id}:${new Date().toISOString().slice(0, 16)}`,
+    idempotencyKey: `ghosthand-cloud-checkout:${phone.cloudPhoneId}:${phoneEnvironment ?? 'legacy'}:${price.id}:${coupon ?? 'full'}:${new Date().toISOString().slice(0, 16)}`,
   })
   if (!checkout.url) throw new Error('Stripe Checkout session has no URL')
   return { url: checkout.url, cloudPhoneId: phone.cloudPhoneId }
 }
+
+const NEW_CLOUD_PHONE_CHECKOUT_NOTE =
+  'Billing starts today. Setup starts right away if space is available. Otherwise, it may take a few days. We’ll email you when your iPhone is ready.'
 
 const PENDING_CLOUD_PHONE_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -240,11 +270,13 @@ export async function portalUrl({ accountId, customerId, returnUrl, kind }: { ac
 
 export type SyncedSubscription = {
   orgId: string
+  customerId: string
   status: string
   cancelAtPeriodEnd: boolean
   kind: SubscriptionKind
-  /** Cloud phone subscriptions only: the status of the subscription linked to the phone before and after this sync. */
-  cloudPhone: { cloudPhoneId: string; before: string | null; after: string | null } | null
+  /** Cloud phone subscriptions only: the status of the subscription linked to the phone before and
+   *  after this sync. `awaitingSetup`: a paid new order of this Worker's environment, not ready yet. */
+  cloudPhone: { cloudPhoneId: string; before: string | null; after: string | null; awaitingSetup: boolean } | null
 }
 
 /**
@@ -268,10 +300,15 @@ async function productKind({ stripe, product }: { stripe: Stripe; product: Strip
  */
 export async function syncSubscription({ accountId, subscriptionId }: { accountId: string; subscriptionId: string }): Promise<SyncedSubscription | null> {
   const stripe = stripeFor(accountId)
-  const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ['items.data.price.product'] })
+  const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ['items.data.price.product', 'latest_invoice'] })
   const item = sub.items.data[0]
   const product = item?.price.product
   if (!item || !product || typeof product === 'string' || product.deleted || product.metadata.app !== STRIPE_PRODUCT_APP) return null
+  // Preview and production share the database and get the same events: only the Worker that
+  // sold a phone syncs its subscriptions. Legacy cloud phone and Pro subscriptions carry none.
+  const environment: string = env.ENVIRONMENT
+  const subEnvironment = sub.metadata.environment || null
+  if (subEnvironment && subEnvironment !== environment) return null
 
   const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id
   const db = getDb()
@@ -307,10 +344,10 @@ export async function syncSubscription({ accountId, subscriptionId }: { accountI
   await db.insert(schema.subscription)
     .values({ subscriptionId: sub.id, ...record })
     .onConflictDoUpdate({ target: schema.subscription.subscriptionId, set: record })
-  const synced = { orgId, status: sub.status, cancelAtPeriodEnd: sub.cancel_at_period_end, kind }
+  const synced = { orgId, customerId, status: sub.status, cancelAtPeriodEnd: sub.cancel_at_period_end, kind }
   if (!cloudPhoneId) return { ...synced, cloudPhone: null }
-  if (phone && phone.orgId !== orgId) {
-    console.warn(`cloud phone ${cloudPhoneId} belongs to org ${phone.orgId}, subscription ${sub.id} to ${orgId}`)
+  if (phone && (phone.orgId !== orgId || phone.environment !== subEnvironment)) {
+    console.warn(`cloud phone ${cloudPhoneId} is ${phone.orgId}/${phone.environment}, subscription ${sub.id} ${orgId}/${subEnvironment}`)
     return { ...synced, cloudPhone: null }
   }
   const before = phone?.subscription?.status ?? null
@@ -320,7 +357,7 @@ export async function syncSubscription({ accountId, subscriptionId }: { accountI
     const allowed = orm.sql.join(CLOUD_PHONE_ALLOWED_STATUSES.map((status) => orm.sql`${status}`), orm.sql`, `)
     await db.insert(t)
       // No row: the cron deleted the pending phone before a late payment.
-      .values({ cloudPhoneId, orgId, name: 'Cloud iPhone', template: DEFAULT_TEMPLATE, subscriptionId: sub.id })
+      .values({ cloudPhoneId, orgId, name: 'Cloud iPhone', template: DEFAULT_TEMPLATE, subscriptionId: sub.id, environment: subEnvironment })
       .onConflictDoUpdate({
         target: t.cloudPhoneId,
         set: { subscriptionId: sub.id, updatedAt: new Date() },
@@ -331,13 +368,45 @@ export async function syncSubscription({ accountId, subscriptionId }: { accountI
             where ${schema.subscription.subscriptionId} = ${t.subscriptionId} and ${schema.subscription.status} in (${allowed}))))`,
       })
   }
+  const paidAt = verifiedPaidAt(sub)
+  // The first verified payment of a phone of this environment, recorded once. Until then the
+  // phone is an unpaid new order (environment set, paid_at null). Legacy phones have no environment.
+  if (paidAt && subEnvironment && isCloudPhoneAllowed(sub.status)) {
+    const t = schema.cloudPhone
+    const buyer = sub.metadata.buyerUserId ?? null
+    await db.update(t)
+      .set({
+        paidAt,
+        // The buyer may have deleted their account since.
+        buyerUserId: orm.sql`coalesce(${t.buyerUserId}, (select ${schema.user.id} from ${schema.user} where ${schema.user.id} = ${buyer}))`,
+        updatedAt: new Date(),
+      })
+      .where(orm.and(
+        orm.eq(t.cloudPhoneId, cloudPhoneId),
+        orm.eq(t.orgId, orgId),
+        orm.eq(t.subscriptionId, sub.id),
+        orm.eq(t.environment, subEnvironment),
+        orm.isNull(t.paidAt),
+      ))
+  }
   const current = await db.query.cloudPhone.findFirst({ where: { cloudPhoneId }, with: { subscription: true } })
-  return { ...synced, cloudPhone: { cloudPhoneId, before, after: current?.subscription?.status ?? null } }
+  const after = current?.subscription?.status ?? null
+  const awaitingSetup = !!current?.paidAt && !current.readyAt && current.environment === environment && isCloudPhoneAllowed(after)
+  return { ...synced, cloudPhone: { cloudPhoneId, before, after, awaitingSetup } }
+}
+
+/** Stripe's own paid time of the subscription's latest invoice, read fresh (never from the event). */
+function verifiedPaidAt(sub: Stripe.Subscription): Date | null {
+  const invoice = sub.latest_invoice
+  if (!invoice || typeof invoice === 'string' || invoice.status !== 'paid') return null
+  const paidAt = invoice.status_transitions.paid_at
+  return paidAt ? new Date(paidAt * 1000) : null
 }
 
 /**
  * Daily: mirrors every subscription that is not canceled again. Repairs a missed webhook
  * and two webhooks that wrote out of order (one fetched before a cancel, wrote after it).
+ * Then sets the volume discount of every customer with cloud phones again.
  */
 export async function reconcileSubscriptions(): Promise<{ synced: number; failed: number }> {
   const rows = await getDb().query.subscription.findMany({ where: { status: { in: [...EXISTING_STATUSES] } } })
@@ -350,6 +419,15 @@ export async function reconcileSubscriptions(): Promise<{ synced: number; failed
     } catch (cause) {
       failed++
       captureException(cause, { tags: { handler: 'reconcileSubscriptions' } })
+    }
+  }
+  const cloudCustomers = new Map(rows.filter((row) => row.kind === 'cloud_phone').map((row) => [row.stripeCustomerId, row.stripeAccountId]))
+  for (const [customerId, accountId] of cloudCustomers) {
+    try {
+      await syncCloudPhoneDiscounts({ stripe: stripeFor(accountId), customerId })
+    } catch (cause) {
+      failed++
+      captureException(cause, { tags: { handler: 'syncCloudPhoneDiscounts' } })
     }
   }
   return { synced, failed }

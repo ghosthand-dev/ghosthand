@@ -1,11 +1,12 @@
 // Creates the Stripe product and price of cloud phones, once per Stripe account. Idempotent:
-// it finds the price by lookup key and creates only what is missing.
+// it finds the price by lookup key and creates only what is missing. When CLOUD_PHONE_PRICE
+// changed, it creates a new price, moves the lookup key to it and archives the old one.
 //
 //   STRIPE_SECRET_KEY=sk_test_... bun scripts/stripe-cloud-phone.ts          # test mode
 //   sigillo run -c prod -- bun scripts/stripe-cloud-phone.ts --live          # live mode, only with Tommy's go
 //
 // Product `ghosthand cloud iPhone` (metadata app=ghosthand, kind=cloud_phone): syncSubscription
-// reads `kind` from it. Price $49 and €49 per month, lookup key CLOUD_PHONE_PRICE_LOOKUP_KEY.
+// reads `kind` from it. Price CLOUD_PHONE_PRICE in $ and € per month, lookup key CLOUD_PHONE_PRICE_LOOKUP_KEY.
 //
 // The billing portal configuration (metadata.app=ghosthand) is checked, not changed: it must
 // cancel at period end, and the cloud product must stay out of its subscription_update
@@ -31,8 +32,11 @@ const stripe = new Stripe(key)
 const account = await stripe.accounts.retrieve()
 console.log(`stripe account ${account.id} (${live ? 'LIVE' : 'test'} mode)`)
 
+const cents = CLOUD_PHONE_PRICE * 100
 const existing = await stripe.prices.list({ lookup_keys: [CLOUD_PHONE_PRICE_LOOKUP_KEY], expand: ['data.product', 'data.currency_options'] })
-const price = existing.data[0] ?? await (async () => {
+const current = existing.data[0]
+const upToDate = current && current.unit_amount === cents && current.currency_options?.eur?.unit_amount === cents
+const price = upToDate ? current : await (async () => {
   const products = await stripe.products.search({ query: `metadata['app']:'${STRIPE_PRODUCT_APP}' AND metadata['kind']:'cloud_phone' AND active:'true'` })
   const product = products.data[0] ?? await stripe.products.create({
     name: 'ghosthand cloud iPhone',
@@ -40,7 +44,7 @@ const price = existing.data[0] ?? await (async () => {
     metadata: { app: STRIPE_PRODUCT_APP, kind: 'cloud_phone' },
   })
   console.log(`${products.data[0] ? 'found' : 'created'} product ${product.id}`)
-  const cents = CLOUD_PHONE_PRICE * 100
+  // Stripe prices are immutable: a new amount is a new price that takes the lookup key.
   const created = await stripe.prices.create({
     product: product.id,
     currency: 'usd',
@@ -49,9 +53,14 @@ const price = existing.data[0] ?? await (async () => {
     currency_options: { eur: { unit_amount: cents, tax_behavior: 'exclusive' } },
     recurring: { interval: 'month' },
     lookup_key: CLOUD_PHONE_PRICE_LOOKUP_KEY,
+    transfer_lookup_key: true,
     nickname: 'Cloud iPhone Monthly',
   }, { idempotencyKey: `ghosthand-cloud-phone-price:${product.id}:${cents}` })
   console.log(`created price ${created.id}`)
+  if (current) {
+    await stripe.prices.update(current.id, { active: false })
+    console.log(`archived old price ${current.id} (${current.unit_amount} ${current.currency}); its subscriptions keep it`)
+  }
   return created
 })()
 const productId = typeof price.product === 'string' ? price.product : price.product.id

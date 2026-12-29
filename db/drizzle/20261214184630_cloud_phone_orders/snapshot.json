@@ -1,0 +1,373 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "962d9019-608e-4c30-8985-3d4d1f45df4e",
+  "prevIds": [
+    "25730873-4b5b-4f7a-8303-d5f5dde8f8d8"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "environment"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.environment",
+        "n|col|public.cloud_phone.environment",
+        "e|col|public.cloud_phone.environment"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "buyer_user_id"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.buyer_user_id",
+        "n|col|public.cloud_phone.buyer_user_id",
+        "e|col|public.cloud_phone.buyer_user_id"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "paid_at"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.paid_at",
+        "n|col|public.cloud_phone.paid_at",
+        "e|col|public.cloud_phone.paid_at"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "queued_at"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.queued_at",
+        "n|col|public.cloud_phone.queued_at",
+        "e|col|public.cloud_phone.queued_at"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "ready_at"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.ready_at",
+        "n|col|public.cloud_phone.ready_at",
+        "e|col|public.cloud_phone.ready_at"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "customer_queued_email_at"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.customer_queued_email_at",
+        "n|col|public.cloud_phone.customer_queued_email_at",
+        "e|col|public.cloud_phone.customer_queued_email_at"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "operator_email_at"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.operator_email_at",
+        "n|col|public.cloud_phone.operator_email_at",
+        "e|col|public.cloud_phone.operator_email_at"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cloud_phone",
+        "ready_email_at"
+      ],
+      "writes": [
+        "s|col|public.cloud_phone.ready_email_at",
+        "n|col|public.cloud_phone.ready_email_at",
+        "e|col|public.cloud_phone.ready_email_at"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cloud_phone",
+        "cloud_phone_org_unpaid_unique"
+      ],
+      "writes": [
+        "s|idx|public.cloud_phone_org_unpaid_unique",
+        "n|idx|public.cloud_phone_org_unpaid_unique",
+        "e|idx|public.cloud_phone_org_unpaid_unique",
+        "n|rel|public.cloud_phone_org_unpaid_unique"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public",
+        "n|col|public.cloud_phone.org_id",
+        "n|col|public.cloud_phone.environment"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "530574db29541ec1"
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "cloud_phone"
+      ],
+      "writes": [
+        "s|fk|public.cloud_phone.cloud_phone_buyer_user_id_user_id_fkey",
+        "n|fk|public.cloud_phone.cloud_phone_buyer_user_id_user_id_fkey",
+        "e|fk|public.cloud_phone.cloud_phone_buyer_user_id_user_id_fkey",
+        "n|con|public.cloud_phone.cloud_phone_buyer_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.cloud_phone",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.cloud_phone.buyer_user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "environment",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "buyer_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "paid_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "queued_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "ready_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "customer_queued_email_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "operator_email_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "ready_email_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cloud_phone",
+        "name": "cloud_phone_buyer_user_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "buyer_user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"cloud_phone_org_unpaid_unique\"]",
+      "set": {
+        "columns": [
+          {
+            "value": "org_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "environment",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -32,6 +32,9 @@
   // database; each runs only the hosts of its ENVIRONMENT, which only its own vnet reaches.
   // Virtual network ghosthand-hosts: reaches only the hosts' /32 routes.
   "vpc_networks": [{ "binding": "HOSTS", "network_id": "cf1:vnet:15b24b76-7c4e-4e31-aa7b-8a8a5698439d" }],
+  // Cloud phone order emails (src/cloud/provisioning-email.ts), production only: preview has no
+  // binding and the cron step returns early there. Local dev simulates sends (no `remote`).
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["tommy@ghosthand.dev"] }],
   // Joins of the cloud iPhone waitlist (/api/cloud-waitlist in src/server.tsx, public): 5 a minute for each IP address.
   "ratelimits": [{ "name": "WAITLIST_LIMITER", "namespace_id": "8047001", "simple": { "limit": 5, "period": 60 } }],
   "durable_objects": {

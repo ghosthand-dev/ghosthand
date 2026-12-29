@@ -25,6 +25,7 @@ import { getDb } from '../db.ts'
 import { CLOUD_PHONE_ALLOWED_STATUSES, isCloudPhoneAllowed } from '../lib/billing.ts'
 import { captureException, trackEvent } from '../telemetry.ts'
 import type { FleetLeaseRow, FleetRows } from './admin-view.ts'
+import { notifyProvisioning } from './provisioning-email.ts'
 import { cloudSales } from './sales.ts'
 import { DEFAULT_START_WAIT_S, HOST_ONLINE_MS, bootExit, place, reconcile, type PhoneState, type Placement } from './scheduler.ts'
 
@@ -54,7 +55,11 @@ export type AcquireResult = { ok: true; lease: LeaseView } | { ok: false; code: 
 
 /** One of the org's paid cloud iPhones. `online`: a machine that may run it answers now: its own
  *  host, or for a phone never placed, any active host of this environment. */
-export type FleetPhone = { phoneId: string; name: string; template: string; allowed: boolean; online: boolean; state: PhoneState; lease?: LeaseInfo }
+export type FleetPhone = { phoneId: string; name: string; template: string; allowed: boolean; online: boolean; state: PhoneState; lease?: LeaseInfo; provisioning?: Provisioning }
+
+/** A paid order not usable yet. queued: no machine has room, no host yet. preparing: pinned,
+ *  its first start runs until the guest answers. Legacy rows (no paid_at) are never provisioning. */
+export type Provisioning = 'queued' | 'preparing'
 
 /** What an input route needs for a live lease: the phone and where to reach it. */
 export type LeaseTarget = { phoneId: string; template: string; address: string; expiresAt: number }
@@ -91,12 +96,25 @@ function isOnline(row: HostRow, now: number): boolean {
   return row.lastSeenAt !== null && now - row.lastSeenAt.getTime() < HOST_ONLINE_MS
 }
 
+export function provisioning(row: Pick<typeof phone.$inferSelect, 'paidAt' | 'readyAt' | 'hostSlug' | 'queuedAt'>): Provisioning | undefined {
+  if (!row.paidAt || row.readyAt) return undefined
+  return !row.hostSlug && row.queuedAt ? 'queued' : 'preparing'
+}
+
+const QUEUED_DETAIL = "This cloud iPhone is queued. Setup may take a few days. We'll email you when it's ready. Check progress with ghosthand list or on https://ghosthand.dev/dashboard."
+const PREPARING_DETAIL = "Setup is in progress. We'll email you when your cloud iPhone is ready. Check progress with ghosthand list or on https://ghosthand.dev/dashboard."
+
 // ── tenants ──
+
+// Legacy phones predate environment-specific Checkout.
+function orderScope() {
+  return { OR: [{ environment: environment() }, { environment: { isNull: true as const } }] }
+}
 
 /** Dashboard and checkout include pending phones; device discovery does not. */
 export function getCloudPhones(orgId: string) {
   return getDb().query.cloudPhone.findMany({
-    where: { orgId },
+    where: { orgId, ...orderScope() },
     orderBy: { createdAt: 'asc' },
     with: { subscription: true },
   })
@@ -107,10 +125,10 @@ export type PreviewTarget = { allowed: boolean; state: PhoneState; online: boole
 
 export async function previewTarget({ orgId, phoneId }: { orgId: string; phoneId: string }): Promise<PreviewTarget | null> {
   const row = await getDb().query.cloudPhone.findFirst({
-    where: { cloudPhoneId: phoneId, orgId, subscriptionId: { isNotNull: true } },
+    where: { cloudPhoneId: phoneId, orgId, subscriptionId: { isNotNull: true }, ...orderScope() },
     with: { subscription: true, host: true },
   })
-  if (!row) return null
+  if (!row || (row.environment && !row.readyAt)) return null
   const online = !!row.host && row.host.environment === environment() && isOnline(row.host, Date.now())
   return { allowed: isCloudPhoneAllowed(row.subscription?.status), state: row.state, online, address: row.host?.address ?? null, template: row.template }
 }
@@ -118,20 +136,23 @@ export async function previewTarget({ orgId, phoneId }: { orgId: string; phoneId
 /** The org's paid cloud iPhones (pending ones are not phones yet), oldest first. */
 export async function listPhones({ orgId }: { orgId: string }): Promise<FleetPhone[]> {
   const rows = await getDb().query.cloudPhone.findMany({
-    where: { orgId, subscriptionId: { isNotNull: true } },
+    where: { orgId, subscriptionId: { isNotNull: true }, ...orderScope() },
     orderBy: { createdAt: 'asc' },
     with: { subscription: true, host: true, leases: { where: { endedAt: { isNull: true } }, orderBy: { cloudLeaseId: 'desc' }, limit: 1 } },
   })
   const now = Date.now()
-  const unplaced = rows.some((row) => !row.host)
+  const unplaced = rows.some((row) => !row.host && !row.environment)
   const anyHost = unplaced && (await getDb().query.cloudHost.findMany({ where: { environment: environment(), status: 'active' } }))
     .some((h) => isOnline(h, now))
   return rows.map((row) => {
     const live = row.leases[0] && leaseInfo(row.leases[0])
+    const allowed = isCloudPhoneAllowed(row.subscription?.status) && (!row.environment || !!row.paidAt)
+    const pending = allowed && provisioning(row)
     return {
-      phoneId: row.cloudPhoneId, name: row.name, template: row.template, allowed: isCloudPhoneAllowed(row.subscription?.status),
-      online: row.host ? row.host.environment === environment() && isOnline(row.host, now) : anyHost, state: row.state,
+      phoneId: row.cloudPhoneId, name: row.name, template: row.template, allowed,
+      online: row.host ? row.host.environment === environment() && isOnline(row.host, now) : !row.environment && anyHost, state: row.state,
       ...(live && live.expiresAt > now ? { lease: live } : {}),
+      ...(pending ? { provisioning: pending } : {}),
     }
   })
 }
@@ -153,7 +174,7 @@ export async function acquire(input: AcquireInput & { signal: AbortSignal }): Pr
   let hostError: string | undefined
   for (;;) {
     // Pushes a start along, and checks the VM of a running phone still runs before leasing it.
-    const pushed = advance(input.phoneId)
+    const pushed = advance(input.phoneId, { acquiring: true })
     waitUntil(pushed)
     const progress = await untilDeadline(pushed, deadline)
     if (progress?.lost) return { ok: false, code: 'no-device', detail: phoneLostDetail() }
@@ -201,8 +222,13 @@ function decide(input: AcquireInput & { hostAnswered: boolean }): Promise<Decisi
       .leftJoin(host, orm.eq(host.slug, phone.hostSlug))
       .where(orm.and(orm.eq(phone.cloudPhoneId, phoneId), orm.eq(phone.orgId, orgId), orm.isNotNull(phone.subscriptionId)))
       .for('update', { of: phone })
-    if (!row) return { kind: 'reject', code: 'device-not-found', detail: 'this account has no such cloud iPhone. Call list for its cloud iPhones.' }
+    if (!row || (row.phone.environment && row.phone.environment !== environment())) return { kind: 'reject', code: 'device-not-found', detail: 'this account has no such cloud iPhone. Call list for its cloud iPhones.' }
     if (!isCloudPhoneAllowed(row.status)) return { kind: 'reject', code: 'subscription-required', detail: 'the subscription of this cloud iPhone ended. Renew it on the dashboard: its data is kept.' }
+    if (row.phone.environment && !row.phone.paidAt) return { kind: 'reject', code: 'no-device', detail: 'Confirming payment. Check the dashboard before retrying.' }
+    // A new order is placed and started only by fulfillCloudPhones(), in paid order: acquire never jumps the queue.
+    const pending = provisioning(row.phone)
+    if (pending) return { kind: 'reject', code: 'no-device', detail: pending === 'queued' ? QUEUED_DETAIL : PREPARING_DETAIL }
+    if (row.home && row.home.environment !== environment()) return { kind: 'reject', code: 'tunnel-offline', detail: HOST_OFFLINE_DETAIL }
     // Lock every unended lease, expired ones too: a command renewing one at its expiry commits
     // first, and the liveness read below sees its new last_used_at.
     await tx.select({ n: lease.cloudLeaseId }).from(lease).where(orm.and(orm.eq(lease.cloudPhoneId, phoneId), orm.isNull(lease.endedAt))).for('update')
@@ -283,6 +309,7 @@ export async function release({ orgId, n }: { orgId: string; n: number }): Promi
     from ${phone} left join ${host} on ${host.slug} = ${phone.hostSlug}
     where ${lease.cloudLeaseId} = ${n} and ${liveLease}
       and ${phone.cloudPhoneId} = ${lease.cloudPhoneId} and ${phone.orgId} = ${orgId}
+      and (${phone.hostSlug} is null or ${host.environment} = ${environment()})
     returning ${phone.cloudPhoneId}, ${host.address}`)
   const ended = rows.at(0)
   if (ended?.address) waitUntil(releaseRecording({ n, phoneId: ended.cloud_phone_id, address: ended.address }))
@@ -368,8 +395,11 @@ export async function restartPhones({ slug, phoneIds, signal }: { slug: string; 
 /** A live lease whose phone is stopping or starting: a restart, by its holder or an update. */
 export async function leaseRestarting({ orgId, n }: { orgId: string; n: number }): Promise<boolean> {
   const { rows } = await getDb().execute<{ n: number }>(orm.sql`
-    select ${lease.cloudLeaseId} as n from ${lease} join ${phone} on ${phone.cloudPhoneId} = ${lease.cloudPhoneId}
-    where ${lease.cloudLeaseId} = ${n} and ${phone.orgId} = ${orgId} and ${liveLease} and ${phone.state} in ('stopping', 'starting')`)
+    select ${lease.cloudLeaseId} as n from ${lease}
+    join ${phone} on ${phone.cloudPhoneId} = ${lease.cloudPhoneId}
+    join ${host} on ${host.slug} = ${phone.hostSlug}
+    where ${lease.cloudLeaseId} = ${n} and ${phone.orgId} = ${orgId} and ${host.environment} = ${environment()}
+      and ${liveLease} and ${phone.state} in ('stopping', 'starting')`)
   return rows.length > 0
 }
 
@@ -378,15 +408,31 @@ export async function leaseRestarting({ orgId, n }: { orgId: string; n: number }
 export async function useLease({ orgId, n, command }: { orgId: string; n: number; command: string }): Promise<LeaseTarget | null> {
   const { rows } = await getDb().execute<{ cloud_phone_id: string; template: string; address: string; expires: string }>(orm.sql`
     update ${lease} set last_used_at = now(), last_command = ${command}
-    from ${phone}
-    join ${schema.subscription} on ${schema.subscription.subscriptionId} = ${phone.subscriptionId}
+    from ${leasedPhone}
     join ${host} on ${host.slug} = ${phone.hostSlug}
-    where ${lease.cloudLeaseId} = ${n} and ${lease.cloudPhoneId} = ${phone.cloudPhoneId} and ${phone.orgId} = ${orgId}
-      and ${liveLease} and ${phone.state} = 'running' and ${schema.subscription.status} in (${allowedStatuses})
+    where ${runningLease({ orgId, n })} and ${host.environment} = ${environment()}
     returning ${phone.cloudPhoneId}, ${phone.template}, ${host.address},
       extract(epoch from ${lease.lastUsedAt}) + ${lease.idleTimeoutS} as expires`)
   const row = rows.at(0)
   return row ? { phoneId: row.cloud_phone_id, template: row.template, address: row.address, expiresAt: Number(row.expires) * SECOND_MS } : null
+}
+
+const leasedPhone = orm.sql`${phone}
+  join ${schema.subscription} on ${schema.subscription.subscriptionId} = ${phone.subscriptionId}`
+
+function runningLease({ orgId, n }: { orgId: string; n: number }) {
+  return orm.sql`${lease.cloudLeaseId} = ${n} and ${lease.cloudPhoneId} = ${phone.cloudPhoneId} and ${phone.orgId} = ${orgId}
+    and ${liveLease} and ${phone.state} = 'running' and ${schema.subscription.status} in (${allowedStatuses})`
+}
+
+/** Recheck access after an export without extending the lease again. */
+export async function canReadLease({ orgId, n }: { orgId: string; n: number }): Promise<boolean> {
+  const { rows } = await getDb().execute<{ allowed: number }>(orm.sql`
+    select 1 as allowed from ${leasedPhone}
+    join ${host} on ${host.slug} = ${phone.hostSlug}
+    cross join ${lease}
+    where ${runningLease({ orgId, n })} and ${host.environment} = ${environment()}`)
+  return rows.length > 0
 }
 
 // ── moving phones forward ──
@@ -405,14 +451,14 @@ type Progress = {
 const advancing = new Map<string, Promise<Progress>>()
 
 /** Reads the phone, asks its host, and takes the next step (scheduler.ts reconcile). */
-function advance(phoneId: string): Promise<Progress> {
+function advance(phoneId: string, { acquiring = false } = {}): Promise<Progress> {
   const running = advancing.get(phoneId)
   if (running) return running
   const work = (async (): Promise<Progress> => {
     const signal = AbortSignal.timeout(ADVANCE_TIMEOUT_MS)
     const db = getDb()
     const row = await db.query.cloudPhone.findFirst({ where: { cloudPhoneId: phoneId }, with: { host: true } })
-    if (!row?.host || row.host.environment !== environment()) return { answered: false }
+    if (!row?.host || row.host.environment !== environment() || (acquiring && provisioning(row))) return { answered: false }
     const status = await pollHost({ db, row: row.host, signal })
     if (status instanceof Error) return { answered: false, error: status.message }
     return { answered: true, ...await step({ db, row, hostRow: row.host, status, signal }) }
@@ -424,8 +470,7 @@ function advance(phoneId: string): Promise<Progress> {
   return work
 }
 
-/** Status of a host; an answer refreshes its last_seen_at and its slots (the host is their only
- *  source: 8 per Mac, whatever its RAM). */
+/** The host reports the number of phones its disk can support, up to eight. */
 async function pollHost({ db, row, signal }: { db: Db; row: HostRow; signal: AbortSignal }): Promise<HostStatus | HostError> {
   const status = await hostAt(row.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_MS)]) })
   if (status instanceof Error) return status
@@ -496,13 +541,142 @@ export async function runFleetCron(): Promise<{ hosts: number; online: number; p
   const phones = hosts.length ? await db.query.cloudPhone.findMany({ where: { hostSlug: { in: hosts.map((h) => h.slug) } }, orderBy: { cloudPhoneId: 'asc' } }) : []
   const statuses = new Map(await Promise.all(hosts.map(async (h) => [h.slug, await pollHost({ db, row: h, signal })] as const)))
   for (const row of phones) {
+    // Fulfillment checks cancellation before it advances a first start.
+    if (provisioning(row) && row.state !== 'stopping') continue
     const hostRow = hosts.find((h) => h.slug === row.hostSlug)!
     const status = statuses.get(hostRow.slug)
     if (!status || status instanceof Error) continue
     await step({ db, row, hostRow, status, signal })
   }
   const online = [...statuses.values()].filter((s) => !(s instanceof Error)).length
+  // After the host polls above, so placement sees fresh last_seen_at and slots.
+  await fulfillCloudPhones(statuses).catch((cause) => captureException(cause, { tags: { handler: 'cloud.fulfill' } }))
   return { hosts: hosts.length, online, phones: phones.length }
+}
+
+// ── new orders (paid_at set): queue, first start, ready ──
+//
+//   payment, cron ──> fulfillCloudPhones() ──> allocate(): oldest paid first, a pin per host slot
+//                                          └─> per unready pinned phone: start, advance(), confirmReady()
+//
+// A pin is permanent (stopped phones keep their disk), so a host takes at most `slots` pinned
+// phones. Acquire never places a new order (decide() rejects it until ready_at).
+
+/** Pinned phones per host, every state: each one owns a slot forever. */
+async function pinCounts(tx: Pick<Db, 'select'>, slugs: string[]): Promise<Map<string, number>> {
+  if (!slugs.length) return new Map()
+  const rows = await tx.select({ slug: phone.hostSlug, n: orm.count() }).from(phone)
+    .where(orm.inArray(phone.hostSlug, slugs)).groupBy(phone.hostSlug)
+  return new Map(rows.map((r) => [r.slug!, Number(r.n)]))
+}
+
+const paidOrder = (db: Db) => orm.and(
+  orm.isNotNull(phone.paidAt), orm.isNull(phone.readyAt), orm.eq(phone.environment, environment()),
+  orm.inArray(phone.subscriptionId, db.select({ id: schema.subscription.subscriptionId }).from(schema.subscription)
+    .where(orm.inArray(schema.subscription.status, [...CLOUD_PHONE_ALLOWED_STATUSES]))),
+)
+
+type HostReports = Map<string, HostStatus | HostError>
+
+/** Lock orders in payment order, then hosts as in decide(). Never pin without a fresh report
+ *  that confirms the phone's template is installed. */
+async function allocate(db: Db, reports: HostReports) {
+  const newlyQueued = await db.transaction(async (tx) => {
+    const queued = await tx.select({ id: phone.cloudPhoneId, template: phone.template }).from(phone)
+      .where(orm.and(paidOrder(db), orm.isNull(phone.hostSlug)))
+      .orderBy(phone.paidAt, phone.cloudPhoneId)
+      .for('update', { of: phone })
+    if (!queued.length) return []
+    const hosts = await tx.select().from(host).where(orm.eq(host.environment, environment())).orderBy(host.slug).for('update')
+    const clock = (await tx.execute<{ now: Date }>(orm.sql`select now() as now`)).rows[0]!
+    const nowMs = new Date(clock.now).getTime()
+    const active = hosts.filter((h) => h.status === 'active')
+    const usable = active.filter((h) => isOnline(h, nowMs))
+    const pins = await pinCounts(tx, usable.map((h) => h.slug))
+    const free = new Map(usable.map((h) => [h.slug, h.slots - (pins.get(h.slug) ?? 0)]))
+    const left: string[] = []
+    for (const { id, template } of queued) {
+      const best = [...free].filter(([slug, n]) => {
+        const report = reports.get(slug)
+        return n > 0 && report && !(report instanceof Error) && report.templates.includes(template)
+      }).sort((a, b) => b[1] - a[1]).at(0)
+      if (!best) {
+        left.push(id)
+        continue
+      }
+      free.set(best[0], best[1] - 1)
+      // Pinned and asked to start: from here advance() and reconcile() drive it like any phone.
+      await tx.update(phone).set({ hostSlug: best[0], state: 'starting', stateChangedAt: orm.sql`now()`, updatedAt: new Date() })
+        .where(orm.and(orm.eq(phone.cloudPhoneId, id), orm.isNull(phone.hostSlug)))
+    }
+    // An outage or a missing template is not proof that we need another Mac.
+    const full = active.every((h) => {
+      const report = reports.get(h.slug)
+      return report && !(report instanceof Error) && (free.get(h.slug) ?? Infinity) <= 0
+    })
+    if (!left.length) return []
+    const changed = await tx.update(phone).set({ queuedAt: full ? orm.sql`now()` : null, updatedAt: new Date() })
+      .where(orm.and(orm.inArray(phone.cloudPhoneId, left), full ? orm.isNull(phone.queuedAt) : orm.isNotNull(phone.queuedAt)))
+      .returning({ id: phone.cloudPhoneId })
+    return full ? changed : []
+  })
+  for (const { id } of newlyQueued) notifyProvisioning({ phoneId: id, state: 'queued' })
+}
+
+/** Only a responsive guest can trigger a ready email. */
+async function confirmReady(db: Db, phoneId: string) {
+  const row = await db.query.cloudPhone.findFirst({ where: { cloudPhoneId: phoneId }, with: { host: true } })
+  if (!row?.host || row.state !== 'running' || row.host.environment !== environment() || !provisioning(row)) return
+  const info = await hostAt(row.host.address).phone(phoneId).info({ signal: AbortSignal.timeout(POLL_TIMEOUT_MS) })
+  if (info instanceof Error) {
+    captureException(info, { tags: { handler: 'cloud.confirmReady' } })
+    return
+  }
+  const [marked] = await db.update(phone).set({ readyAt: orm.sql`now()`, updatedAt: new Date() })
+    .where(orm.and(orm.eq(phone.cloudPhoneId, phoneId), paidOrder(db), orm.eq(phone.state, 'running')))
+    .returning({ id: phone.cloudPhoneId })
+  if (marked) notifyProvisioning({ phoneId, state: 'ready' })
+}
+
+/** Moves every paid order of this environment toward ready: places queued ones, restarts a first
+ *  start that fell back to stopped, stops one whose subscription ended before it was ready, and
+ *  confirms the guest. Safe to repeat and to run concurrently (compare-and-set everywhere).
+ *  Called right after payment and by the minute cron. */
+export async function fulfillCloudPhones(reports?: HostReports): Promise<void> {
+  const db = getDb()
+  const orders = await db.select({ hostSlug: phone.hostSlug, status: schema.subscription.status })
+    .from(phone).leftJoin(schema.subscription, orm.eq(phone.subscriptionId, schema.subscription.subscriptionId))
+    .where(orm.and(
+      orm.eq(phone.environment, environment()), orm.isNotNull(phone.paidAt), orm.isNull(phone.readyAt),
+      orm.or(orm.inArray(schema.subscription.status, [...CLOUD_PHONE_ALLOWED_STATUSES]), orm.inArray(phone.state, ['starting', 'running'])),
+    ))
+  if (!orders.length) return
+  if (orders.some((row) => !row.hostSlug && isCloudPhoneAllowed(row.status))) {
+    if (!reports) {
+      const hosts = await db.query.cloudHost.findMany({ where: { environment: environment(), status: 'active' } })
+      const signal = AbortSignal.timeout(POLL_TIMEOUT_MS)
+      reports = new Map(await Promise.all(hosts.map(async (row) => [row.slug, await pollHost({ db, row, signal })] as const)))
+    }
+    await allocate(db, reports)
+  }
+  // A host crash or a failed first start leaves a pinned order stopped: ask for its start again.
+  await db.update(phone).set({ state: 'starting', stateChangedAt: orm.sql`now()`, updatedAt: new Date() })
+    .where(orm.and(paidOrder(db), orm.isNotNull(phone.hostSlug), orm.eq(phone.state, 'stopped')))
+  // Cancellation frees runtime only. The pin stays, and a renewal starts it again.
+  const canceled = await db.update(phone).set({ state: 'stopping', stateChangedAt: orm.sql`now()`, updatedAt: new Date() })
+    .where(orm.and(
+      orm.isNotNull(phone.paidAt), orm.isNull(phone.readyAt), orm.eq(phone.environment, environment()),
+      orm.isNotNull(phone.hostSlug), orm.inArray(phone.state, ['starting', 'running']),
+      orm.notInArray(phone.cloudPhoneId, db.select({ id: phone.cloudPhoneId }).from(phone).where(paidOrder(db))),
+    ))
+    .returning({ id: phone.cloudPhoneId })
+  const pending = await db.select({ id: phone.cloudPhoneId }).from(phone)
+    .where(orm.and(paidOrder(db), orm.isNotNull(phone.hostSlug)))
+  const ids = [...new Set([...canceled.map((c) => c.id), ...pending.map((p) => p.id)])]
+  await Promise.all(ids.map(async (id) => {
+    const progress = await advance(id)
+    if (progress.answered && !progress.lost) await confirmReady(db, id)
+  }))
 }
 
 // ── operator (scripts/cloud-host.ts through admin.ts) ──

@@ -8,7 +8,7 @@
 // says, so a running lease is never stopped. Devices bind on their first lease; the
 // dashboard removes them to switch.
 //
-// Cloud phones are separate subscriptions (kind cloud_phone, $49/month each). They never
+// Cloud phones are separate subscriptions (kind cloud_phone, $59/month each). They never
 // make an org Pro; an allowed one only lifts the Free task limit.
 //
 // Virtual iPhones on the user's own Mac need the add-on (kind virtual_iphone): $99/month per
@@ -24,7 +24,19 @@ export const VIRTUAL_IPHONE_PRICE_PER_MAC = 99
 /** Free days before the first charge; once per org, with a card. */
 export const VIRTUAL_IPHONE_TRIAL_DAYS = 7
 /** USD per cloud phone per month (the Stripe price; only for page text). */
-export const CLOUD_PHONE_PRICE = 49
+export const CLOUD_PHONE_PRICE = 59
+/**
+ * Volume discount on cloud phones: every cloud phone of an account gets the percent of the
+ * highest tier its number of paid cloud phones reaches. Each phone is its own subscription, so
+ * the discount is a Stripe coupon on every one of them (lib/stripe.ts). The pricing slider shows it.
+ */
+export const CLOUD_PHONE_DISCOUNT_TIERS = [
+  { from: 5, percent: 10 },
+  { from: 10, percent: 20 },
+  { from: 20, percent: 30 },
+] as const
+/** Coupon ids are this plus the percent, so a tier with a new percent is a new coupon. */
+export const CLOUD_PHONE_COUPON_PREFIX = 'ghosthand_cloud_volume_'
 /** Products of other apps share the Stripe account; ours have metadata.app = ghosthand. */
 export const STRIPE_PRODUCT_APP = 'ghosthand'
 /** USD per paid Mac per month (the Stripe price; only for page text). */
@@ -45,6 +57,16 @@ const PRO_GRACE_DAYS = 3
 /** A trial past its end still counts this long: Stripe charges and sets active at the end, but the
  *  webhook can be late or lost until the daily reconcile. */
 const TRIAL_GRACE_DAYS = 1
+
+/** Percent off each cloud phone for an account with `phones` paid cloud phones. 0: no discount. */
+export function cloudPhoneDiscountPercent(phones: number): number {
+  return CLOUD_PHONE_DISCOUNT_TIERS.findLast((tier) => phones >= tier.from)?.percent ?? 0
+}
+
+/** USD per cloud phone per month for an account with `phones` paid cloud phones. */
+export function cloudPhoneUnitPrice(phones: number): number {
+  return (CLOUD_PHONE_PRICE * (100 - cloudPhoneDiscountPercent(phones))) / 100
+}
 
 export function isProStatus(status: string): boolean {
   return PRO_STATUSES.some((s) => s === status)
@@ -325,6 +347,11 @@ function firstFreeSlot(rows: BoundDevice[], limit: number): number | null {
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`
+}
+
+/** "$59", "$53.10", "$1,062": cents only when there are some. */
+export function formatUsd(dollars: number): string {
+  return '$' + dollars.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(dollars) ? 0 : 2, maximumFractionDigits: 2 })
 }
 
 /** "Oct 15, 2026" in UTC, the same on server and client. */

@@ -23,16 +23,26 @@ export type CloudInput = {
   allowed: boolean
   online: boolean
   state: 'stopped' | 'starting' | 'running' | 'stopping'
+  /** Paid, but its machine is not ready yet (cloud/fleet.ts). */
+  provisioning?: CloudProvisioning
   lease?: Lease
   model: string
   modelName: string
   iosVersion: string
 }
 
+export type CloudProvisioning = 'queued' | 'preparing'
+
 export const CLOUD_SOURCE = 'cloud'
 
+/** What a person reads about a paid cloud iPhone that is not ready yet. Same words in the CLI and MCP. */
+export const PROVISIONING_DETAIL: Record<CloudProvisioning, string> = {
+  queued: 'Setup may take a few days. We’ll email you when your iPhone is ready.',
+  preparing: 'Setup is in progress. We’ll email you when your iPhone is ready.',
+}
+
 /** The Mac app's words (control-plane.swift PhoneState), plus the states of Macs and cloud phones. */
-export type DeviceState = 'in-use' | 'ready' | 'locked' | 'connecting' | 'starting' | 'needs-setup' | 'offline' | 'stopped' | 'not-allowed'
+export type DeviceState = 'in-use' | 'ready' | 'locked' | 'connecting' | 'starting' | 'needs-setup' | 'offline' | 'stopped' | 'not-allowed' | 'preparing'
 
 export const STATE_LABEL: Record<DeviceState, string> = {
   'in-use': 'In use',
@@ -44,6 +54,7 @@ export const STATE_LABEL: Record<DeviceState, string> = {
   offline: 'Offline',
   stopped: 'Stopped',
   'not-allowed': 'Not allowed',
+  preparing: 'Setting up',
 }
 
 export const STATE_DOT: Record<DeviceState, string> = {
@@ -56,6 +67,7 @@ export const STATE_DOT: Record<DeviceState, string> = {
   offline: 'bg-muted-foreground/40',
   stopped: 'bg-muted-foreground/40',
   'not-allowed': 'bg-red-500',
+  preparing: 'bg-yellow-400',
 }
 
 /** Who holds the phone, times in ms since epoch. */
@@ -66,7 +78,7 @@ export type Blocked = { state: PreviewState; detail: string }
 
 export type Connection =
   | { kind: 'mac'; macName: string; slug: string; online: boolean; control: PhoneStatus['control']; bluetooth?: BluetoothState; running?: boolean }
-  | { kind: 'cloud'; online: boolean; power: CloudInput['state'] }
+  | { kind: 'cloud'; online: boolean; power: CloudInput['state']; provisioning?: CloudProvisioning }
 
 export type DeviceRow = {
   /** `<source>:<id>`, the `phone` query of the page. */
@@ -173,6 +185,7 @@ function macRow({ mac, phone }: { mac: MacInput; phone: PhoneStatus }): DeviceRo
 
 function cloudState(phone: CloudInput): DeviceState {
   if (!phone.allowed) return 'not-allowed'
+  if (phone.provisioning) return 'preparing'
   if (!phone.online) return 'offline'
   if (phone.lease) return 'in-use'
   if (phone.state === 'running') return 'ready'
@@ -182,6 +195,7 @@ function cloudState(phone: CloudInput): DeviceState {
 
 function cloudBlocked(phone: CloudInput): Blocked | undefined {
   if (!phone.allowed) return { state: 'not-allowed', detail: 'Its subscription ended. Renew it on the Overview tab to watch it again.' }
+  if (phone.provisioning) return { state: 'unavailable', detail: PROVISIONING_DETAIL[phone.provisioning] }
   if (!phone.online) return { state: 'unavailable', detail: 'This cloud iPhone is offline right now. Try again later.' }
   if (phone.state === 'starting') return { state: 'connecting', detail: 'Starting' }
   if (phone.state !== 'running') return { state: 'stopped', detail: 'Starts when an agent acquires it.' }
@@ -203,7 +217,7 @@ function cloudRow(phone: CloudInput): DeviceRow {
     lease: phone.lease,
     waiting: [],
     blocked: cloudBlocked(phone),
-    connection: { kind: 'cloud', online: phone.online, power: phone.state },
+    connection: { kind: 'cloud', online: phone.online, power: phone.state, provisioning: phone.provisioning },
     ids: [{ label: 'Phone id', value: phone.phoneId }],
     homeButton: hasHomeButton(phone.model),
   }

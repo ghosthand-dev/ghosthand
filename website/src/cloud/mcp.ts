@@ -23,6 +23,7 @@ import {
   key,
   listApps,
   listDevices,
+  pickDevice,
   lock,
   mute,
   power,
@@ -50,6 +51,7 @@ import {
 } from './api.ts'
 import { CloudProblem, finishTask } from './core.ts'
 import type { LeaseInfo } from './fleet.ts'
+import { PROVISIONING_DETAIL } from '../lib/devices-view.ts'
 
 export type McpContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
   | { type: 'resource'; resource: { uri: string; mimeType: string; blob: string } }
@@ -264,17 +266,19 @@ const HANDLERS: { [T in SupportedTool]: Tool<T> } = {
     },
   },
   'setup-status': {
-    args: { device: 'every cloud iPhone is ready once its subscription is active', mac: MAC },
-    run: async (ctx) => {
+    args: { device: true, mac: MAC },
+    run: async (ctx, { device: wanted }) => {
       const devices = await listDevices(ctx)
-      const ready = devices.some((d) => d.allowed)
-      const online = devices.some((d) => d.allowed && d.online)
-      const next = !ready
-        ? 'The subscription of every cloud iPhone ended. Renew one on https://ghosthand.dev/dashboard: its data is kept.'
-        : online
-          ? `The cloud iPhone is ready: call list, then acquire it with mac "${CLOUD_SLUG}".`
-          : 'The machine that holds the cloud iPhone is offline right now. A cloud iPhone never moves to another machine: tell the user to try again later.'
-      return [text(JSON.stringify({ ready, next, macs: [{ slug: CLOUD_SLUG, name: CLOUD_NAME, online }] }))]
+      const online = devices.some((d) => d.allowed && d.online && !d.provisioning)
+      // Like the daemon: one selected phone, never a different ready one.
+      const device = pickDevice({ devices, device: wanted })
+      const status = (ready: boolean, next: string) =>
+        [text(JSON.stringify({ ready, next, ...(device instanceof Error ? {} : { device: device.phoneId }), macs: [{ slug: CLOUD_SLUG, name: CLOUD_NAME, online }] }))]
+      if (device instanceof Error) return status(false, device.message)
+      if (!device.allowed) return status(false, 'The subscription of this cloud iPhone ended. Renew it on https://ghosthand.dev/dashboard: its data is kept.')
+      if (device.provisioning) return status(false, `${PROVISIONING_DETAIL[device.provisioning]} Nothing to do until then; check again later with list.`)
+      if (!device.online) return status(false, 'The machine that holds the cloud iPhone is offline right now. A cloud iPhone never moves to another machine: tell the user to try again later.')
+      return status(true, `The cloud iPhone is ready: acquire it with mac "${CLOUD_SLUG}" and device "${device.phoneId}".`)
     },
   },
 }
@@ -389,6 +393,7 @@ export function listLines(devices: CloudDevice[], now = Date.now()): string {
 /** Same text as the CLI's list (npm/src/output.ts). */
 function cloudStateLabel(d: CloudDevice): string {
   if (!d.allowed) return '  [subscription ended: renew on the dashboard]'
+  if (d.provisioning) return `  (setting up: ${PROVISIONING_DETAIL[d.provisioning]})`
   if (!d.online) return '  (machine offline: try again later)'
   return d.state === 'stopped' || d.state === 'stopping' ? `  (${d.state}, starts on acquire)` : `  (${d.state})`
 }

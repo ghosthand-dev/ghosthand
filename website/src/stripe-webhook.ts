@@ -5,15 +5,17 @@
 // gets its own endpoint and secret.
 // Pro subscriptions sync the daemon repo access; cloud phone subscriptions may relink their
 // cloud_phone row (syncSubscription). A phone's access is its linked subscription's status,
-// read at every lease and command, so nothing else needs telling.
+// read at every lease and command. A paid new order of this environment starts its setup.
 // The virtual iPhone add-on is only mirrored: lease-check reads it.
 
-import { env } from 'cloudflare:workers'
+import { env, waitUntil } from 'cloudflare:workers'
 import { Spiceflow } from 'spiceflow'
 import Stripe from 'stripe'
 import { stripeFor, syncSubscription, type SyncedSubscription } from './lib/stripe.ts'
+import { syncCloudPhoneDiscounts } from './lib/cloud-discount.ts'
 import { cloudPhoneStatus, isCloudPhoneAllowed } from './lib/billing.ts'
 import { syncSourceAccess } from './lib/github.ts'
+import { fulfillCloudPhones } from './cloud/fleet.ts'
 import { captureException, trackEvent } from './telemetry.ts'
 
 export const stripeWebhookApp = new Spiceflow({ basePath: '/api/stripe' })
@@ -43,6 +45,12 @@ export const stripeWebhookApp = new Spiceflow({ basePath: '/api/stripe' })
           const sub = event.data.object.subscription
           return typeof sub === 'string' ? sub : sub?.id ?? null
         }
+        // A cloud phone order counts as paid only once its invoice is paid, which can come after
+        // the subscription events (bank delays, a retried card).
+        case 'invoice.paid': {
+          const sub = event.data.object.parent?.subscription_details?.subscription
+          return typeof sub === 'string' ? sub : sub?.id ?? null
+        }
         default:
           return null
       }
@@ -70,6 +78,11 @@ export const stripeWebhookApp = new Spiceflow({ basePath: '/api/stripe' })
     }
     // The add-on is read at every virtual iPhone lease-check: nothing else to tell.
     if (synced.kind === 'virtual_iphone') return new Response('ok')
+    // The number of paid cloud phones may have changed: every phone of the customer moves to its
+    // volume tier. In the background: a failure must not fail the webhook, the daily cron repairs it.
+    waitUntil(syncCloudPhoneDiscounts({ stripe, customerId: synced.customerId }).catch((cause) => {
+      captureException(cause, { tags: { route: '/api/stripe/webhook', handler: 'syncCloudPhoneDiscounts' } })
+    }))
     const phone = synced.cloudPhone
     if (!phone) return new Response('ok')
     const [before, after] = [cloudPhoneStatus(phone.before), cloudPhoneStatus(phone.after)]
@@ -77,5 +90,11 @@ export const stripeWebhookApp = new Spiceflow({ basePath: '/api/stripe' })
     if (isCloudPhoneAllowed(phone.after) && !isCloudPhoneAllowed(phone.before)) trackEvent('cloud_phone_activated', props)
     if (after === 'canceled' && before !== 'canceled') trackEvent('cloud_phone_canceled', props)
     console.log(`cloud phone ${phone.cloudPhoneId}: ${before} -> ${after} (${event.type}, ${subscriptionId} ${synced.status})`)
+    // Every event of a paid order still waiting retries setup; fulfillCloudPhones is idempotent.
+    if (phone.awaitingSetup) {
+      waitUntil(fulfillCloudPhones().catch((cause) => {
+        captureException(cause, { tags: { route: '/api/stripe/webhook', handler: 'fulfillCloudPhones' } })
+      }))
+    }
     return new Response('ok')
   })

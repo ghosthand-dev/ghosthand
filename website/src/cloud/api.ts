@@ -77,9 +77,10 @@ type FinalInput = { input: PhoneInput; message: string; logs?: string[] }
 
 export async function listDevices(ctx: Ctx): Promise<CloudDevice[]> {
   const phones = await listPhones({ orgId: ctx.orgId })
-  return phones.map((phone) => {
+  return phones.map(({ provisioning, ...phone }) => {
     const template = templateInfo(phone.template)
-    return { ...phone, model: template.model, modelName: template.modelName, iosVersion: template.iosVersion }
+    // An ended subscription is the state to show, not a setup that cannot go on.
+    return { ...phone, ...(provisioning && phone.allowed ? { provisioning } : {}), model: template.model, modelName: template.modelName, iosVersion: template.iosVersion }
   })
 }
 
@@ -103,7 +104,7 @@ export async function acquire(ctx: Ctx, input: AcquireInput): Promise<CloudLease
   if (input.force && input.waitSeconds !== undefined) return new CloudProblem('invalid-request', 'force cannot be combined with waitSeconds')
   const device = pickDevice({ devices: await listDevices(ctx), device: input.device })
   if (device instanceof Error) return device
-  if (device.allowed && device.online && device.state !== 'running') input.log?.(`starting ${device.name}, which can take a minute`)
+  if (device.allowed && device.online && !device.provisioning && device.state !== 'running') input.log?.(`starting ${device.name}, which can take a minute`)
   const result = await acquireLease({
     orgId: ctx.orgId, phoneId: device.phoneId, label: input.label, reason: input.reason,
     idleTimeoutS: input.idleTimeoutSeconds ?? DEFAULT_IDLE_TIMEOUT_S, waitS: input.waitSeconds, force: input.force, signal: ctx.signal,
@@ -1024,7 +1025,7 @@ export function deviceSchema(device: CloudDevice): Device {
   return {
     id: device.phoneId, mac: CLOUD_SLUG, name: device.name, model: device.model, modelName: device.modelName,
     iosVersion: device.iosVersion, control: 'bluetooth', ...(device.lease ? { lease: leaseInfoSchema(device.lease) } : {}),
-    cloud: { state: device.state, subscriptionActive: device.allowed, machineOnline: device.online },
+    cloud: { state: device.state, subscriptionActive: device.allowed, machineOnline: device.online, ...(device.provisioning ? { provisioning: device.provisioning } : {}) },
   }
 }
 

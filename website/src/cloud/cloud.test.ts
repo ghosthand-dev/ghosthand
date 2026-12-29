@@ -11,6 +11,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { mcpAccessToken, startTestRuntime } from '../test-runtime.ts'
 import mcpManual from '../../mcp-tools.json'
 import { DEFAULT_TEMPLATE } from './core.ts'
+import { PROVISIONING_DETAIL } from '../lib/devices-view.ts'
 
 let runtime: Awaited<ReturnType<typeof startTestRuntime>>
 let host: Awaited<ReturnType<typeof fakeHost>>
@@ -668,3 +669,152 @@ test('a path with malformed percent-encoding is an invalid request', async () =>
   const response = await (await renter('Path iPhone')).api('/leases/%E0/info')
   expect([response.status, (await response.json() as { code: string }).code]).toEqual([400, 'invalid-request'])
 })
+
+test('paid orders take a permanent pin in paid order, start without a lease, and are ready once the guest answers', async () => {
+  type Renter = Awaited<ReturnType<typeof renter>>
+  const queue = await fakeHost('queue', { slots: 2 })
+  // Only queue takes new phones.
+  await runtime.sql(`UPDATE cloud_host SET status = 'draining'`)
+  await setHost(queue, 'active')
+  const order = async (name: string, paidMinutesAgo: number) => {
+    const r = await renter(name)
+    await runtime.sql(`UPDATE cloud_phone SET paid_at = now() - $2::int * interval '1 minute', environment = 'test' WHERE cloud_phone_id = $1`, [r.phoneId, String(paidMinutesAgo)])
+    return r
+  }
+  const row = async (r: Renter) => (await runtime.sql(`SELECT host_slug, state, queued_at, ready_at IS NOT NULL AS ready FROM cloud_phone WHERE cloud_phone_id = $1`, [r.phoneId]))[0] as { host_slug: string | null; state: string; queued_at: Date | null; ready: boolean }
+  const leases = async (rs: Renter[]) => Number((await runtime.sql(`SELECT count(*) AS n FROM cloud_lease WHERE cloud_phone_id = ANY($1)`, [rs.map((r) => r.phoneId)]))[0]!.n)
+  const cloud = async (r: Renter) => ((await (await r.api('/devices')).json()) as { devices: { cloud: Record<string, unknown> }[] }).devices[0]!.cloud
+
+  // A stopped legacy phone pinned to queue keeps its slot forever: one pin left.
+  const pinned = await renter('Stopped pin')
+  await runtime.sql(`UPDATE cloud_phone SET host_slug = 'queue', state = 'stopped' WHERE cloud_phone_id = $1`, [pinned.phoneId])
+  // Created first, paid last.
+  const late = await order('Late order', 1)
+  const early = await order('Early order', 2)
+  const orders = [late, early]
+
+  // One missed poll is not evidence that we need another Mac.
+  queue.down = true
+  await cron()
+  expect(await row(early)).toMatchObject({ host_slug: null, queued_at: null })
+  await runtime.sql(`UPDATE cloud_host SET last_seen_at = now() - interval '5 minutes' WHERE slug = 'queue'`)
+  await cron()
+  expect((await row(early)).queued_at).toBeNull()
+  queue.down = false
+  await cron()
+  expect(queue.calls).toEqual([`start ${early.phoneId} create`])
+  expect(await row(early)).toMatchObject({ host_slug: 'queue', state: 'starting', queued_at: null, ready: false })
+  const queued = await row(late)
+  expect(queued).toMatchObject({ host_slug: null, state: 'stopped', ready: false })
+  expect(queued.queued_at).not.toBeNull()
+
+  // Status through REST and MCP list.
+  expect(await cloud(late)).toMatchObject({ provisioning: 'queued', machineOnline: false })
+  expect(await cloud(early)).toMatchObject({ provisioning: 'preparing', state: 'starting' })
+  const listed = (await late.tool('list', {})).content[0]!
+  expect(listed).toContain('Late order')
+  expect(listed).toContain(PROVISIONING_DETAIL.queued)
+
+  // Acquire never jumps the queue: both answer at once, with no lease and no new host call.
+  const [restRejected, mcpRejected] = await Promise.all([late.acquire({ reason: 'too early', waitSeconds: 600 }), early.tool('acquire', { reason: 'too early' })])
+  expect([restRejected.status, restRejected.body.code]).toEqual([404, 'no-device'])
+  expect(restRejected.body.detail).toContain('queued')
+  expect(mcpRejected.isError).toBe(true)
+  expect(mcpRejected.content[0]).toContain('Setup is in progress')
+  expect(queue.calls).toHaveLength(1)
+
+  // The next cron sees it running and its guest answering: ready, without any acquire.
+  await cron()
+  expect(await row(early)).toMatchObject({ state: 'running', ready: true, queued_at: null })
+  expect(await cloud(early)).not.toHaveProperty('provisioning')
+  // queued_at is set once.
+  expect((await row(late)).queued_at).toEqual(queued.queued_at)
+
+  // The host reports a third slot: the waiting order gets it on the next cron, then is ready.
+  queue.slots = 3
+  await cron()
+  await cron()
+  expect(await row(late)).toMatchObject({ host_slug: 'queue', state: 'running', ready: true })
+  expect(queue.calls).toEqual([`start ${early.phoneId} create`, `start ${late.phoneId} create`])
+  expect(await leases(orders)).toBe(0)
+
+  // Canceled while preparing: it stops, keeps its pin, is never restarted nor ready.
+  queue.slots = 4
+  const canceled = await order('Canceled order', 0)
+  await cron()
+  expect(await row(canceled)).toMatchObject({ host_slug: 'queue', state: 'starting', ready: false })
+  await runtime.sql(`UPDATE subscription SET status = 'canceled' WHERE subscription_id = $1`, [`sub_${canceled.phoneId}`])
+  await cron()
+  await cron()
+  expect(await row(canceled)).toMatchObject({ host_slug: 'queue', state: 'stopped', ready: false })
+  expect(queue.calls.slice(2)).toEqual([`start ${canceled.phoneId} create`, `stop ${canceled.phoneId}`])
+  const ended = await canceled.acquire({ reason: 'after cancel' })
+  expect([ended.status, ended.body.code]).toEqual([402, 'subscription-required'])
+  expect(await leases([...orders, canceled])).toBe(0)
+
+  // A ready order is a normal phone: acquire leases the running VM without a new start.
+  const leased = await early.acquire({ reason: 'ready now' })
+  expect(leased.status).toBe(201)
+  expect(queue.calls).toHaveLength(4)
+}, 60_000)
+
+test('draining hosts stay isolated from scheduling while routing pinned phones per host and rejecting foreign environments', async () => {
+  const activeHost = await fakeHost('alpha', { slots: 1 })
+  const drainingHost = await fakeHost('beta', { slots: 4 })
+  await runtime.sql(`UPDATE cloud_host SET status = 'draining'`)
+  await setHost(activeHost, 'active')
+  await setHost(drainingHost, 'draining')
+
+  // Admin discovery reports both hosts with their own slots and draining isolation.
+  const listed = await (await runtime.worker.fetch('/api/cloud-admin/hosts', { headers: { authorization: `Bearer ${adminKey}` } })).json() as { hosts: { slug: string; status: string; slots: number; online: boolean }[] }
+  expect(listed.hosts.filter((h) => h.slug === 'alpha' || h.slug === 'beta')).toMatchObject([
+    { slug: 'alpha', status: 'active', slots: 1, online: true },
+    { slug: 'beta', status: 'draining', slots: 4, online: true },
+  ])
+
+  // Active host fills its single slot; a second unplaced phone and a paid order never spill onto the draining host.
+  const onAlpha = await renter('Alpha Phone')
+  const alphaLease = await onAlpha.acquire({ reason: 'fill alpha' })
+  expect(alphaLease.status).toBe(201)
+  expect(activeHost.calls).toEqual([`start ${onAlpha.phoneId} create`])
+
+  const spillover = await renter('Spillover Phone')
+  const blocked = await spillover.acquire({ reason: 'should not land on draining', waitSeconds: 1 })
+  expect([blocked.status, blocked.body.code]).toEqual([404, 'no-device'])
+  expect(drainingHost.calls).toEqual([])
+
+  const paidOrder = await renter('Paid Order')
+  await runtime.sql(`UPDATE cloud_phone SET paid_at = now(), environment = 'test' WHERE cloud_phone_id = $1`, [paidOrder.phoneId])
+  await cron()
+  const paidRow = (await runtime.sql(`SELECT host_slug, queued_at FROM cloud_phone WHERE cloud_phone_id = $1`, [paidOrder.phoneId]))[0] as { host_slug: string | null; queued_at: Date | null }
+  expect(paidRow.host_slug).toBeNull()
+  expect(paidRow.queued_at).not.toBeNull()
+  expect(drainingHost.calls).toEqual([])
+
+  // An explicitly pinned phone on the draining host routes exclusively to beta while alpha routes exclusively to alpha.
+  const onBeta = await renter('Beta Validation Phone')
+  await runtime.sql(`UPDATE cloud_phone SET host_slug = 'beta' WHERE cloud_phone_id = $1`, [onBeta.phoneId])
+  const betaLease = await onBeta.acquire({ reason: 'isolated validation on beta' })
+  expect(betaLease.status).toBe(201)
+  expect(drainingHost.calls).toEqual([`start ${onBeta.phoneId} create`])
+
+  activeHost.lines.length = 0
+  drainingHost.lines.length = 0
+  expect((await onAlpha.api(`/leases/${alphaLease.body.id}/tap`, { method: 'POST', body: JSON.stringify({ x: 10, y: 20 }) })).status).toBe(200)
+  expect((await onBeta.api(`/leases/${betaLease.body.id}/tap`, { method: 'POST', body: JSON.stringify({ x: 30, y: 40 }) })).status).toBe(200)
+  expect(activeHost.lines).toHaveLength(1)
+  expect(drainingHost.lines).toHaveLength(1)
+
+  // A phone pinned to a host in another environment cannot have its lease used, released, or spun by this environment.
+  await runtime.sql(`UPDATE cloud_host SET environment = 'production' WHERE slug = 'beta'`)
+  try {
+    expect((await onBeta.api(`/leases/${betaLease.body.id}/tap`, { method: 'POST', body: JSON.stringify({ x: 50, y: 60 }) })).status).toBe(403)
+    expect(drainingHost.lines).toHaveLength(1)
+    const released = await (await onBeta.api(`/leases/${betaLease.body.id}`, { method: 'DELETE' })).json() as { message: string }
+    expect(released.message).toContain('already ended')
+    const crossEnvAcquire = await onBeta.acquire({ reason: 'other env', waitSeconds: 1 })
+    expect([crossEnvAcquire.status, crossEnvAcquire.body.code]).toEqual([503, 'tunnel-offline'])
+  } finally {
+    await runtime.sql(`UPDATE cloud_host SET environment = 'test' WHERE slug = 'beta'`)
+  }
+}, 60_000)

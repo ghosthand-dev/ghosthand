@@ -36,7 +36,8 @@ import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
 import { canRentCloudPhone, cloudEmail, joinCloudWaitlist, listCloudAccess } from './cloud/access.ts'
 import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
-import { getCloudPhones, runFleetCron } from './cloud/fleet.ts'
+import { getCloudPhones, provisioning, runFleetCron } from './cloud/fleet.ts'
+import { sendProvisioningEmails } from './cloud/provisioning-email.ts'
 import { listDevices as listCloudDevices } from './cloud/api.ts'
 import { deviceGroups, selectDevice } from './lib/devices-view.ts'
 import { phoneStoreAppRoutes } from './cloud/phone-store.ts'
@@ -329,6 +330,7 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
       status: cloudPhoneStatus(phone.subscription?.status),
       currentPeriodEnd: phone.subscription?.currentPeriodEnd ?? null,
       cancelAtPeriodEnd: phone.subscription?.cancelAtPeriodEnd ?? false,
+      provisioning: provisioning(phone),
     }))
     const { DashboardPage } = await import('./components/account-pages.tsx')
     return (
@@ -525,6 +527,10 @@ export default {
         const fleet = await runFleetCron()
         const deleted = await deleteAbandonedCloudPhones()
         if (fleet.hosts || deleted) console.log(`cloud fleet: ${fleet.online}/${fleet.hosts} hosts online, ${fleet.phones} phones pinned, ${deleted} unpaid phones deleted`)
+      })
+      await startSpan({ name: 'cron provisioning emails' }, async () => {
+        const { sent, failed } = await sendProvisioningEmails()
+        if (sent || failed) console.log(`provisioning emails: ${sent} sent, ${failed} failed`)
       })
       // The app list behind the phone Store: a no-op until the stored one is a day old.
       await startSpan({ name: 'cron catalog list' }, async () => {

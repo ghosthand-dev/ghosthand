@@ -1634,6 +1634,11 @@ export interface components {
             subscriptionActive: boolean;
             /** @description False while the machine that holds it is offline. A cloud iPhone never moves to another machine, so try again later. */
             machineOnline: boolean;
+            /**
+             * @description Paid, but its machine is not ready yet: acquire fails until it is. This can take a few days. Nothing to do: the owner gets an email when it is ready.
+             * @enum {string}
+             */
+            provisioning?: "queued" | "preparing";
         };
         PhoneOverview: {
             /** @description Sign-in state only; no plan fields and no server request */
@@ -1715,6 +1720,7 @@ export interface components {
             mac?: string;
             /** @description Only in `remotePhones`. Name of that Mac, e.g. `Tommy's Mac Studio` */
             macName?: string;
+            cloud?: components["schemas"]["CloudPhoneState"];
         };
         SetupStatus: {
             /** @description True only when this Mac is signed in (`overview.account.state` is `signed-in`) and one selected phone has Camera access, USB capture, is unlocked and has connected Bluetooth. */

@@ -381,8 +381,9 @@ cli
   .command('virtual start <phone>', dedent`
     Start a stopped virtual iPhone of this Mac. \`acquire\` also starts it
 
-    Answers once it is ready, about 30 seconds. Needs the virtual iPhone add-on, like
-    \`acquire\`. Refused while a lease holds it.
+    Answers once it is ready: about a second after \`virtual stop\` saved its state, about a
+    minute after a shutdown. Needs the virtual iPhone add-on, like \`acquire\`. Refused while
+    a lease holds it.
     ${VIRTUAL_IPHONE_DETAILS}
   `)
   .example('ghosthand virtual start vm-1a2b3c4d')
@@ -396,13 +397,20 @@ cli
   .command('virtual stop <phone>', dedent`
     Stop a virtual iPhone of this Mac to free its memory; its apps and data stay
 
-    Refused while a lease holds it (\`device-leased\`): release it first. \`virtual start\` or
-    \`acquire\` starts it again in about 30 seconds. Under a lease, \`lock\` only pauses it.
+    Saves its state first (about 3 s, about 2 GB of disk until the next start), so
+    \`virtual start\` or \`acquire\` continues it in about a second, with the same apps open.
+    With --shutdown, or when the disk is short, it shuts down instead and the next start boots
+    it (about a minute): use it when the phone misbehaves and should start fresh.
+    Refused while a lease holds it (\`device-leased\`): release it first. Under a lease,
+    \`lock\` only pauses it.
   `)
+  .option('--shutdown', 'Shut it down instead of saving its state; the next start boots it')
   .example('ghosthand virtual stop vm-1a2b3c4d')
+  .example('ghosthand virtual stop vm-1a2b3c4d --shutdown')
   .action(async (phone, options, { console }) => {
     requireMac('virtual stop')
-    console.log((await ok(api.stopVirtualIPhone({ client: await localClient(), path: { phone } }))).message)
+    const query = { shutdown: options.shutdown === true }
+    console.log((await ok(api.stopVirtualIPhone({ client: await localClient(), path: { phone }, query }))).message)
   })
 
 cli

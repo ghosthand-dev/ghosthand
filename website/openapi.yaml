@@ -562,8 +562,8 @@ paths:
       tags: [Virtual iPhones]
       summary: Start virtual iPhone
       description: |
-        Boots it unless it runs, and answers once it is ready (about 30 s). An acquire starts it
-        too. Needs the virtual iPhone add-on, like an acquire (`subscription-required` otherwise).
+        Starts it unless it runs, and answers once it is ready: about a second when `virtual stop`
+        saved its state, else a boot of about a minute. An acquire starts it too. Needs the virtual iPhone add-on, like an acquire (`subscription-required` otherwise).
       x-holocron:
         href: /api/start-virtual-iphone
         metadata:
@@ -597,8 +597,11 @@ paths:
       tags: [Virtual iPhones]
       summary: Stop virtual iPhone
       description: |
-        A clean shutdown, which frees its memory; its apps and data stay. Refused while a lease
-        holds it. `lock` only pauses it, which is faster to resume.
+        Frees its memory; its apps and data stay. By default its state is saved first (about
+        3 s, ~2 GB of disk until the next start), so the next start continues where it was in
+        about a second, with its apps open. With `shutdown`, or when the disk is short, a clean
+        shutdown instead: the next start boots it. Refused while a lease holds it. `lock` only
+        pauses it.
       x-holocron:
         href: /api/stop-virtual-iphone
         metadata:
@@ -613,6 +616,12 @@ paths:
           source: curl --unix-socket ~/.ghosthand/daemon.sock -X POST http://localhost/v1/virtual-iphones/vm-1a2b3c4d/stop
       parameters:
         - $ref: '#/components/parameters/Phone'
+        - name: shutdown
+          in: query
+          description: Shut it down cleanly instead of saving its state. The next start boots it (about a minute).
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Stopped
@@ -3057,7 +3066,7 @@ components:
           $ref: '#/components/schemas/LeaseInfo'
         running:
           type: boolean
-          description: Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute.
+          description: Only on virtual iPhones. False while it is stopped; acquire starts it, in about a second after a plain `virtual stop`, about a minute after a shutdown.
         cloud:
           $ref: '#/components/schemas/CloudPhoneState'
     CloudPhoneState:
@@ -3170,7 +3179,7 @@ components:
           $ref: '#/components/schemas/LeaseInfo'
         running:
           type: boolean
-          description: Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute.
+          description: Only on virtual iPhones. False while it is stopped; acquire starts it, in about a second after a plain `virtual stop`, about a minute after a shutdown.
         waiting:
           type: array
           description: Clients running `ghosthand wait` for this iPhone, oldest first

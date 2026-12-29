@@ -15,8 +15,9 @@ Also takes the [global options](/docs/cli/overview#global-options).
 
 ## Details
 
-Answers once it is ready, about 30 seconds. Needs the virtual iPhone add-on, like
-`acquire`. Refused while a lease holds it.
+Answers once it is ready: about a second after `virtual stop` saved its state, about a
+minute after a shutdown. Needs the virtual iPhone add-on, like `acquire`. Refused while
+a lease holds it.
 - Needs the virtual iPhone add-on on ghosthand.dev; a first subscription starts with a
   free trial. Without it: subscription-required with the links. Show them to the user and
   try again after they subscribe; never retry in a loop.

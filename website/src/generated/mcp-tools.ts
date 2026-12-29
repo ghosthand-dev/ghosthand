@@ -326,6 +326,7 @@ export type McpToolArgs = {
   "virtual-stop": {
     "mac"?: string
     "phone": string
+    "shutdown"?: boolean
   }
   "virtual-delete": {
     "mac"?: string

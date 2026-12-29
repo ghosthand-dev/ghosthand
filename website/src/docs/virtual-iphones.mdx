@@ -60,9 +60,11 @@ Once `list` shows it with `(virtual)`, acquire it like any iPhone. Screenshots, 
 
 ```bash
 ghosthand virtual stop vm-1a2b3c4d     # frees its memory; apps and data stay
-ghosthand virtual start vm-1a2b3c4d    # about 30 seconds; acquire also starts it
+ghosthand virtual start vm-1a2b3c4d    # about a second; acquire also starts it
 ghosthand virtual delete vm-1a2b3c4d   # deletes it and all its data
 ```
+
+**Stop saves the phone's state** (about 3 seconds, about 2 GB of disk until it starts again). The next start continues where it was, with the same apps open. `virtual stop --shutdown` shuts it down instead, and the next start boots it in about a minute. Stop also shuts it down when the disk is short, and after some ghosthand updates the next start is a boot.
 
 A stopped virtual iPhone shows in `list` as `(virtual, stopped: starts on acquire)`. Stop and delete are refused while a lease holds the phone.
 

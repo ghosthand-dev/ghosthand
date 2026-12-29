@@ -79,7 +79,7 @@ cli
     - id: stable on its Mac (same after rename, iOS update, cable replug). Pass it to \`acquire -d\`.
     - Virtual iPhones: iOS running on a Mac (\`virtual create --help\`), listed under that Mac
       with \`(virtual)\`, or \`(virtual, stopped: starts on acquire)\`: \`acquire\` starts it
-      first (about 30 s). One still being created is a warning line with its progress.
+      first (about a second after \`virtual stop\`, about a minute after a shutdown). One still being created is a warning line with its progress.
     - Other Macs: while this Mac is signed in, list also shows the iPhones of every other
       online Mac of the account. \`acquire -d <id>\` takes one on its Mac and prints a lease
       like studio:42; every command then works from here. \`daemon status\` shows this

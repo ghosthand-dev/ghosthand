@@ -313,8 +313,8 @@ export interface paths {
         put?: never;
         /**
          * Start virtual iPhone
-         * @description Boots it unless it runs, and answers once it is ready (about 30 s). An acquire starts it
-         *     too. Needs the virtual iPhone add-on, like an acquire (`subscription-required` otherwise).
+         * @description Starts it unless it runs, and answers once it is ready: about a second when `virtual stop`
+         *     saved its state, else a boot of about a minute. An acquire starts it too. Needs the virtual iPhone add-on, like an acquire (`subscription-required` otherwise).
          */
         post: operations["startVirtualIPhone"];
         delete?: never;
@@ -334,8 +334,11 @@ export interface paths {
         put?: never;
         /**
          * Stop virtual iPhone
-         * @description A clean shutdown, which frees its memory; its apps and data stay. Refused while a lease
-         *     holds it. `lock` only pauses it, which is faster to resume.
+         * @description Frees its memory; its apps and data stay. By default its state is saved first (about
+         *     3 s, ~2 GB of disk until the next start), so the next start continues where it was in
+         *     about a second, with its apps open. With `shutdown`, or when the disk is short, a clean
+         *     shutdown instead: the next start boots it. Refused while a lease holds it. `lock` only
+         *     pauses it.
          */
         post: operations["stopVirtualIPhone"];
         delete?: never;
@@ -1616,7 +1619,7 @@ export interface components {
             assistiveTouch?: boolean;
             bluetooth?: components["schemas"]["BluetoothLink"];
             lease?: components["schemas"]["LeaseInfo"];
-            /** @description Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute. */
+            /** @description Only on virtual iPhones. False while it is stopped; acquire starts it, in about a second after a plain `virtual stop`, about a minute after a shutdown. */
             running?: boolean;
             cloud?: components["schemas"]["CloudPhoneState"];
         };
@@ -1698,7 +1701,7 @@ export interface components {
             assistiveTouch?: boolean;
             bluetooth?: components["schemas"]["BluetoothLink"];
             lease?: components["schemas"]["LeaseInfo"];
-            /** @description Only on virtual iPhones. False while it is stopped; acquire starts it, which takes about a minute. */
+            /** @description Only on virtual iPhones. False while it is stopped; acquire starts it, in about a second after a plain `virtual stop`, about a minute after a shutdown. */
             running?: boolean;
             /** @description Clients running `ghosthand wait` for this iPhone, oldest first */
             waiting: components["schemas"]["Waiter"][];
@@ -2919,7 +2922,10 @@ export interface operations {
     };
     stopVirtualIPhone: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Shut it down cleanly instead of saving its state. The next start boots it (about a minute). */
+                shutdown?: boolean;
+            };
             header?: never;
             path: {
                 /** @description `id` from `GET /v1/phones`: the USB UDID, or the id of a virtual iPhone (as `GET /v1/devices` lists it). */

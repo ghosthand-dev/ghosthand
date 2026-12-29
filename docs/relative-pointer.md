@@ -1,6 +1,6 @@
 ---
 title: Relative pointer on iOS 15
-description: How iOS 15 moves the AssistiveTouch pointer for relative HID mouse reports, the measurements that prove it, the timing rules ghosthand follows, how drags work on iOS 17+, and the 90° pointer turn.
+description: How iOS 15 moves the AssistiveTouch pointer for relative HID mouse reports, the measurements that prove it, the timing rules ghosthand follows, how drags work on iOS 17+, and the pointer turn between iOS's pointer space and the screen (iPhone on its side, landscape apps).
 ---
 
 # Relative pointer on iOS 15
@@ -124,7 +124,58 @@ report (dx, dy) ──▶ pointer moves (-dy, dx)           relative reports, dr
 
 Wheel scrolling was not turned. Only a physical turn of the iPhone resets the pointer turn. Turning AssistiveTouch off and on, Bluetooth reconnects, and a daemon restart do not reset it.
 
-**The fix measures the turn** (`BluetoothDriver.pointerTurn`). It sends absolute reports at 2 spots, then reads the newest USB frames until the pointer shows at one of the 4 places where each spot lands under a turn. Exactly one turn must match both spots. Then every absolute position and relative report goes through `PointerTurn`. The check runs once per lease, on the first pointer input, and takes about 0.4 s. It assumes that nobody turns the iPhone during a lease.
+**The fix measures the turn** (`BluetoothDriver.pointerTurn`). It sends absolute reports at 2 spots, then reads the newest USB frames until the pointer shows at one of the 4 places where each spot lands under a turn. Exactly one turn must match both spots. Then every absolute position and relative report goes through `PointerTurn`. The check runs on the first pointer input of a lease and takes about 0.3 s.
+
+### Landscape apps: the turn follows the screen
+
+**The turn has two sides, and each one changes alone.** USB frames have the frontmost app's interface orientation: 852x393 in a landscape app, 393x852 on the Home Screen, which is always portrait on an iPhone. The pointer space follows the device. So one lease sees several turns ([issue 6](https://github.com/ghosthand-dev/ghosthand/issues/6)):
+
+```
+pointer space (device, backboardd) ──┐
+                                     ├──▶ turn = pointer space - screen     (quarter turns)
+screen (frontmost app, USB frame) ───┘
+
+iPhone on its side:   Home Screen (portrait) turn 90°  ──open Calculator──▶  landscape, turn 0°
+iPhone upright:       Home Screen (portrait) turn 0°   ──open a game──────▶  landscape, turn 90° or 270°
+```
+
+Measured on an SE2 with iOS 18.6.2 and AssistiveTouch > Device > Rotate Screen, which turns the device orientation without a hand (it waits while Portrait Orientation Lock is on):
+
+| Rotate Screen | Screen | `getInterfaceOrientation` | Measured turn |
+|---|---|---|---|
+| Portrait | Home Screen | 1 (portrait) | 0° |
+| Left | Home Screen | 1 | 90° |
+| Left | Calculator, 667x375 | 3 (landscapeRight) | 0° |
+| Right | Home Screen | 1 | 270° |
+| Right | Calculator, 667x375 | 4 (landscapeLeft) | 0° |
+| Upside Down | Weather | 1 | 180° |
+
+After Rotate Screen > Left, backboardd logged `Last effective interface orientation changed to: landscapeRight (3)` and a 667x375 pointer region: the pointer space has the orientation that a rotating app takes.
+
+**The daemon reads both sides before each pointer input, for about 1 ms:**
+
+| Side | Source over USB (pairing only) | Cost |
+|---|---|---|
+| Screen | `com.apple.springboardservices`, `getInterfaceOrientation`: `[SBApp activeInterfaceOrientation]`, the frontmost app's `UIInterfaceOrientation` | 70 ms to open, 1 ms per read on the open connection |
+| Pointer space | `com.apple.mobile.notification_proxy`, `ObserveNotification` of `com.apple.backboardd.orientation`: a message with no value each time the device orientation changes | a `poll` of the open connection |
+
+- **The screen's orientation changed**: the turn is measured again. If that fails (a game or video keeps changing, a dark page hides the pointer), the turn is the last one plus the two orientations (`PointerTurn.afterScreenTurn`). This holds because the pointer space stayed.
+- **The device orientation changed**: the last turn is dropped and measured again. Nothing can be derived here: the notification has no value on iOS 18, and no lockdown service gives the pointer space.
+- **The frame's shape is checked too.** An orientation that contradicts the frame (landscape value, portrait frame) is ignored: a frame can lag a rotation.
+- **iOS shows no pointer for the first absolute report after its pointer space turned.** The probe's first spot never showed; the same report sent again did. Each measurement therefore sends one report first, 100 ms before the probe.
+- Both connections belong to a lease: acquire and release close them.
+
+**Not tested:** a landscape-only app on an upright iPhone (the test iPhone had none; the rule comes from the table), iPad, iOS 26.
+
+**Rejected sources for the orientation:**
+
+| Idea | Why not |
+|---|---|
+| Frame size only | Says portrait or landscape, not which landscape |
+| Per-frame stream metadata (`SymmetricTransform` in the QuickTime protocol's sample attachments) | Not documented, and not needed: springboardservices answers in 1 ms |
+| backboardd syslog lines (`Last effective interface orientation changed to: landscapeRight (3)`) | Gives the pointer space with left or right, but only on a change, and needs a syslog stream open all the time |
+| diagnostics_relay IORegistry, MobileGestalt | No live orientation value; MobileGestalt over lockdown fails from iOS 17.4 |
+| CoreDevice `getdisplayinfo` | Needs the Developer Mode tunnel |
 
 - **USB frames lag the report.** One frame 200 ms after the report still showed the old screen on the Home Screen. The check polls the newest frames for up to 1 s.
 - **The pointer is a translucent dark disk.** On a dark wallpaper it changed the gray value by 17, below the old threshold of 24. The check uses threshold 10, because frames are lossless, and uses the mirror of its 2 spots with the brightest background. On a black background the check can still fail. Then the daemon uses the last known turn and the log says so.

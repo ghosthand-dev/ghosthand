@@ -56,10 +56,12 @@ Pair); the command waits for it. If the Mac is not listed, turn Bluetooth off an
 again on the iPhone. Each tap turns AssistiveTouch on over USB if off.
 A paired iPhone reconnects in about 2 s after a daemon start.
 - Approaches accelerate then slow at the target. Timing varies; tap coordinates do not.
-- The first pointer input of a lease moves the pointer to 2 spots first (+0.4 s, no
-  click): iOS turns the pointer 90° from the screen when the iPhone lies on its side,
-  and input is turned to match ("iOS pointer space is turned"). Do not turn the
-  iPhone during a lease; if you must, acquire a new lease.
+- Landscape: send the coordinates of the newest screenshot (852x393 in a landscape
+  app, 393x852 on the Home Screen). iOS turns the pointer from the screen when the
+  iPhone lies on its side, or a landscape app is in front of an upright iPhone; input
+  is turned to match ("iOS pointer space is turned"). The pointer moves to 3 spots
+  first (+0.3 s, no click) on the first pointer input of a lease, and again after the
+  screen's orientation changed or someone turned the iPhone. No new lease is needed.
 - Relative pointer (older iOS, only if absolute failed): after a daemon start, a reconnect or 60 s idle, the
   pointer first jumps to the top-left corner (+0.3 s). That is normal.
 

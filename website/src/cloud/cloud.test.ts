@@ -747,7 +747,7 @@ test('paid orders take a permanent pin in paid order, start without a lease, and
   await cron()
   await cron()
   expect(await row(canceled)).toMatchObject({ host_slug: 'queue', state: 'stopped', ready: false })
-  expect(queue.calls.slice(2)).toEqual([`start ${canceled.phoneId} create`, `stop ${canceled.phoneId}`])
+  expect(queue.calls.slice(2)).toEqual([`start ${canceled.phoneId} create`, `stop ${canceled.phoneId} hibernate`])
   const ended = await canceled.acquire({ reason: 'after cancel' })
   expect([ended.status, ended.body.code]).toEqual([402, 'subscription-required'])
   expect(await leases([...orders, canceled])).toBe(0)

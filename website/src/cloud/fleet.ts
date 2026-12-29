@@ -476,7 +476,7 @@ async function step({ db, row, hostRow, status, signal }: {
   }
   const result = next.call === 'start'
     ? await client.start({ phoneId, template: row.template, create: row.firstRunAt === null, exitId, signal })
-    : await client.stop({ phoneId, signal })
+    : await client.stop({ phoneId, hibernate: !(await bootsAgain({ db, phoneId })), signal })
   if (result instanceof Error) {
     // A targeted start can also return 409 if its exit changed after the status check.
     if (result.status !== HTTP_CONFLICT || exitId) captureException(result, { tags: { handler: `cloud.${next.call}` } })
@@ -484,6 +484,15 @@ async function step({ db, row, hostRow, status, signal }: {
   }
   if (next.call === 'start') trackEvent('cloud_phone_started', { org_id: row.orgId, cloud_phone_id: phoneId })
   return {}
+}
+
+/** A stop that must boot the phone: a restart (its lease lives on, by its holder or an operator
+ *  update) or the tenant's last power command. Any other stop keeps the phone's state on the host,
+ *  so its next start continues in seconds with its apps open. */
+async function bootsAgain({ db, phoneId }: { db: Db; phoneId: string }): Promise<boolean> {
+  const [last] = await db.select({ live: orm.sql<boolean>`${liveLease}`, command: lease.lastCommand }).from(lease)
+    .where(orm.eq(lease.cloudPhoneId, phoneId)).orderBy(orm.desc(lease.cloudLeaseId)).limit(1)
+  return !!last && (last.live || last.command === 'restart' || last.command === 'shutdown')
 }
 
 /** Every minute: asks each host of this environment for its status, then moves every phone

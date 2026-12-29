@@ -389,12 +389,12 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
   expect(await phoneState(e.phoneId)).toEqual({ state: 'running', host_slug: 'mint', ran: true })
   expect((await e.api(`/leases/${first.body.id}`, { method: 'DELETE' })).status).toBe(200)
 
-  // F needs mint's only slot after E's grace time: E stops, F is cloned there.
+  // F needs mint's only slot after E's grace time: E stops and keeps its state, F is cloned there.
   const f = await renter('Second iPhone')
   await age(e.phoneId)
   const fLease = await f.acquire({ reason: 'needs the slot', waitSeconds: 600 })
   expect(fLease.status).toBe(201)
-  expect(mint.calls).toEqual([`start ${e.phoneId} create`, `stop ${e.phoneId}`, `start ${f.phoneId} create`])
+  expect(mint.calls).toEqual([`start ${e.phoneId} create`, `stop ${e.phoneId} hibernate`, `start ${f.phoneId} create`])
   expect(await phoneState(e.phoneId)).toEqual({ state: 'stopped', host_slug: 'mint', ran: true })
 
   // A free host appears, but E never moves: it waits for mint, where F is leased.
@@ -409,7 +409,7 @@ test('a phone stays on its host: an idle phone there stops for it, an offline ho
   await age(f.phoneId)
   const second = await e.acquire({ reason: 'second run', waitSeconds: 600 })
   expect(second.status).toBe(201)
-  expect(mint.calls.slice(3)).toEqual([`stop ${f.phoneId}`, `start ${e.phoneId}`])
+  expect(mint.calls.slice(3)).toEqual([`stop ${f.phoneId} hibernate`, `start ${e.phoneId}`])
   expect(studio.calls).toEqual([])
 
   // mint loses F's VM: F is never cloned again, its user hears it is lost.

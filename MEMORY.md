@@ -50,3 +50,20 @@
 - ghosthand.dev email routing (Cloudflare): `tommy@` and catch-all forward to Tommy's Gmail.
 - Grok plugin form filled in Chrome, not submitted (thread 1564672592638509236). Blocker: reviewer Google account + spare Mac + test iPhone online.
 - Oct 27 real test: proxy exits via carrier IP (mintmacbook + iphone se bianco). ghosthand screen capture kills the hotspot USB link, so proxy and ghosthand cannot share one phone (XCTest mode is a possible fix, untested). 5 multi-iPhone review bugs fixed (tetherport commits d24087d, 81cbc23, not pushed). Naomi iPhone has no SIM.
+
+## Coordinator workers
+
+- Since Dec 18 2026: start worker threads with `--agent opus` (Tommy asked). Use neon only when Opus refuses or a cyber filter blocks the task.
+
+## Cloud hosts (Dec 19 2026)
+
+- Dec 19 2026: Tommy says cloud phones are not ready and he is heavily reconsidering shipping them (infrastructure too complex). Hide them from error messages and the landing page; keep the backend.
+- Dec 20 2026: hosted cloud phones paused (Tommy does not want to manage machines for users). New goal: virtual iPhones on the user's own Mac (M3+), a third control mode in the daemon next to XCTest and Bluetooth. Plan: `cloud/cloud/plans/local-virtual-iphones.md` (thread 1584330619666833619). Keep the architecture shared so cloud can come back later.
+- Dec 20 2026: Carryseed is abandoned. vphone upstream merged in `cloud/` (thread 1584205969695449187); the old SIP-off, M2-capable state is kept on its own branch. Dec 29: upstream 3.4.6 merged (`3e63d891`); warm hibernate in progress (`cloud/cloud/plans/warm-hibernate.md`).
+- Dec 29 2026: local and cloud stacks are not unified (only runtime, guest, template shared). Tommy approved unifying the worth-it parts; Fable reviews the plan first (Task 12 of `local-virtual-iphones.md`).
+- 8-phone test on tommy16 (16 GB M2 Pro): 7 ran, the 8th was refused for disk. Swap max 0.66 GiB. CPU is the limit: 7 busy phones are about 6x slower.
+
+- Hosts: mint (10.77.0.1) and tommy16 (10.77.0.2), both active. Production default template `0889df472b24` (38 GB disk); the 64 GB `f87defb8ca20` is refused for new phones.
+- Files between host Macs go host to host over the LAN (`copyTemplate` in `cloud/scripts/fleet-templates.ts`). Never through Tommy's main Mac; he was very angry about this.
+- Test phone `cph_01MA75YJ3VTMY6WW29GNFR4GWB` on tommy16 uses fake subscription row `trial_tommy16_20261219` (no Stripe). The daily 04:17 UTC reconcile logs a Strada error until that row is removed.
+- Dec 19: root `main` merged `origin/main` (`8be6cab`), 3 commits ahead, not pushed. Other sessions' uncommitted work (orders, discounts) still in the tree.

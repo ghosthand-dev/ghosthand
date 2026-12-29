@@ -116,7 +116,7 @@ daemon updater (updater.swift): hourly latest.json ──newer build──> zip,
 
 1. **Website first** when the daemon needs a new route (e.g. `/api/cli/lease-check`): in website/, `pnpm db:migrate:prod`, `pnpm secrets:prod` if Sigillo prod gained a secret, then `pnpm run deploy:prod`. Old daemons must keep working against it; a new daemon against an old website fails.
 2. **Bump** `version` in `npm/package.json` and `ghosthandVersion` in `daemon/Sources/ghosthand/daemon.swift` together. The build fails if they differ.
-3. **CHANGELOG.md**: a `## <version>` section with numbered, user-facing items (same style as the last one).
+3. **CHANGELOG.md**: read every pending `.changeset/*.md` (not `readme.md`) and write a `## <version>` section with numbered, user-facing items (same style as the last one). Group changesets about the same outcome into one item, then delete the consumed files. Put their `Fixes #123` lines in the release commit body.
 4. **Commit and push**: the daemon bump in `daemon/` (on `main`), then the pointer, `npm/package.json` and the changelog in the root. The working tree must be clean: the build compiles it as is.
 5. **Publish**: `cd npm && pnpm publish --no-git-checks` (details below). It builds, signs, notarizes and uploads the pkg, zip and `latest.json` to R2 (`wrangler` must be logged in), then publishes to npm.
 6. **Tag and GitHub release** in the root: `git tag ghosthand@<version> && git push origin ghosthand@<version>`, then `gh release create ghosthand@<version> -R ghosthand-dev/ghosthand --notes-file <the changelog section>`.
@@ -128,6 +128,26 @@ daemon updater (updater.swift): hourly latest.json ──newer build──> zip,
 - Signing reads the Developer ID `.p12` files from Sigillo `macos-release` into a temporary keychain (`signingKeychain()`). Without them the build is ad-hoc and the pkg unsigned: enough to inspect (`pkgutil --expand`), not to ship. Load the `apple-code-signing` skill for certificates, notarization and Gatekeeper checks.
 - The registry can take ~5 min before `npx ghosthand@<version>` resolves. Poll `curl -s https://registry.npmjs.org/ghosthand | jq '."dist-tags"'`; do not publish again.
 - Build from the committed tree: `prepublishOnly` compiles whatever Swift code is in the working tree, including uncommitted changes from other sessions.
+
+# Changesets
+
+Every user-facing change gets a pending release note in `.changeset/`, in the same commit as the change. Read `.changeset/readme.md` and load the `changesets` skill first. Never edit `CHANGELOG.md` outside a release.
+
+```md
+---
+'ghosthand': patch
+---
+
+Taps land on the right spot in landscape apps.
+
+Fixes #6
+```
+
+- **User-focused and high level**: what a person or an agent that uses ghosthand sees, in a few lines. No internals: no function names, protocols or how the fix works. That goes in `docs/` and commit messages.
+- **Only user-facing changes.** No changeset for refactors, tests, docs-only edits, tooling, or cloud host work that users do not see.
+- A daemon change is described here too (package `ghosthand`): behavior only, never private code or wording.
+- Read the pending files first: update the one for the same change, delete one whose change no longer ships.
+- `patch` for fixes, `minor` for features. Package `ghosthand` (CLI, daemon, Mac app) or `ghosthand-website`.
 
 # Dev builds
 

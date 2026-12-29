@@ -302,8 +302,8 @@ host Mac ──> the phone
   only to free a slot on the same host for a waiting acquire, after a 10 min idle grace. A new
   phone goes to the host with the most free slots. Row writes are compare-and-set before any host
   call. Rules are listed at the top of the file.
-- Preview and production share the database: `cloud_host.environment` (the `ENVIRONMENT` var) says
-  which Worker runs a host.
+- **All cloud phone hosts belong in production.** Never provision a preview-only host or ask
+  which environment to use. Keep unverified hosts drained until they pass readiness checks.
 
 Where to change what:
 
@@ -315,15 +315,15 @@ Where to change what:
 | Fleet state, acquire, cron | `website/src/cloud/fleet.ts`, schema in `db/src/schema.ts` |
 | Admin fleet page, its problems | `website/src/cloud/admin-view.ts` (pure, `admin-view.test.ts`), page `components/fleet-page.tsx` |
 | Templates (phone model, iOS, screen size) | `TEMPLATES` in `website/src/cloud/core.ts` |
-| Billing | `website/src/lib/billing.ts` (`isCloudPhoneAllowed`, `linksCloudPhone`), `lib/stripe.ts`, `stripe-webhook.ts` |
+| Billing | `website/src/lib/billing.ts` (`isCloudPhoneAllowed`, `linksCloudPhone`, discount tiers), `lib/stripe.ts`, `lib/cloud-discount.ts`, `stripe-webhook.ts` |
 
 Scripts (in `website/scripts/`):
 
 - `cloud-host.ts`: operator commands: `list`, `add <slug> --address 10.77.0.<n>:7400` (slots
-  come from the host, 8 per Mac whatever its RAM, copied on every poll), `drain` (no new phones pinned there), `enable`,
+  come from the host, up to 8 per Mac, copied on every poll), `drain` (no new phones pinned there), `enable`,
   `remove` (refused while phones are pinned to it), `phones`. Auth is your normal API key
   (`source <(ghosthand tunnel url --new-token)`); the route checks the user id is in
-  `CLOUD_ADMINS`. Each site manages only its own environment's hosts (`GHOSTHAND_URL`).
+  `CLOUD_ADMINS`. Use the production `GHOSTHAND_URL` for all fleet operations.
 - Fleet health: `/admin/fleet` in the browser (admins only, linked from the dashboard), or
   `curl -H "authorization: Bearer $GHOSTHAND_TOKEN" $GHOSTHAND_URL/api/cloud-admin/view` for
   `{ok, problems, ...}`. Both call `loadFleetView()` (`admin.ts`); the pure view and problem rules

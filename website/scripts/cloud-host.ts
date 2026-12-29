@@ -2,7 +2,7 @@
 //
 //   source <(ghosthand tunnel url --new-token)   # GHOSTHAND_URL, GHOSTHAND_TOKEN (your API key)
 //   bun scripts/cloud-host.ts list
-//   bun scripts/cloud-host.ts add mint --address 10.77.0.1:7400   # slots come from the host (8 per Mac)
+//   bun scripts/cloud-host.ts add mint --address 10.77.0.1:7400 [--draining]   # slots come from the host (0-8 by disk)
 //   bun scripts/cloud-host.ts drain mint      # no new phones pinned there; its own phones still start
 //   bun scripts/cloud-host.ts enable mint
 //   bun scripts/cloud-host.ts remove mint     # refused while any phone is pinned to it
@@ -19,13 +19,13 @@ import { parseArgs } from 'node:util'
 const REQUEST_TIMEOUT_MS = 30_000
 /** A restart waits for every phone to stop and boot again. */
 const RESTART_TIMEOUT_MS = 6 * 60_000
-const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> | drain <slug> | enable <slug> | remove <slug> | phones | exit <phone> <exit-id|default> | rollback-exit <slug> <exit-id> | restart <slug> <phone>...'
+const USAGE = 'usage: bun scripts/cloud-host.ts list | add <slug> --address <ip:port> [--draining] | drain <slug> | enable <slug> | remove <slug> | phones | exit <phone> <exit-id|default> | rollback-exit <slug> <exit-id> | restart <slug> <phone>...'
 
 type HostStatus = 'active' | 'draining'
 type HostView = { slug: string; address: string; slots: number; status: HostStatus; online: boolean; lastSeenAt: number | null; running: number; stopped: number }
 
 const { values, positionals } = parseArgs({
-  options: { address: { type: 'string' } },
+  options: { address: { type: 'string' }, draining: { type: 'boolean' } },
   allowPositionals: true,
 })
 const [command, target] = positionals
@@ -80,7 +80,9 @@ switch (command) {
       console.error(USAGE)
       process.exit(1)
     }
-    printHosts((await call<{ hosts: HostView[] }>('PUT', `/hosts/${target}`, { address: values.address, status: 'active' })).hosts)
+    const existing = (await call<{ hosts: HostView[] }>('GET', '/hosts')).hosts.find((h) => h.slug === target)
+    const status: HostStatus = values.draining ? 'draining' : existing?.status ?? 'active'
+    printHosts((await call<{ hosts: HostView[] }>('PUT', `/hosts/${target}`, { address: values.address, status })).hosts)
     break
   }
   case 'drain':

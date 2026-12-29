@@ -15,7 +15,7 @@ import { Spiceflow, json } from 'spiceflow'
 import { z } from 'zod'
 import { getCallerUserId, getDb } from '../db.ts'
 import { captureException } from '../telemetry.ts'
-import { buildFleetView, fleetProblems, type FleetProblem, type FleetView, type HostProbe } from './admin-view.ts'
+import { buildFleetView, fleetAccounts, fleetLeases, fleetProblems, type FleetRows, type HostProbe } from './admin-view.ts'
 import { hostAt, listFleetPhones, listHosts, readFleet, removeHost, restartPhones, rollbackExit, setHost, setPhoneExit } from './fleet.ts'
 
 const HOST_SLUG = /^[a-z0-9-]{1,40}$/
@@ -27,29 +27,64 @@ export function isCloudAdmin(userId: string): boolean {
   return String(env.CLOUD_ADMINS).split(',').map((id) => id.trim()).includes(userId)
 }
 
-/** The whole admin view, for the /admin/fleet loader and GET /view. Asks every host of this
- *  environment for its status now; nothing of it is stored. */
-export async function loadFleetView({ signal }: { signal: AbortSignal }): Promise<FleetView & { ok: boolean; problems: FleetProblem[] }> {
-  const rows = await readFleet()
-  const accounts = await getDb().query.cloudProxyAccount.findMany({ where: { environment: rows.environment }, orderBy: { label: 'asc' } })
-  const hostChecks = rows.hosts.map(async (host): Promise<HostProbe> => {
-    const started = Date.now()
-    const status = await hostAt(host.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) })
-    const ms = Date.now() - started
-    return status instanceof Error ? { slug: host.slug, ms, status: null, error: status.message } : { slug: host.slug, ms, status, error: null }
+// Only return display data to Spiceflow. Raw probes and provider credentials stay server-side.
+function startFleetChecks({ signal }: { signal: AbortSignal }) {
+  const rows = readFleet()
+  const checked = rows.then(async (rows) => {
+    const probes = await Promise.all(rows.hosts.map(async (host): Promise<HostProbe> => {
+      const started = Date.now()
+      const status = await hostAt(host.address).status({ signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) })
+      const ms = Date.now() - started
+      return status instanceof Error ? { slug: host.slug, ms, status: null, error: status.message } : { slug: host.slug, ms, status, error: null }
+    }))
+    return { rows, probes, view: buildFleetView({ rows, probes, now: Date.now() }) }
   })
-  const accountChecks = accounts.map(async ({ id, label, provider, providerAccountId }) => {
+  const inventory = loadInventory({ signal })
+  const health = Promise.all([checked, inventory]).then(([{ rows, probes, view }, inventory]) => {
+    const accounts = matchAccounts({ rows, probes, inventory, now: view.at })
+    const problems = fleetProblems({ ...view, accounts }, view.at)
+    return { accounts, problems }
+  })
+  return { rows, live: checked.then(({ view }) => view), health }
+}
+
+export function loadFleetPage({ signal }: { signal: AbortSignal }) {
+  const { rows, live, health } = startFleetChecks({ signal })
+  const at = Date.now()
+  const recent = rows.then((rows) => ({
+    leases: fleetLeases({ rows, now: at }),
+    names: new Map(rows.phones.map((p) => [p.phoneId, p.name])),
+  }))
+  return { environment: env.ENVIRONMENT, at, recent, live, health }
+}
+
+async function loadFleetView({ signal }: { signal: AbortSignal }) {
+  const { live, health } = startFleetChecks({ signal })
+  const [view, { accounts, problems }] = await Promise.all([live, health])
+  return { ok: problems.length === 0, problems, ...view, accounts }
+}
+
+async function loadInventory({ signal }: { signal: AbortSignal }) {
+  const accounts = await getDb().query.cloudProxyAccount.findMany({ where: { environment: env.ENVIRONMENT }, orderBy: { label: 'asc' } })
+  return Promise.all(accounts.map(async ({ id, label, provider, providerAccountId }) => {
     const result = await mullvadInventory({ accountNumber: providerAccountId, signal: AbortSignal.any([signal, AbortSignal.timeout(INVENTORY_TIMEOUT_MS)]) })
     return { id, label, provider, result, checkedAt: new Date().toISOString() }
-  })
-  const [probes, inventory] = await Promise.all([Promise.all(hostChecks), Promise.all(accountChecks)])
+  }))
+}
+
+function matchAccounts({ rows, probes, inventory, now }: {
+  rows: FleetRows
+  probes: HostProbe[]
+  inventory: Awaited<ReturnType<typeof loadInventory>>
+  now: number
+}) {
   const keys = new Map<string, string>()
   for (const { slug, status } of probes) {
     for (const report of status?.exits ?? []) {
       if (report.publicKey && rows.exits?.some((e) => e.hostSlug === slug && e.id === report.id)) keys.set(report.id, report.publicKey)
     }
   }
-  rows.accounts = inventory.map(({ result, ...account }) => {
+  const accounts = inventory.map(({ result, ...account }) => {
     if (result instanceof Error) {
       captureException(result, { tags: { handler: 'cloud.inventory' } })
       return { ...account, error: result.message, paidUntil: null, devices: null, limit: 0 }
@@ -59,10 +94,7 @@ export async function loadFleetView({ signal }: { signal: AbortSignal }): Promis
     }))
     return { ...account, error: null, paidUntil: result.paidUntil, devices, limit: result.limit }
   })
-  const now = Date.now()
-  const view = buildFleetView({ rows, probes, now })
-  const problems = fleetProblems(view, now)
-  return { ok: problems.length === 0, problems, ...view }
+  return fleetAccounts({ accounts, rows, now })
 }
 
 export const cloudAdminApp = new Spiceflow({ basePath: '/api/cloud-admin' })

@@ -11,7 +11,7 @@
 //   /login /device /consent /dashboard /subscribe     account pages
 //   /virtual-iphones/subscribe   Checkout with the trial, or the portal, of the virtual iPhone add-on
 //   /dashboard/devices  every iPhone of the account, the selected one live (devices-page.tsx)
-//   /admin/fleet       cloud fleet for CLOUD_ADMINS (cloud/admin.ts loadFleetView), 404 for others
+//   /admin/fleet       cloud fleet for CLOUD_ADMINS (cloud/admin.ts loadFleetPage), 404 for others
 //   /admin/invites     who may rent cloud iPhones (cloud/access.ts), CLOUD_ADMINS only
 //   /cloud-phones      the waitlist of cloud iPhones
 //   /api/cloud-waitlist  saves an email on it
@@ -35,7 +35,7 @@ import { cliApp } from './cli-api.ts'
 import { uploadsApp } from './uploads.ts'
 import { stripeWebhookApp } from './stripe-webhook.ts'
 import { canRentCloudPhone, cloudEmail, joinCloudWaitlist, listCloudAccess } from './cloud/access.ts'
-import { cloudAdminApp, isCloudAdmin, loadFleetView } from './cloud/admin.ts'
+import { cloudAdminApp, isCloudAdmin, loadFleetPage } from './cloud/admin.ts'
 import { getCloudPhones, provisioning, runFleetCron } from './cloud/fleet.ts'
 import { sendProvisioningEmails } from './cloud/provisioning-email.ts'
 import { listDevices as listCloudDevices } from './cloud/api.ts'
@@ -374,15 +374,16 @@ export const app = new Spiceflow({ tracer: spiceflowTracer })
   })
 
   // Operators in CLOUD_ADMINS only. Everyone else, signed in or not, gets a plain 404.
-  // The same loadFleetView() answers GET /api/cloud-admin/view.
   .loader('/admin/fleet', async ({ request }) => {
     const session = await getSession(request)
     if (!session || !isCloudAdmin(session.userId)) throw new Response('Not found', { status: 404 })
-    return { fleet: await loadFleetView({ signal: request.signal }) }
+    return loadFleetPage({ signal: request.signal })
   })
-  .page('/admin/fleet', async ({ loaderData }) => {
+  .page('/admin/fleet', async ({ loaderData, response }) => {
+    // Automatic gzip buffers small Suspense chunks until the last check finishes.
+    response.headers.set('content-encoding', 'identity')
     const { FleetPage } = await import('./components/fleet-page.tsx')
-    return <FleetPage fleet={loaderData.fleet} />
+    return <FleetPage {...loaderData} />
   })
 
   .page('/admin/invites', async ({ request }) => {

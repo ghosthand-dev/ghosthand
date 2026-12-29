@@ -215,15 +215,27 @@ export function orgColor(orgId: string): number {
   return (hash >>> 0) % ORG_COLORS.length
 }
 
+export function fleetLeases({ rows, now }: { rows: FleetRows; now: number }) {
+  const phones = rows.phones.filter((p) => p.subscriptionId !== null)
+  const byPhone = new Map(phones.map((p) => [p.phoneId, p]))
+  return rows.recentLeases.flatMap((row): LeaseEvent[] => {
+    const phone = byPhone.get(row.phoneId)
+    const base = { n: row.n, phoneId: row.phoneId, color: phone ? orgColor(phone.orgId) : null, host: phone?.hostSlug ?? null, label: row.label, reason: row.reason, lastCommand: row.lastCommand }
+    const events: LeaseEvent[] = [{ ...base, at: row.createdAt, kind: 'acquired', heldMs: null }]
+    // A crashed VM ends leases that had already expired: the expiry came first.
+    const expiry = row.lastUsedAt + row.idleTimeoutS * SECOND_MS
+    if (row.endedAt !== null && row.endedAt <= expiry) events.push({ ...base, at: row.endedAt, kind: 'ended', heldMs: row.endedAt - row.createdAt })
+    else if (expiry <= now) events.push({ ...base, at: expiry, kind: 'expired', heldMs: expiry - row.createdAt })
+    return events
+  }).sort((a, b) => b.at - a.at || b.n - a.n).slice(0, RECENT_EVENTS)
+}
+
 export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes: HostProbe[]; now: number }): FleetView {
   const emails = new Map(rows.orgs.map((org) => [org.orgId, org.emails]))
   const live = new Map<string, FleetLeaseRow>()
   for (const row of rows.liveLeases) if ((live.get(row.phoneId)?.n ?? -1) < row.n) live.set(row.phoneId, row)
   const probeOf = new Map(probes.map((probe) => [probe.slug, probe]))
-  const desiredExits = (rows.exits ?? []).map(({ id, hostSlug, accountId, server, unit, isDefault }): DesiredExit => ({
-    id, hostSlug, accountId, server, unit, isDefault, country: relayCountry(server),
-  }))
-  const desiredOf = new Map(desiredExits.map((exit) => [exit.id, exit]))
+  const desiredExits = fleetExits(rows)
   const exitsByHost = new Map(rows.hosts.map((host) => {
     const desired = desiredExits.filter((exit) => exit.hostSlug === host.slug)
     const reports = probeOf.get(host.slug)?.status?.exits
@@ -286,18 +298,6 @@ export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes:
   })
 
   const onHosts = hosts.flatMap((h) => h.placed)
-  const byPhone = new Map(phones.map((p) => [p.phoneId, p]))
-  const leases = rows.recentLeases.flatMap((row): LeaseEvent[] => {
-    const phone = byPhone.get(row.phoneId)
-    const base = { n: row.n, phoneId: row.phoneId, color: phone?.color ?? null, host: phone?.host ?? null, label: row.label, reason: row.reason, lastCommand: row.lastCommand }
-    const events: LeaseEvent[] = [{ ...base, at: row.createdAt, kind: 'acquired', heldMs: null }]
-    // A crashed VM ends leases that had already expired: the expiry came first.
-    const expiry = row.lastUsedAt + row.idleTimeoutS * SECOND_MS
-    if (row.endedAt !== null && row.endedAt <= expiry) events.push({ ...base, at: row.endedAt, kind: 'ended', heldMs: row.endedAt - row.createdAt })
-    else if (expiry <= now) events.push({ ...base, at: expiry, kind: 'expired', heldMs: expiry - row.createdAt })
-    return events
-  }).sort((a, b) => b.at - a.at || b.n - a.n).slice(0, RECENT_EVENTS)
-
   const lastPolls = rows.hosts.flatMap((h) => (h.lastSeenAt === null ? [] : [h.lastSeenAt]))
   const customers = rows.orgs.map((org): FleetCustomer => {
     const owned = phones.filter((p) => p.orgId === org.orgId)
@@ -326,26 +326,38 @@ export function buildFleetView({ rows, probes, now }: { rows: FleetRows; probes:
       transitions: onHosts.filter((p) => p.state === 'starting' || p.state === 'stopping').sort((a, b) => a.stateChangedAt - b.stateChangedAt),
       idle: onHosts.filter((p) => p.state === 'running' && !p.lease && p.idleSince !== null).sort((a, b) => a.idleSince! - b.idleSince! || a.phoneId.localeCompare(b.phoneId)),
     },
-    leases,
+    leases: fleetLeases({ rows, now }),
     customers,
     exitConfigLoaded: !!rows.exits?.length || probes.some((p) => p.status?.exits !== undefined),
-    accounts: (rows.accounts ?? []).map(({ id: accountId, label, provider, paidUntil, checkedAt, error, devices, limit }): FleetAccount => {
-      const checked = checkedAt ? Date.parse(checkedAt) : NaN
-      const expiry = paidUntil ? Date.parse(paidUntil) : NaN
-      return {
-        id: accountId, label, provider, paidUntil, checkedAt, error, limit,
-        devices: devices?.map(({ id, name, exitId }) => {
-          const exit = exitId ? desiredOf.get(exitId) : null
-          return { id, name, exitId, exit: exit?.accountId === accountId ? exit : null }
-        }) ?? null,
-        used: devices?.length ?? null,
-        usageStatus: error ? 'error' : devices === null || !Number.isFinite(checked) ? 'unknown'
-          : now - checked >= ACCOUNT_STALE_MS ? 'stale' : 'current',
-        expiryStatus: !Number.isFinite(expiry) ? 'unknown' : expiry <= now ? 'expired'
-          : expiry - now <= ACCOUNT_EXPIRY_WARNING_MS ? 'expiring' : 'active',
-      }
-    }),
+    accounts: fleetAccounts({ accounts: rows.accounts ?? [], rows, now }),
   }
+}
+
+function fleetExits(rows: FleetRows) {
+  return (rows.exits ?? []).map(({ id, hostSlug, accountId, server, unit, isDefault }): DesiredExit => ({
+    id, hostSlug, accountId, server, unit, isDefault, country: relayCountry(server),
+  }))
+}
+
+export function fleetAccounts({ accounts, rows, now }: { accounts: FleetAccountRow[]; rows: FleetRows; now: number }) {
+  const desiredExits = fleetExits(rows)
+  const desiredOf = new Map(desiredExits.map((exit) => [exit.id, exit]))
+  return accounts.map(({ id: accountId, label, provider, paidUntil, checkedAt, error, devices, limit }): FleetAccount => {
+    const checked = checkedAt ? Date.parse(checkedAt) : NaN
+    const expiry = paidUntil ? Date.parse(paidUntil) : NaN
+    return {
+      id: accountId, label, provider, paidUntil, checkedAt, error, limit,
+      devices: devices?.map(({ id, name, exitId }) => {
+        const exit = exitId ? desiredOf.get(exitId) : null
+        return { id, name, exitId, exit: exit?.accountId === accountId ? exit : null }
+      }) ?? null,
+      used: devices?.length ?? null,
+      usageStatus: error ? 'error' : devices === null || !Number.isFinite(checked) ? 'unknown'
+        : now - checked >= ACCOUNT_STALE_MS ? 'stale' : 'current',
+      expiryStatus: !Number.isFinite(expiry) ? 'unknown' : expiry <= now ? 'expired'
+        : expiry - now <= ACCOUNT_EXPIRY_WARNING_MS ? 'expiring' : 'active',
+    }
+  })
 }
 
 function relayCountry(relay: string): string | null {

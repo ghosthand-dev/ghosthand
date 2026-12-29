@@ -1,9 +1,8 @@
-// /admin/fleet: a live view of this environment's cloud fleet. Problems first, then each host with
-// its slots, every phone with its lease, and recent leases. Server-rendered from loadFleetView()
-// (cloud/admin.ts), the same value GET /api/cloud-admin/view returns as JSON for agents.
+// Host reports and inventory stream separately. Only the combined check can say "All good".
 // LiveStatus reloads it every 15 s while the tab is visible.
 
-import type { ReactNode } from 'react'
+import { Suspense, use, type ReactNode } from 'react'
+import type { loadFleetPage } from '../cloud/admin.ts'
 import { Head, Link, router } from 'spiceflow/react'
 import {
   formatDisk, formatDuration, formatGiB, shortPhoneId, toGiB,
@@ -26,7 +25,7 @@ const RECENT_LEASES = 8
 const PHONE_COLUMNS = 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,0.5fr)_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.5fr)]'
 const LABEL = 'text-xs text-muted-foreground'
 
-type Fleet = FleetView & { ok: boolean; problems: FleetProblem[] }
+type FleetData = ReturnType<typeof loadFleetPage>
 type Tone = 'good' | 'warn' | 'bad' | 'muted'
 
 const TONE_TEXT: Record<Tone, string> = {
@@ -37,7 +36,7 @@ const TONE_TEXT: Record<Tone, string> = {
 }
 const TONE_DOT: Record<Tone, string> = { good: 'bg-emerald-500', warn: 'bg-amber-500', bad: 'bg-red-500', muted: 'bg-muted-foreground/40' }
 
-export function FleetPage({ fleet }: { fleet: Fleet }) {
+export function FleetPage({ environment, at, recent, live, health }: FleetData) {
   return (
     <div className='min-h-screen bg-background text-sm text-foreground antialiased'>
       <Head>
@@ -49,9 +48,9 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
           <Link href='/dashboard' className='font-semibold tracking-tight'>ghosthand</Link>
           <span className='text-muted-foreground/50'>/</span>
           <span className='font-medium'>Cloud fleet</span>
-          <span className='rounded border border-border px-1.5 text-xs text-muted-foreground'>{fleet.environment}</span>
+          <span className='rounded border border-border px-1.5 text-xs text-muted-foreground'>{environment}</span>
           <div className='ml-auto flex items-center gap-3 text-xs text-muted-foreground'>
-            <LiveStatus at={fleet.at} />
+            <LiveStatus at={at} />
             <Link href={router.href('/admin/invites')} className='underline-offset-2 hover:text-foreground hover:underline'>Invites</Link>
             <a href='/api/cloud-admin/view' className='underline-offset-2 hover:text-foreground hover:underline'>JSON</a>
           </div>
@@ -59,38 +58,56 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
       </nav>
 
       <main className='mx-auto flex max-w-5xl flex-col gap-8 px-5 py-6 sm:px-8'>
-        <Summary fleet={fleet} />
-        {fleet.problems.length ? <Problems problems={fleet.problems} /> : null}
-        <Hosts fleet={fleet} />
-        <Phones fleet={fleet} />
-        <VpnAccounts fleet={fleet} />
-        <RecentLeases fleet={fleet} />
+        <Suspense fallback={<p role='status'>Checking fleet health…</p>}>
+          <Health health={health} />
+        </Suspense>
+        <Suspense fallback={<p role='status'>Loading hosts and phones…</p>}>
+          <LiveFleet live={live} />
+        </Suspense>
+        <Suspense fallback={<p role='status'>Loading Mullvad accounts…</p>}>
+          <VpnAccounts health={health} />
+        </Suspense>
+        <Suspense fallback={<p role='status'>Loading recent leases…</p>}>
+          <RecentLeases recent={recent} at={at} />
+        </Suspense>
       </main>
     </div>
   )
 }
 
-function Summary({ fleet }: { fleet: Fleet }) {
-  const { totals, problems, cron, at } = fleet
+function Health({ health }: Pick<FleetData, 'health'>) {
+  const { problems } = use(health)
   const critical = problems.some((p) => p.severity === 'critical')
   const tone: Tone = !problems.length ? 'good' : critical ? 'bad' : 'warn'
-  const cronAge = cron.lastPollAt === null ? null : at - cron.lastPollAt
-  const of = (value: number, total: number) => <>{value}<span className='text-muted-foreground'> / {total}</span></>
   return (
-    <section className='flex flex-col gap-5'>
+    <>
       <h1 className='flex items-center gap-2.5 text-2xl font-semibold tracking-tight'>
         <span className={cn('size-2.5 rounded-full', TONE_DOT[tone])} />
         {problems.length ? `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}` : 'All good'}
       </h1>
+      {problems.length ? <Problems problems={problems} /> : null}
+    </>
+  )
+}
+
+function LiveFleet({ live }: Pick<FleetData, 'live'>) {
+  const fleet = use(live)
+  const { totals, cron, at } = fleet
+  const cronAge = cron.lastPollAt === null ? null : at - cron.lastPollAt
+  const of = (value: number, total: number) => <>{value}<span className='text-muted-foreground'> / {total}</span></>
+  return (
+    <>
       <div className='grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 md:grid-cols-6'>
         <Stat label='Hosts online' tone={totals.online < totals.hosts ? 'bad' : undefined}>{of(totals.online, totals.hosts)}</Stat>
-        <Stat label='Slots used'>{of(totals.used, totals.slots)}</Stat>
+        <Stat label='Runtime slots used'>{of(totals.used, totals.slots)}</Stat>
         <Stat label='Leased now'>{totals.leased}</Stat>
         <Stat label='Starting or stopping' tone={totals.transitions ? 'warn' : undefined}>{totals.transitions}</Stat>
         <Stat label='Phones sold'>{totals.sold}{totals.pending ? <span className='text-sm text-muted-foreground'> +{totals.pending} unpaid</span> : null}</Stat>
         <Stat label='Cron polled' tone={cronAge === null || cronAge > CRON_LATE_MS ? 'warn' : undefined}>{cronAge === null ? 'never' : `${formatDuration(cronAge)} ago`}</Stat>
       </div>
-    </section>
+      <Hosts fleet={fleet} />
+      <Phones fleet={fleet} />
+    </>
   )
 }
 
@@ -112,7 +129,7 @@ function Problems({ problems }: { problems: FleetProblem[] }) {
   )
 }
 
-function Hosts({ fleet }: { fleet: Fleet }) {
+function Hosts({ fleet }: { fleet: FleetView }) {
   return (
     <Section
       title='Hosts'
@@ -121,7 +138,7 @@ function Hosts({ fleet }: { fleet: Fleet }) {
           <Legend className={SLOT.leased}>leased</Legend>
           <Legend className={SLOT.idle}>running, no lease</Legend>
           <Legend className={SLOT.moving}>starting or stopping</Legend>
-          <Legend className={SLOT.free}>free</Legend>
+          <Legend className={SLOT.free}>not running</Legend>
         </div>
       }
     >
@@ -197,7 +214,8 @@ function HostCard({ host, at, full }: { host: FleetHost; at: number; full: boole
             {Array.from({ length: Math.max(0, host.free) }, (_, i) => <div key={i} className={cn('h-9 rounded border', SLOT.free)} />)}
           </div>
           <p className='text-xs text-muted-foreground'>
-            {host.placed.length} of {host.slots} slots used · {leased} leased
+            {host.placed.length} of {host.slots} runtime slots used · {leased} leased
+            {' · '}{host.usable ? Math.max(0, host.free - host.stopped.length) : 0} slots for new orders
             {report?.vmMemoryBytes ? ` · ${formatGiB(report.vmMemoryBytes)} RAM per phone` : ''}
             {host.stopped.length ? ` · ${host.stopped.length} stopped on disk` : ''}
             {host.lost.length ? <span className={TONE_TEXT.bad}> · {host.lost.length} lost</span> : null}
@@ -244,7 +262,7 @@ function HostCard({ host, at, full }: { host: FleetHost; at: number; full: boole
 }
 
 /** Every phone: state as the database and its host see it, and its lease or idle time. */
-function Phones({ fleet }: { fleet: Fleet }) {
+function Phones({ fleet }: { fleet: FleetView }) {
   return (
     <Section title='Phones'>
       {fleet.phones.length ? (
@@ -342,12 +360,13 @@ function PhoneExit({ phone }: { phone: FleetPhone }) {
   )
 }
 
-function VpnAccounts({ fleet }: { fleet: Fleet }) {
+function VpnAccounts({ health }: Pick<FleetData, 'health'>) {
+  const { accounts } = use(health)
   return (
     <Section title='Mullvad accounts' side='Device usage from the provider. Shared phone exits use one slot each.'>
-      {fleet.accounts.length ? (
+      {accounts.length ? (
         <div className='divide-y divide-border rounded-lg border border-border'>
-          {fleet.accounts.map((account) => {
+          {accounts.map((account) => {
             const { id, label, used, limit, usageStatus, expiryStatus, checkedAt, paidUntil, error, devices } = account
             return (
               <div key={id} className='grid gap-3 px-4 py-3 md:grid-cols-3'>
@@ -439,16 +458,16 @@ function leaseRuns(events: LeaseEvent[]): LeaseRun[] {
   return [...runs.values()].slice(0, RECENT_LEASES)
 }
 
-function RecentLeases({ fleet }: { fleet: Fleet }) {
-  const runs = leaseRuns(fleet.leases)
-  const names = new Map(fleet.phones.map((p) => [p.phoneId, p.name]))
+function RecentLeases({ recent, at }: Pick<FleetData, 'recent' | 'at'>) {
+  const { leases, names } = use(recent)
+  const runs = leaseRuns(leases)
   return (
     <Section title='Recent leases'>
       {runs.length ? (
         <div className='divide-y divide-border rounded-lg border border-border'>
           {runs.map((run) => (
             <div key={run.n} className='flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-baseline sm:gap-4'>
-              <span className='w-20 shrink-0 text-xs text-muted-foreground tabular-nums'>{formatDuration(fleet.at - run.startedAt)} ago</span>
+              <span className='w-20 shrink-0 text-xs text-muted-foreground tabular-nums'>{formatDuration(at - run.startedAt)} ago</span>
               <span className='shrink-0'>
                 <span className='font-mono'>cloud:{run.n}</span>
                 <span className='text-muted-foreground'> · {names.get(run.phoneId) ?? shortPhoneId(run.phoneId)}{run.host ? ` on ${run.host}` : ''}</span>

@@ -152,15 +152,15 @@ Measured on an SE2 with iOS 18.6.2 and AssistiveTouch > Device > Rotate Screen, 
 
 After Rotate Screen > Left, backboardd logged `Last effective interface orientation changed to: landscapeRight (3)` and a 667x375 pointer region: the pointer space has the orientation that a rotating app takes.
 
-**The daemon reads both sides before each pointer input, for about 1 ms:**
+**The daemon reads the screen and listens for device turns before each pointer input, for about 1 ms:**
 
 | Side | Source over USB (pairing only) | Cost |
 |---|---|---|
 | Screen | `com.apple.springboardservices`, `getInterfaceOrientation`: `[SBApp activeInterfaceOrientation]`, the frontmost app's `UIInterfaceOrientation` | 70 ms to open, 1 ms per read on the open connection |
 | Pointer space | `com.apple.mobile.notification_proxy`, `ObserveNotification` of `com.apple.backboardd.orientation`: a message with no value each time the device orientation changes | a `poll` of the open connection |
 
-- **The screen's orientation changed**: the turn is measured again. If that fails (a game or video keeps changing, a dark page hides the pointer), the turn is the last one plus the two orientations (`PointerTurn.afterScreenTurn`). This holds because the pointer space stayed.
-- **The device orientation changed**: the last turn is dropped and measured again. Nothing can be derived here: the notification has no value on iOS 18, and no lockdown service gives the pointer space.
+- **The screen's orientation changed**: no measurement. The pointer space stayed, so the new turn is the last one plus the two orientations (`PointerTurn.afterScreenTurn`), checked against every row of the table above.
+- **The device orientation changed**: the last turn is dropped and measured again. This is the only case besides lease start that needs the probe: the notification has no value on iOS 18, and no lockdown service gives the pointer space.
 - **The frame's shape is checked too.** An orientation that contradicts the frame (landscape value, portrait frame) is ignored: a frame can lag a rotation.
 - **iOS shows no pointer for the first absolute report after its pointer space turned.** The probe's first spot never showed; the same report sent again did. Each measurement therefore sends one report first, 100 ms before the probe.
 - Both connections belong to a lease: acquire and release close them.

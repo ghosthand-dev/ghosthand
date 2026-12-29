@@ -181,8 +181,8 @@ export const TAP_DETAILS = dedent`
     app, 393x852 on the Home Screen). iOS turns the pointer from the screen when the
     iPhone lies on its side, or a landscape app is in front of an upright iPhone; input
     is turned to match ("iOS pointer space is turned"). The pointer moves to 3 spots
-    first (+0.3 s, no click) on the first pointer input of a lease, and again after the
-    screen's orientation changed or someone turned the iPhone. No new lease is needed.
+    first (+0.3 s, no click) on the first pointer input of a lease, and again after
+    someone turned the iPhone. No new lease is needed.
   - Relative pointer (older iOS, only if absolute failed): after a daemon start, a reconnect or 60 s idle, the
     pointer first jumps to the top-left corner (+0.3 s). That is normal.
 `
